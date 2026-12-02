@@ -250,7 +250,7 @@ def test_short_late_victim_replay_keeps_actual_audio_time_and_available_frames(t
 
 
 @pytest.mark.skipif(not FFMPEG, reason="needs FFmpeg")
-@pytest.mark.parametrize("recorded, kept", [(2.5, 3.5), (3.0, 4.0), (1.6, None)])
+@pytest.mark.parametrize("recorded, kept", [(2.5, 2.5), (3.0, 3.0), (1.6, None)])
 def test_after_death_tail_may_end_early_but_the_part_before_death_may_not(tmp_path, recorded, kept):
     """CS2 can move the camera off a dead victim; the director then stops the take
     early. Losing (part of) the 1s after death keeps the replay; losing footage
@@ -271,8 +271,8 @@ def test_after_death_tail_may_end_early_but_the_part_before_death_may_not(tmp_pa
 
 
 @pytest.mark.skipif(not FFMPEG, reason="needs FFmpeg")
-@pytest.mark.parametrize("live_tail,hold", [(0, 1), (.6, 1), (2.6, .4), (3, 0)])
-def test_only_verified_deathcam_frames_and_sound_survive_handoff(tmp_path, live_tail, hold):
+@pytest.mark.parametrize("live_tail", [0, .6, 2.6, 3])
+def test_only_verified_deathcam_frames_and_sound_survive_handoff(tmp_path, live_tail):
     base = make_video(tmp_path / "base.mp4", "red", 2)
     live = 5 + live_tail
     # The opponent's first person is blue; their death view changes from red
@@ -294,7 +294,7 @@ def test_only_verified_deathcam_frames_and_sound_survive_handoff(tmp_path, live_
         compose=ComposeSettings(ffmpeg=FFMPEG))
     assert out is not None
     path, _, duration, _ = out
-    assert duration == pytest.approx(live + hold, abs=.01)
+    assert duration == pytest.approx(live, abs=.01)
     raw = subprocess.check_output([FFMPEG, "-v", "error", "-i", str(path), "-vf", "scale=1:1",
                                    "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
     frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3)
@@ -306,23 +306,23 @@ def test_only_verified_deathcam_frames_and_sound_survive_handoff(tmp_path, live_
         assert np.all(frames[100 + round(live_tail * 10):, 1] > 200)
     samples = sound(path)
     assert np.max(np.abs(samples[int((live-.2)*48000):int((live-.05)*48000)])) > .02
-    if hold:
-        assert np.max(np.abs(samples[int((live+.05)*48000):int((duration-.05)*48000)])) < .001
+    assert np.max(np.abs(samples[round(live*48000)-960:round(live*48000)])) > .02
 
 
 @pytest.mark.skipif(not FFMPEG, reason="needs FFmpeg")
-def test_encoder_rounding_never_holds_the_first_unverified_frame(tmp_path):
+def test_encoder_rounding_never_shows_the_first_unverified_frame(tmp_path):
     # The encoder starts one frame late relative to its arming receipt. Its
     # final encoded frame already contains the observer handoff at the death.
     victim = make_video(tmp_path / "victim.mp4", "blue", 5,
                         video_filter="drawbox=w=iw:h=ih:c=green:t=fill:enable='gte(t,4.95)'")
     shot = dict(id="immediate", start=0, end=512, steamid="222", cam="pov",
                 focus=320, death=320, kind="victim", cut=320)
-    path, _, _, _ = camera_module().render_replay(
+    path, _, duration, _ = camera_module().render_replay(
         clip=victim, start=0, end=1, shot=shot, shot_paths={"immediate": victim},
-        actual_starts={"immediate": 0}, tickrate=64, out=tmp_path / "hold.mp4",
+        actual_starts={"immediate": 0}, tickrate=64, out=tmp_path / "handoff.mp4",
         size=(96, 54), fps=20, compose=ComposeSettings(ffmpeg=FFMPEG))
-    assert colour_at(path, 5.6)[2] > 200
+    assert duration == pytest.approx(4.95)
+    assert colour_at(path, duration - .05)[2] > 200
 
 
 @pytest.mark.skipif(not FFMPEG, reason="needs FFmpeg")
