@@ -2,6 +2,7 @@
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -169,7 +170,11 @@ def test_recording_panel_shows_each_recorded_players_look(workspace_site):
             assert page.wait_for("document.querySelectorAll('.look-row')[0].textContent.includes('已改为使用你自己的设置')", 4)
             page.evaluate("const s=document.querySelector('#player-look');s.checked=false;s.dispatchEvent(new Event('change',{bubbles:true}))")
             assert page.wait_for("document.querySelectorAll('.look-row').length===0 && app.prefs.player_look===false", 4)
-            assert state['prefs']['player_look'] is False
+            # The checkbox updates before its asynchronous POST reaches the test server.
+            deadline = time.monotonic() + 4
+            while state['prefs'].get('player_look') is not False and time.monotonic() < deadline:
+                time.sleep(.02)
+            assert state['prefs'].get('player_look') is False
             assert page.evaluate('uiErrors') == []
         finally:
             page.close()
