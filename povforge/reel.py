@@ -42,6 +42,7 @@ class ReelItem:
     weapons: tuple[str, ...] = ()
     teammate: str = ""
     switches: tuple[tuple[int, str], ...] = ()
+    auto_director: bool = False
 
     def __post_init__(self):
         if not isinstance(self.weapons,(list,tuple)) or len(self.weapons)>100:
@@ -59,7 +60,10 @@ class ReelItem:
             raise ValueError("Choose a demo, player and valid round.")
         if self.mode == "duel" and (not self.opponent or self.opponent == self.steamid):
             raise ValueError("Choose two different opposing players for a duel.")
-        if self.mode == "coop" and (not isinstance(self.teammate, str) or not self.teammate.strip()
+        if type(self.auto_director) is not bool or (self.auto_director and (self.mode != "coop" or self.switches)):
+            raise ValueError("Automatic direction is available for clutch rounds without manual cuts.")
+        if self.mode == "coop" and (not isinstance(self.teammate, str)
+                                    or (not self.teammate.strip() and not self.auto_director)
                                     or self.teammate == self.steamid):
             raise ValueError("Choose a different player as the teammate.")
         if not isinstance(self.switches, (list, tuple)) or len(self.switches) > 2048:
@@ -78,7 +82,8 @@ def load_spec(path: Path) -> tuple[str, list[ReelItem]]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     items = [ReelItem(str(i["demo"]), str(i["steamid"]), int(i["round"]),
                       str(i.get("mode", "kills")), str(i.get("opponent", "")), i.get('weapons',()),
-                      i.get("teammate", ""), i.get("switches", ())) for i in data.get("items", [])]
+                      i.get("teammate", ""), i.get("switches", ()), i.get("auto_director", False))
+             for i in data.get("items", [])]
     if not items:
         raise ValueError("The highlight reel has no rounds.")
     return str(data.get("title") or "Highlights"), items
@@ -87,7 +92,12 @@ def load_spec(path: Path) -> tuple[str, list[ReelItem]]:
 def load_effects(path: Path) -> dict:
     """The effects chosen for the reel (``effects`` in the spec), all settings filled in."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return effects.normalize(data.get("effects"))
+    result = effects.normalize(data.get("effects"))
+    if any(i.get("mode") == "coop" for i in data.get("items", [])):
+        from .coop import normalize_camera
+        result["camera"] = normalize_camera((data.get("effects") or {}).get("camera"),
+                                            automatic=any(i.get("auto_director") is True for i in data["items"]))
+    return result
 
 
 def _log(msg: str) -> None:

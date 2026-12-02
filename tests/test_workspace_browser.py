@@ -141,11 +141,12 @@ def workspace_site():
 def clutch_site(workspace_site):
     url, state = workspace_site
     state['coop_info'] = {
-        'map_pretty':'Dust2', 'tickrate':64,
+        'map_pretty':'Dust2', 'tickrate':64, 'coop_version':2,
         'teams':[{'players':[{'steamid':'1','name':'Main'},{'steamid':'2','name':'Mate'}]},
                  {'players':[{'steamid':'3','name':'Other'}]}],
         'coop_rounds':[{'round':8,'players':['1','2'],'opponents':2,'start_tick':1024,
-                        'end_tick':7424,'deaths':{'1':6000},
+                        'end_tick':7424,'deaths':{'1':6000},'primary':'1','teammate':'2',
+                        'body_seconds':108,'body_start_tick':768,'round_end_tick':7423,'banner_end_tick':7679,
                         'kills':[{'tick':5100,'attacker':'1','victim':'3','weapon':'awp','headshot':False}]}],
     }
     return url, state
@@ -164,6 +165,11 @@ def test_coop_editor_records_selected_round_with_teammate_cut_and_tail(clutch_si
             page.evaluate("Array.from(document.querySelectorAll('.modes button')).find(b=>b.textContent.trim()==='残局配合').click()")
             page.evaluate("document.querySelector('.demo-card').click()")
             page.evaluate("document.querySelector('.library-bottom button').click()")
+            assert page.wait_for("document.querySelector('.coop-round-pick input')", 5)
+            page.evaluate("document.querySelector('.coop-round-pick input').click()")
+            assert page.wait_for("document.querySelector('.coop-round').innerText.includes('主视角 Main')", 3)
+            assert page.evaluate("Alpine.$data(document.body).reelEstimate.seconds") == 108
+            page.evaluate("Alpine.$data(document.body).setCoopDirector(false)")
             assert page.wait_for("document.querySelector('.coop-editor select')?.options.length === 2", 5)
             page.evaluate("let mate=document.querySelector('.coop-editor select');mate.value='2';mate.dispatchEvent(new Event('change',{bubbles:true}))")
             assert page.wait_for("document.querySelector('.coop-round-pick input')", 3)

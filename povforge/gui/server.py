@@ -129,11 +129,18 @@ def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None
     lines += ["", "[record]", f"width = {w}", f"height = {h}", f"fps = {record_fps(prefs)}",
               'video_options = "-c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 12"',
               f"player_look = {str(bool(prefs.get('player_look', True))).lower()}"]
+    from .. import pro_settings
+    lines += ["", "[record.look_urls]"]
+    for sid, url in (prefs.get("player_look_urls") or {}).items():
+        if re.fullmatch(r"\d{1,20}", str(sid)) and (url == "off" or pro_settings.valid_url(url)):
+            lines.append(f'"{sid}" = {_toml_str(url)}')
     for sid, look in (looks or {}).items():
         if not re.fullmatch(r"\d{1,20}", str(sid)) or not isinstance(look, dict):
             continue
         game = look.get("game") if isinstance(look.get("game"), list) else None
         lines += ["", f'[record.looks."{sid}"]',
+                  f"resolution = {_toml_str(str(look.get('resolution') or ''))}",
+                  f"source = {_toml_str(str(look.get('source') or ''))}",
                   f"game_width = {int(game[0]) if game else 0}", f"game_height = {int(game[1]) if game else 0}",
                   f"fit = {_toml_str(look.get('fit') if look.get('fit') in ('stretch', 'pad') else 'stretch')}",
                   "commands = [" + ", ".join(_toml_str(str(c)) for c in look.get("commands", [])[:80]) + "]"]
@@ -470,6 +477,8 @@ def task_players(item: dict) -> list[tuple[str, str]]:
     out = {}
     for r in item.get("reel", []):
         out.setdefault(str(r.get("steamid", "")), str(r.get("name") or "").split(" → ")[0])
+        if r.get("teammate"):
+            out.setdefault(str(r["teammate"]), str(r.get("teammate_name") or ""))
         if r.get("opponent"):
             names = str(r.get("name") or "").split(" → ")
             out.setdefault(str(r["opponent"]), names[1] if len(names) > 1 else "")
@@ -644,7 +653,8 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     from ..coop import clutch_rounds
     from ..reel_events import duel_events
     info = {"path": str(src), "name": src.name, "map": d.map_name, "map_pretty": pretty_map(d.map_name),
-            "duels": duel_events(d, sides), "sides_error": sides_error, "tickrate": d.tickrate, "coop_rounds": clutch_rounds(d, sides),
+            "duels": duel_events(d, sides), "sides_error": sides_error, "tickrate": d.tickrate,
+            "coop_version": 2, "coop_rounds": clutch_rounds(d, sides, automatic=True),
             "rounds": n, "minutes": round(d.last_tick / d.tickrate / 60, 1), "faceit_match": match_id(src.name),
             "date": time.strftime("%Y-%m-%d %H:%M", time.localtime(src.stat().st_mtime)), "teams": out_teams}
     from ..recording_details import build
@@ -684,7 +694,8 @@ def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool 
     key = _inspection_key(src)
     def usable(info):
         return ((not details or info.get('recording_details', {}).get('version') == 1)
-                and (not coop or isinstance(info.get('coop_rounds'), list) and info.get('tickrate', 0) > 0))
+                and (not coop or info.get('coop_version') == 2 and isinstance(info.get('coop_rounds'), list)
+                     and info.get('tickrate', 0) > 0))
     if key in _inspect_cache and usable(_inspect_cache[key]):
         return _inspect_cache[key]
     saved = _inspection_file(key)
@@ -1151,7 +1162,8 @@ class Queue:
                       "mode": str(source.get("mode", "kills")), "opponent": str(source.get("opponent", "")),
                       "weapons": source.get("weapons", [])}
             if fields["mode"] == "coop":
-                fields.update(teammate=source.get("teammate", ""), switches=source.get("switches", []))
+                fields.update(teammate=source.get("teammate", ""), switches=source.get("switches", []),
+                              auto_director=source.get("auto_director", False))
             validated = ReelItem(**fields)
             fields["weapons"] = list(validated.weapons)
             if validated.mode == "coop":
@@ -1162,9 +1174,13 @@ class Queue:
             raise ValueError("No rounds in the reel.")
         options = effects.normalize(fx)
         if any(row["mode"] == "coop" for row in reel):
-            if len({(row["mode"], row["demo"], row["steamid"], row.get("teammate")) for row in reel}) != 1:
-                raise ValueError("Choose one demo and teammate pair for a clutch recording.")
-            options["camera"]["placement"] = "end"
+            if len({(row["mode"], row["demo"]) for row in reel}) != 1:
+                raise ValueError("Choose clutch rounds from one demo per recording.")
+            if len({row["round"] for row in reel}) != len(reel):
+                raise ValueError("Choose one POV plan per round.")
+            from ..coop import normalize_camera
+            options["camera"] = normalize_camera((fx or {}).get("camera"),
+                                                 automatic=any(row["auto_director"] for row in reel))
         return self._add({"kind": "reel", "name": title or "Highlights", "reel": reel, "rounds": [],
                           "path": "", "steamid": "", "map": summary, "effects": options})
 

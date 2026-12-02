@@ -30,10 +30,16 @@ async function run() {
   let inspectCount=0;
   app.post=async (url,data)=>{
     assert.equal(url,'/api/inspect'); assert.equal(data.coop,true); inspectCount++;
-    return {...source.info,tickrate:10,coop_rounds:rounds};
+    return {...source.info,coop_version:2,tickrate:10,coop_rounds:rounds.map(r => ({...r,
+      primary:'b',teammate:'a',body_seconds:82.5,body_start_tick:20,banner_end_tick:740,round_end_tick:699}))};
   };
   await app.setReelContent('coop');
   assert.equal(inspectCount,1);
+  assert.equal(app.reel.autoDirector,true);
+  app.toggleCoopRound(app.reelCandidates[0]);
+  assert.equal(app.reel.items[0].steamid,'b');
+  assert.equal(app.reelEstimate.seconds,82.5);
+  app.setCoopDirector(false);
   assert.deepEqual(Array.from(app.coopTeammates(source),p=>p.steamid),['b']);
   source.teammate='b'; app.recompute();
   assert.deepEqual(Array.from(app.reelCandidates,c=>c.round),[1,3]);

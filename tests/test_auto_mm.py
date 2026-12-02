@@ -210,11 +210,11 @@ def test_auto_mode_is_a_sidebar_peer_that_explains_the_flow(workspace_site):
             page.call('Page.navigate', url=url)
             assert page.wait_for("document.querySelectorAll('.demo-card').length===5", 15)
             page.evaluate("window.app=Alpine.$data(document.body)")
-            assert page.evaluate("document.querySelectorAll('.modes button')[5].textContent.trim()") == '官匹自动录制'
+            assert page.evaluate("document.querySelector('.modes .auto-tab').textContent.trim()") == '官匹自动录制'
             assert page.evaluate("document.querySelector('.settings-tabs [data-settings-tab=auto]')") is None
-            page.evaluate("document.querySelectorAll('.modes button')[5].click()")
+            page.evaluate("document.querySelector('.modes .auto-tab').click()")
             assert page.wait_for("document.querySelector('.auto-page')?.checkVisibility() && !document.querySelector('.library').checkVisibility()", 3)
-            assert page.evaluate("document.querySelectorAll('.modes button')[5].getAttribute('aria-selected')") == 'true'
+            assert page.evaluate("document.querySelector('.modes .auto-tab').getAttribute('aria-selected')") == 'true'
             assert page.evaluate("document.querySelectorAll('.modes button')[0].getAttribute('aria-selected')") == 'false'
             text = page.evaluate("document.querySelector('.auto-page').textContent")
             for phrase in ('你的比赛', '退出 CS2', '你不需要自己打开 CS2', '注意事项'):

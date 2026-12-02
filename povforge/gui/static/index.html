@@ -401,7 +401,14 @@
       </li>
     </ul>
 
-    <div class="group-title with-control">
+    <div class="group-title with-control" x-show="reel.content === 'coop'">
+      <h3 x-text="t('coopDirector')"></h3>
+      <div class="segmented" role="radiogroup" :aria-label="t('coopDirector')">
+        <button role="radio" :aria-checked="!!reel.autoDirector" @click="setCoopDirector(true)" x-text="t('coopAuto')"></button>
+        <button role="radio" :aria-checked="!reel.autoDirector" @click="setCoopDirector(false)" x-text="t('coopManual')"></button>
+      </div>
+    </div>
+    <div class="group-title with-control" x-show="reel.content !== 'coop' || !reel.autoDirector">
       <h3 x-text="t(reel.content === 'coop' ? 'coopPrimary' : 'reelPlayer')"></h3>
       <div class="segmented" role="radiogroup" x-show="reel.content !== 'coop'" :aria-label="t('reelPlayer')">
         <button role="radio" :aria-checked="reel.mode === 'same'" @click="setMode('same')" x-text="t('reelSame')"></button>
@@ -409,7 +416,7 @@
       </div>
     </div>
     <p class="hint below" x-show="reel.mode === 'each'" x-text="t('reelEachHelp')"></p>
-    <div class="group" x-show="reel.mode === 'same'">
+    <div class="group" x-show="reel.mode === 'same' && (reel.content !== 'coop' || !reel.autoDirector)">
       <div class="row">
         <select class="select wide" x-model="reel.steamid" @change="recompute()" :disabled="!reelPlayers.length" :aria-label="t(reel.content === 'coop' ? 'coopPrimary' : 'reelPlayer')">
           <option value="" x-text="t('reelPick')"></option>
@@ -435,8 +442,9 @@
 
     <template x-if="reel.content === 'coop'">
       <div class="coop-editor">
-        <h3 class="group-title" x-text="t('coopMate')"></h3>
-        <template x-for="src in reel.sources" :key="src.path">
+        <p class="hint below" x-show="reel.autoDirector" x-text="t('coopAutoHelp')"></p>
+        <h3 class="group-title" x-show="!reel.autoDirector" x-text="t('coopMate')"></h3>
+        <template x-for="src in (reel.autoDirector ? [] : reel.sources)" :key="src.path">
           <div class="group"><div class="row">
             <select class="select wide" x-model="src.teammate" @change="recompute()" :disabled="!coopTeammates(src).length" :aria-label="t('coopMate')">
               <option value="" x-text="t('coopPickMate')"></option>
@@ -446,22 +454,24 @@
             </select>
           </div></div>
         </template>
-        <p class="hint below" x-show="reel.sources[0]?.info?.coop_rounds && !coopTeammates(reel.sources[0]).length" x-text="t('coopNoMate')"></p>
+        <p class="hint below" x-show="!reel.autoDirector && reel.sources[0]?.info?.coop_rounds && !coopTeammates(reel.sources[0]).length" x-text="t('coopNoMate')"></p>
         <h3 class="group-title" x-text="t('coopRounds')"></h3>
-        <p class="hint below" x-show="!reelCandidates.length" x-text="t('coopNoRound')"></p>
+        <p class="hint below" x-show="reel.sources[0]?.info && !reelCandidates.length" x-text="t(reel.autoDirector ? 'coopEmpty' : 'coopNoRound')"></p>
         <div class="group" x-show="reelCandidates.length">
           <template x-for="c in reelCandidates" :key="c.key">
             <label class="row coop-round-pick">
               <input type="checkbox" :checked="reel.items.some(i => i.key === c.key)" @change="toggleCoopRound(c)">
-              <span class="row-main"><b x-text="t('roundN',{r:c.round})"></b></span>
-              <span class="hint num" x-text="t('coopClutchLength',{n:c.clutchRound.opponents,time:clock((c.clutchRound.end_tick-c.clutchRound.start_tick)/c.tickrate)})"></span>
+              <span class="row-main"><b x-text="t('roundN',{r:c.round})"></b>
+                <small x-text="[c.name,c.teammate_name].filter(Boolean).join(' &amp; ')"></small></span>
+              <span class="hint num" x-text="t('coopClutchLength',{allies:c.clutchRound.players.length,n:c.clutchRound.opponents,time:clock(c.auto_director ? c.clutchRound.body_seconds : (c.clutchRound.end_tick-c.clutchRound.start_tick)/c.tickrate)})"></span>
             </label>
           </template>
         </div>
         <template x-for="item in reel.items" :key="item.key">
           <section class="coop-round">
-            <h3 class="group-title" x-text="t('roundN',{r:item.round}) + ' · ' + t('coopShots')"></h3>
-            <div class="group pad">
+            <h3 class="group-title" x-text="t('roundN',{r:item.round}) + ' · ' + t(item.auto_director ? 'coopDirector' : 'coopShots')"></h3>
+            <p class="hint below" x-show="item.auto_director" x-text="t('coopTiming',{name:item.name,lead:Math.round((item.clutchRound.start_tick-item.clutchRound.body_start_tick)/item.tickrate*10)/10,hold:Math.round((item.clutchRound.banner_end_tick-item.clutchRound.round_end_tick)/item.tickrate*10)/10})"></p>
+            <div class="group pad" x-show="!item.auto_director">
               <p class="hint" x-text="t('coopShotsHelp')"></p>
               <ul class="coop-cuts" x-show="item.switches.length">
                 <template x-for="(cut,index) in item.switches" :key="cut[0]">

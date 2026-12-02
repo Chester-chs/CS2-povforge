@@ -73,7 +73,7 @@ On by default (Recording & saving → **Match each player’s look**). Each play
 
 They apply only while recording; your own CS2 settings are restored afterwards. After choosing a player, Recording & saving shows what was found and its source. If the wrong player or nobody was found, enter their page link, or use your own settings for that player. Lookups are kept on this PC for a week and the last copy is used offline.
 
-Not reproducible: graphics quality, brightness, monitor colour and refresh rate exist only on the player's PC; yours are used. Because of how CS2 demos work, the viewmodel can differ slightly from what the player saw.
+In **Clutch teamwork**, the recorder opens a private configuration for each player. It captures at the known player resolution and applies the player's scaling when exporting to 1080p. Demo viewmodel data takes priority over public settings. Available graphics options are applied in that session. Unknown resolutions fall back to the output size. The demo does not contain the player's physical display calibration or refresh rate. To preserve weapon skins and stickers, the recorder plays through purchases and pickups before capturing a new take. Completed takes can be reused.
 
 ## Before recording and your video library
 
@@ -98,9 +98,9 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 | Kills only · event order | Short windows around the selected player's kills, arranged by round and event time. Adjacent or overlapping windows in the same round are merged. |
 | Kills + deaths · round order | The same chronological format, including the selected player's deaths as well as kills. |
 | Duels · each A → B | Encounters where two confirmed opponents kill each other. Each encounter shows A's first-person view, then B's. Swap the pair to reverse the order. |
-| Clutch teamwork | Record two teammates from the moment they are the last two alive on their side with at least one opponent still alive, through the round result. Switch between their first-person views and append selected opponents' replays at the end. |
+| Clutch teamwork | Follow a solo or two-player clutch, with a lead-in, teammate kill replays and the round result. Each round is followed by its own opponent POVs. |
 
-**To record a two-player clutch**, open **Clutch teamwork**, choose one demo, click **Continue**, then pick the main player, teammate and rounds. Both wins and losses are eligible. Each round starts on the main player. Add a timed cut to show the teammate taking a fight, trading or defusing. If the player on camera dies, the view follows the survivor. If both die, a status card covers the remaining time. Select the kills you want to replay. The opponents' first-person views follow all the selected rounds in chronological order in a single MP4.
+**To record a clutch**, open **Clutch teamwork**, choose a demo and click **Continue**. Leave **Camera direction** on **Automatic** and select the round and players from the list. Each row previews the main POV, lead-in and result hold. A solo recording starts when freeze time ends. A pair starts up to ten seconds before the two players are left alone. Teammate kills replay after they happen, then coverage returns to the main action. Choose which victims to include after the round result. To save separate MP4s, queue one round per job. **Manual cuts** lets you direct a pair yourself.
 
 By default, kill-based reels keep **5 seconds before** each kill and **3 seconds after**. Overlapping solo event windows merge into a continuous clip; highlight rounds preserve everything between the first and last kill. The Highlight pace options can explicitly choose a different window. Round/demo boundaries may shorten the padding.
 
@@ -171,7 +171,7 @@ Example `reel.json`:
 }
 ```
 
-Modes are `kills` (traditional highlights, the default), `kill_events`, `kills_deaths`, `duel` and `coop`. A duel requires an `opponent` Steam ID. Clutch teamwork requires a `teammate` Steam ID and accepts optional `switches`, each written as `[absolute_demo_tick, "target_steam_id"]`. Use one content mode per reel.
+Modes are `kills` (traditional highlights, the default), `kill_events`, `kills_deaths`, `duel` and `coop`. A duel takes an `opponent` Steam ID. For an automatic clutch set `auto_director` to `true`, use the participant Steam IDs for that round, and leave `teammate` empty for a solo clutch. For manual pair editing, supply `teammate` and optional `switches` as pairs of absolute demo tick and target Steam ID. Use one content mode per reel.
 
 ## Credits and license
 

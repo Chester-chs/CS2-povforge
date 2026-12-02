@@ -3,14 +3,16 @@
 const TEXT = {
   zh: {
     workspace: "比赛列表", uploadDemo: "上传 Demo", modeKills: "Demo击杀视角", modeKillsDeaths: "Demo击杀和死亡视角", modeDuel: "双人对位数据",
-    modeCoop: "残局配合", modeCoopHelp: "选一场比赛，录下主选手和队友成为己方最后两名存活选手后，到回合结束的完整配合。",
+    modeCoop: "残局配合", modeCoopHelp: "选一场比赛和一个残局，从进点前的配合录到回合结束，再看这一局的对手视角。",
+    coopDirector: "镜头安排", coopAuto: "自动", coopManual: "手动切换", coopAutoHelp: "选回合即可。软件会选主视角，队友击杀后插入回放，再回到主画面。", coopEmpty: "这场比赛没有找到符合条件的残局。",
+    coopTiming: "主视角 {name} · 提前 {lead} 秒开始 · 回合结果停留 {hold} 秒",
     coopPrimary: "主选手", coopMate: "队友", coopPickMate: "选择队友", coopNoMate: "这场比赛里没有这名选手与队友一同成为最后两人的回合。",
     coopRounds: "选择残局回合", coopNoRound: "请先选择主选手和队友，再勾选要录的回合。",
     coopShots: "第一人称切换", coopShotsHelp: "从主选手视角开始。一人阵亡后自动跟随存活的队友；两人均阵亡时，回合状态卡保留到回合结束。",
     coopAt: "距残局开始（秒）", coopTo: "切换至", coopAdd: "添加切换", coopCut: "{time} 切到 {name}",
     coopCutLimit: "双方同时存活约 {time}，可在这段时间内添加切换。", coopInvalidCut: "选择双方均存活的时间，并切换到另一名选手。",
-    coopTail: "片尾对手视角", coopTailHelp: "勾选要重放的击杀。所有回合播完后，按击杀顺序播放对手阵亡前的第一人称。", coopNoKills: "这个残局没有可重放的对手击杀。",
-    coopClutchLength: "2 对 {n} · {time}", coopMainEstimate: "从两人成为己方最后两名存活选手算到回合结束。片尾重放另计。",
+    coopTail: "本回合的对手视角", coopTailHelp: "勾选要回放的击杀。本回合结束后，按击杀顺序播放对手视角。", coopNoKills: "这个残局没有可重放的对手击杀。",
+    coopClutchLength: "{allies} 对 {n} · {time}", coopMainEstimate: "主体时长包含已安排的队友回放与回合结算画面。对手回放另计。",
     settingsAppearance: "外观", settingsGeneral: "通用与存储", settingsSaving: "保存与文件夹", settingsAuto: "官匹自动录制", settingsAbout: "关于与更新", backRecording: "返回录制",
     recordingSettings: "录制与保存", themeHelp: "应用于主界面和弹出窗口。", fontLabel: "字体", fontHelp: "应用于整个界面；缺少所选字体时使用系统字体。",
     font_system: "系统默认", font_segoe: "Segoe UI", font_yahei: "微软雅黑", font_simsun: "宋体", font_arial: "Arial",
@@ -138,14 +140,16 @@ const TEXT = {
   },
   en: {
     workspace: "Matches", uploadDemo: "Upload Demo", modeKills: "Demo kill POV", modeKillsDeaths: "Demo kills and deaths POV", modeDuel: "Head-to-head data",
-    modeCoop: "Clutch teamwork", modeCoopHelp: "Choose one match. Record from the moment your pair become the last two teammates alive through the end of the round.",
+    modeCoop: "Clutch teamwork", modeCoopHelp: "Choose a clutch to follow the setup, the round result and its opponent replays.",
+    coopDirector: "Camera direction", coopAuto: "Automatic", coopManual: "Manual cuts", coopAutoHelp: "Choose a round. PovForge picks the main POV, replays teammate kills, then returns to the action.", coopEmpty: "No eligible clutches were found in this match.",
+    coopTiming: "Main POV {name} · {lead}s lead-in · {hold}s round result",
     coopPrimary: "Main player", coopMate: "Teammate", coopPickMate: "Choose teammate", coopNoMate: "No rounds in this match had this player and a teammate as the last two alive.",
     coopRounds: "Choose clutch rounds", coopNoRound: "Choose a main player and teammate, then select the rounds to record.",
     coopShots: "First-person switches", coopShotsHelp: "Start with the main player. When one player dies, follow the survivor. If both die, a round status card covers the remaining time.",
     coopAt: "Seconds into clutch", coopTo: "Switch to", coopAdd: "Add switch", coopCut: "{time} switch to {name}",
     coopCutLimit: "Both players are alive for about {time}. Add switches within this interval.", coopInvalidCut: "Choose a time when both players are alive and switch to the other player.",
-    coopTail: "Opponent replays at the end", coopTailHelp: "Choose the kills to replay. After all rounds, watch the opponents’ first-person views before death in kill order.", coopNoKills: "No opponent kills to replay in this clutch.",
-    coopClutchLength: "2 vs {n} · {time}", coopMainEstimate: "Includes the full interval from the start of each two-player clutch through round end. Tail replays add extra time.",
+    coopTail: "Opponent replays for this round", coopTailHelp: "Choose the kills to replay. Opponent POVs follow this round in kill order.", coopNoKills: "No opponent kills to replay in this clutch.",
+    coopClutchLength: "{allies} vs {n} · {time}", coopMainEstimate: "Body time includes scheduled teammate replays and the round result. Opponent replays add extra time.",
     settingsAppearance: "Appearance", settingsGeneral: "General & storage", settingsSaving: "Saving & folders", settingsAuto: "Auto matchmaking", settingsAbout: "About & updates", backRecording: "Back to recording",
     recordingSettings: "Recording & saving", themeHelp: "Applies to the app and its dialogs.", fontLabel: "Font", fontHelp: "Used throughout the app, with system fallback when unavailable.",
     font_system: "System default", font_segoe: "Segoe UI", font_yahei: "Microsoft YaHei", font_simsun: "SimSun", font_arial: "Arial",
@@ -648,6 +652,11 @@ document.addEventListener("alpine:init", () => {
     get destinationPlayers() {
       if (this.reelOpen) {
         const out = [];
+        if (this.reel.content === 'coop' && this.reel.autoDirector) {
+          for (const item of this.reel.items)
+            if (!out.some(p => p.steamid === item.steamid)) out.push({steamid:item.steamid,name:item.name});
+          return out;
+        }
         for (const source of this.reel.sources) {
           const p = this.playerIn(source.info, this.srcPlayerId(source));
           if (p && !out.some(x => x.steamid === p.steamid)) out.push(p);
@@ -675,6 +684,10 @@ document.addEventListener("alpine:init", () => {
     get lookPlayers() {
       if (this.libraryOpen || this.setupOpen || this.videosOpen || this.settingsOpen || this.runVisible || this.page) return [];
       const out = [...this.destinationPlayers];
+        if (this.reelOpen && this.reel.content === 'coop')
+          for (const item of this.reel.items)
+            if (item.teammate && !out.some(p => p.steamid === item.teammate))
+              out.push({steamid:item.teammate,name:item.teammate_name});
       if (this.reelOpen && this.reel.content === 'duel')
         for (const source of this.reel.sources) {
           const p = this.playerIn(source.info, source.opponent);
@@ -697,6 +710,12 @@ document.addEventListener("alpine:init", () => {
       const zh = this.lang === 'zh';
       if (!l) return zh ? '正在查找选手设置…' : 'Looking up the player’s settings…';
       const crosshair = zh ? '准星：本场 demo 里选手自己的准星' : 'Crosshair: the player’s own, from this demo';
+      if (this.reelOpen && this.reel.content === 'coop') {
+        if (l.state === 'off') return zh ? '已关闭这位选手的画面匹配。' : 'Player look matching is off.';
+        if (l.state === 'missing' || l.state === 'error') return zh
+          ? '录制时会尝试已有选手资料。缺少资料时使用成片分辨率，并采用 Demo 中可读取的持枪视角。'
+          : 'Capture uses available player profiles. Without a profile, it uses the output resolution and available demo viewmodel.';
+      }
       if (l.state === 'off') return zh ? '已改为使用你自己的设置（准星、持枪视角、分辨率）。' : 'Using your own settings (crosshair, viewmodel, resolution).';
       if (l.state === 'missing') return (zh ? 'prosettings.net 上没找到这位选手；分辨率和持枪视角用你的设置。' : 'Not found on prosettings.net; resolution and viewmodel use your settings. ') + crosshair;
       if (l.state === 'error') return (zh ? '暂时连不上 prosettings.net；分辨率和持枪视角用你的设置。' : 'prosettings.net is unreachable; resolution and viewmodel use your settings. ') + crosshair;
@@ -838,7 +857,7 @@ document.addEventListener("alpine:init", () => {
       if (content === 'coop' && this.reel.content !== content) {
         this.otherReel = this.reel;
         this.reel = this.coopDraft || {...this.otherReel, title:'', titleEdited:false,
-          mode:'same', items:[], weapons:[], sources:this.otherReel.sources.slice(0,1)};
+          mode:'same', autoDirector:true, items:[], weapons:[], sources:this.otherReel.sources.slice(0,1)};
       } else if (content !== 'coop' && this.reel.content === 'coop' && this.otherReel) {
         this.coopDraft = this.reel;
         this.reel = this.otherReel; this.otherReel = null;
@@ -849,8 +868,15 @@ document.addEventListener("alpine:init", () => {
         this.reel.steamid = this.reelPlayers[0]?.steamid || '';
       this.recompute();
       const src = this.reel.sources[0];
-      if (content === 'coop' && src && (!Array.isArray(src.info?.coop_rounds) || !(src.info.tickrate > 0)))
+      if (content === 'coop' && src && src.info?.coop_version !== 2)
         return this.inspectReelSource(src);
+    },
+    setCoopDirector(auto) {
+      this.reel.autoDirector = auto;
+      this.recompute();
+    },
+    victimKey(path, attacker, tick, victim) {
+      return JSON.stringify([String(path).replaceAll("\\", "/").toLowerCase(), String(attacker), Number(tick), String(victim)]);
     },
     coopTeammates(src) {
       const primary = this.srcPlayerId(src);
@@ -859,9 +885,13 @@ document.addEventListener("alpine:init", () => {
     },
     toggleCoopRound(candidate) {
       const index = this.reel.items.findIndex(c => c.key === candidate.key);
-      if (index >= 0) { this.removeReelItem(index); return; }
-      this.addReelItem({...candidate, switches:[], cutSeconds:'', cutPlayer:candidate.teammate,
-        replayKeys:candidate.clutchRound.kills.map(e => this.victimKey(candidate.path,e.attacker,e.tick,e.victim))});
+      if (index >= 0) this.removeReelItem(index);
+      else {
+        this.reel.items = this.reel.items.filter(c => c.round !== candidate.round || c.path !== candidate.path);
+        this.addReelItem({...candidate, switches:[], cutSeconds:'', cutPlayer:candidate.teammate,
+          replayKeys:candidate.clutchRound.kills.map(e => this.victimKey(candidate.path,e.attacker,e.tick,e.victim))});
+      }
+      this.recompute();
     },
     coopBothAliveEnd(item) {
       const round = item.clutchRound;
@@ -920,6 +950,17 @@ document.addEventListener("alpine:init", () => {
     get reelCandidates() {
       const out = [];
       for (const x of this.reel.sources) {
+        if (this.reel.content === 'coop' && this.reel.autoDirector) {
+          for (const r of x.info?.coop_rounds || []) {
+            const main = this.playerIn(x.info,r.primary);
+            if (!main) continue;
+            const mate = this.playerIn(x.info,r.teammate);
+            out.push({key:JSON.stringify([x.path,'auto',main.steamid,r.teammate,r.round]), path:x.path,
+              steamid:main.steamid, name:main.name, teammate:mate?.steamid || '', teammate_name:mate?.name || '',
+              round:r.round, mode:'coop', auto_director:true, clutchRound:r, tickrate:x.info.tickrate});
+          }
+          continue;
+        }
         const p = this.playerIn(x.info, this.srcPlayerId(x));
         if (!p) continue;
         if (this.reel.content === 'coop') {
@@ -929,7 +970,8 @@ document.addEventListener("alpine:init", () => {
             if (!r.players.includes(p.steamid) || !r.players.includes(mate.steamid)) continue;
             out.push({key:JSON.stringify([x.path,p.steamid,mate.steamid,r.round]), path:x.path,
               steamid:p.steamid, teammate:mate.steamid, teammate_name:mate.name, name:p.name,
-              round:r.round, mode:'coop', clutchRound:r, tickrate:x.info.tickrate});
+              round:r.round, mode:'coop', clutchRound:{...r,kills:r.kills.filter(e => e.tick >= r.start_tick)},
+              tickrate:x.info.tickrate});
           }
           continue;
         }
@@ -1011,6 +1053,11 @@ document.addEventListener("alpine:init", () => {
         const names = [...new Set(this.reel.items.map(i => i.name))];
         const one = names.length === 1 ? names[0] : (this.reel.mode === "same" ? this.reelPlayers.find(p => p.steamid === this.reel.steamid)?.name : "");
         const label = this.t(this.currentReelMode.label);
+        if (this.reel.content === 'coop' && this.reel.autoDirector) {
+          const players = [...new Set(this.reel.items.flatMap(i => [i.name,i.teammate_name]).filter(Boolean))];
+          this.reel.title = [...players, label].join(' · ');
+          return;
+        }
         const mate = this.reel.content === 'coop' ? this.reel.sources[0] : null;
         const pair = mate && this.playerIn(mate.info,mate.teammate);
         this.reel.title = [one,pair?.name].filter(Boolean).join(' & ') + (one ? ' ' : '') + label;
@@ -1226,7 +1273,7 @@ document.addEventListener("alpine:init", () => {
       for (const item of this.reel.items) {
         if (seen.has(item.key || JSON.stringify(item))) continue; seen.add(item.key || JSON.stringify(item));
         if (mode === 'coop') {
-          seconds += (item.clutchRound.end_tick - item.clutchRound.start_tick) / item.tickrate;
+          seconds += item.auto_director ? item.clutchRound.body_seconds : (item.clutchRound.end_tick - item.clutchRound.start_tick) / item.tickrate;
           segments++;
           continue;
         }
@@ -1258,7 +1305,7 @@ document.addEventListener("alpine:init", () => {
     },
     get reelWhyNot() {
       const w = this.whyNotSetup;
-      if (!w && this.reel.content === 'coop' && !this.reel.items.length) return this.t('coopNoRound');
+      if (!w && this.reel.content === 'coop' && !this.reel.items.length) return this.t(this.reel.autoDirector ? 'coopRounds' : 'coopNoRound');
       if (!w && this.reel.content === "duel" && this.reel.sources.some(x => !x.opponent))
         return this.lang === "zh" ? "请为每场 demo 选择有交手记录的敌方选手。" : "Choose an opponent with an encounter for each demo.";
       return w || (this.reel.items.length ? "" : this.t("reelNeedItems"));
@@ -1280,7 +1327,8 @@ document.addEventListener("alpine:init", () => {
       const body = { title: this.reel.title.trim() || this.t(this.currentReelMode.label), summary: this.t("reelSummary", { n: this.reel.items.length }),
                      items: this.reel.items.map(c => ({ demo: c.path, steamid: c.steamid, round: c.round, name: c.name,
                        mode: c.mode || "kills", opponent: c.opponent || "", weapons: this.reel.weapons || [],
-                       ...(c.mode === 'coop' ? {teammate:c.teammate, teammate_name:c.teammate_name, switches:c.switches} : {}) })), effects };
+                       ...(c.mode === 'coop' ? {teammate:c.teammate, teammate_name:c.teammate_name, switches:c.switches,
+                         auto_director:!!c.auto_director} : {}) })), effects };
       if(!await this.checkRecording({kind:'reel',items:body.items}))return;
       const j = await this.post("/api/queue/add-reel", body);
       this.queue = j.queue; this.job = j;

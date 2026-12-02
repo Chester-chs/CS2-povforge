@@ -50,6 +50,7 @@ def test_black_white_text_across_all_pages_and_dialogs(clutch_site):
                 *[(mode,f"app.openReel(true,{json.dumps(mode)})",'.reel') for mode in ('kill_events','kills_deaths','duel','kills')],
                 ('Clutch teamwork', """
                     await app.setReelContent('coop');
+                    app.setCoopDirector(false);
                     app.reel.steamid='1';app.reel.sources[0].teammate='2';app.recompute();
                     if(!app.reel.items.length)app.toggleCoopRound(app.reelCandidates[0]);
                 """,'.coop-cut-controls'),
