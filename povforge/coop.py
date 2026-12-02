@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -32,11 +31,6 @@ def normalize_camera(raw, *, automatic=False):
     """Preserve the victim selections made by saved manual co-op jobs."""
     raw = raw if isinstance(raw, dict) else {}
     choice = camera.normalize_camera({"victim": automatic, **raw, "placement": "end"})
-    # Older queued jobs stored the pre-death length under the victim key.
-    durations = raw.get("durations")
-    legacy_length = durations.get("victim") if isinstance(durations, dict) else None
-    if type(legacy_length) in (int, float) and math.isfinite(legacy_length):
-        choice["durations"]["victim"] = min(1.5, max(.5, legacy_length))
     selected = raw.get("selected")
     if isinstance(selected, list):
         choice["selected"] = list(dict.fromkeys(key for key in selected[:50000]

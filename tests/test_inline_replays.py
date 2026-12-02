@@ -33,7 +33,7 @@ def test_simultaneous_victims_and_final_frame_do_not_duplicate_main_footage():
 def test_victim_replay_is_one_switch_and_legacy_selection_is_dropped():
     # An old per-kill list (an empty one meant "none") must not limit the switch.
     choice = camera.normalize_camera({'victim': True, 'placement': 'after_kill', 'selected': []})
-    assert choice == {'mode': 'pov', 'victim': True, 'placement': 'after_kill', 'durations': {'before': 3.0, 'after': 1.0}}
+    assert choice == {'mode': 'pov', 'victim': True, 'placement': 'after_kill', 'durations': {'before': 5.0, 'after': 3.0}}
     assert 'selected' not in camera.normalize_camera({})
 
 
@@ -106,7 +106,7 @@ def test_event_pipeline_routes_replays_with_encounter_order_and_no_hidden_styles
     monkeypatch.setattr(reel_events, 'probe', lambda *args: SimpleNamespace(duration=20))
     routed = []
 
-    def order(cfg, title, items, windows, contexts, fx, placeholder, *, ordered_spans):
+    def order(cfg, title, items, windows, contexts, fx, placeholder, *, ordered_spans, demo_sources):
         routed.append(ordered_spans)
         assert fx['camera']['victim'] is (mode != 'duel')
         assert fx['transition'] == 'cut' and fx['pace'] == 'normal'
@@ -126,7 +126,7 @@ def test_event_pipeline_routes_replays_with_encounter_order_and_no_hidden_styles
         assert [key[1] for key,_ in routed[0]] == ['a','b']
 
 
-def test_inline_assembly_uses_real_replay_video_and_main_timeline_audio(tmp_path, monkeypatch):
+def test_inline_assembly_uses_full_victim_recording_and_its_own_audio(tmp_path, monkeypatch):
     import json
     import shutil
     import subprocess
@@ -145,6 +145,8 @@ def test_inline_assembly_uses_real_replay_video_and_main_timeline_audio(tmp_path
     clip = windows[key][0][0]
     windows[key] = [(clip, 1., 5., [1.5, 2.5])]
     (job / 'victims.json').write_text('[[1192,"33"],[1256,"44"]]')
+    (job / 'kills.json').write_text('[[1192,false],[1256,true]]')
+    (job / 'victim-rounds.json').write_text('{"1":{"start":640,"end":2048,"deaths":{"33":1192,"44":1256}}}')
 
     def video(path, color, seconds, tone):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,19 +175,22 @@ def test_inline_assembly_uses_real_replay_video_and_main_timeline_audio(tmp_path
     assert sum(s[2]-s[1] for s in mains) == pytest.approx(4)
     final = reel._with_effects(cfg, 'Inline media', order, effects.normalize({'camera': {'victim': True}}))
     info = probe(final, ffmpeg)
-    # 80 main frames plus two replays of 3 s before to 1 s after each death,
-    # clamped to the moment: 1096-1256 (2.5 s, 50 frames) and 1096-1320 (3.5 s, 70).
-    assert info.frames == 200
-    assert info.duration == pytest.approx(10.0, abs=.1)
-    for sec, blue in [(0.4, False), (2.5, True), (4.5, False), (6.0, True), (9.5, False)]:
+    # Four original seconds plus two independent eight-second replays.
+    assert info.frames == 400
+    assert info.duration == pytest.approx(20.0, abs=.1)
+    from povforge.video_index import read
+    markers = read(final)
+    assert [m['at'] for m in markers if m['kind'] == 'kill'] == pytest.approx([1.5, 10.5])
+    assert [m['at'] for m in markers if m['kind'] == 'replay'] == pytest.approx([1.55, 10.55])
+    for sec, blue in [(0.4, False), (2.5, True), (10, False), (15, True), (19.5, False)]:
         pixels = subprocess.run([ffmpeg, '-v', 'error', '-ss', str(sec), '-i', str(final),
                                  '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo',
                                  '-pix_fmt', 'rgb24', '-'], check=True, capture_output=True).stdout
         assert (pixels[2] > pixels[0]) == blue
-    # Replay recordings contain 880 Hz; final replay sound must use source-time 440 Hz.
+    # Even outside the main clip's time range the replay carries the victim's audio.
     audio = subprocess.run([ffmpeg, '-v', 'error', '-ss', '2.5', '-i', str(final),
                             '-t', '0.4', '-f', 'f32le', '-ac', '1', '-ar', '48000', '-'],
                            check=True, capture_output=True).stdout
     samples = np.frombuffer(audio, dtype='<f4')
     peak = np.argmax(abs(np.fft.rfft(samples))) * 48000 / len(samples)
-    assert peak == pytest.approx(440, abs=5)
+    assert peak == pytest.approx(880, abs=5)

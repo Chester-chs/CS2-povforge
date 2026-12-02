@@ -211,7 +211,9 @@ def test_old_job_reads_and_caches_victims_from_its_demo(tmp_path, monkeypatch):
         Death(1070, plan.player.steamid, plan.player.steamid, "world"),
         Death(1090, "222", "333", "ak47"),
     ]
-    monkeypatch.setattr(pipeline, "load_demo", lambda p: SimpleNamespace(deaths=deaths))
+    from povforge.model import Round
+    fixture = SimpleNamespace(deaths=deaths, rounds=[Round(1, 1000, 1200)], last_tick=1250)
+    monkeypatch.setattr(pipeline, "load_demo", lambda p: fixture)
     assert pipeline.load_victims(job) == [(1050, "111")]
     monkeypatch.setattr(pipeline, "load_demo", lambda p: pytest.fail("cache should avoid reparsing"))
     assert pipeline.load_victims(job) == [(1050, "111")]
@@ -354,12 +356,17 @@ def test_victim_take_that_left_after_death_is_kept_with_its_cut_tick(tmp_path, m
     victim; the shot is usable, and where the camera left is remembered so the
     replay never shows the other player."""
     plan = plan_at(tmp_path)
-    fake_game(tmp_path, monkeypatch, end_reason="after_death")
+    state, *_ = fake_game(tmp_path, monkeypatch, end_reason="after_death")
     job = tmp_path / "job"
     item = {**shot(), "death": 1060}
     paths = hlae.record(plan, job, hlae.RecordSettings(), extra_shots=[item], shots_only=True)
     assert paths[0].is_file()
     assert hlae.shot_cuts(job) == {"shot_victim": 1100.0}
+    # A damaged legacy sidecar must never turn a reused, truncated victim
+    # take into a seemingly complete one that would include the new observer.
+    (job / "shot-cuts.json").write_text("{broken", encoding="utf-8")
+    assert hlae.record(plan, job, hlae.RecordSettings(), extra_shots=[item], shots_only=True) == paths
+    assert state["launched"] == 1 and hlae.shot_cuts(job) == {"shot_victim": 1100.0}
 
 
 def test_shot_cuts_ignore_damaged_files(tmp_path):

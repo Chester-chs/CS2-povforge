@@ -23,8 +23,8 @@ def _number(value, default: float) -> float:
 
 # A victim replay shows the last seconds before death and the body going down
 # after it, from the victim's own view (owner request; fixed, not a setting).
-VICTIM_BEFORE = 3.0   # seconds before the death
-VICTIM_AFTER = 1.0    # seconds after the death
+VICTIM_BEFORE = 5.0   # seconds before the death
+VICTIM_AFTER = 3.0    # seconds after the death
 # When CS2 moves the camera off the dead victim, the director notices on the
 # next frame. Footage this close to that moment may already show another
 # player, so it is never used.
@@ -84,8 +84,14 @@ def _victim_map(victims) -> dict[float, list[str]]:
     return out
 
 
+def victim_window(death: int, rate: float, round_bounds: tuple[int, int]) -> tuple[int, int]:
+    start, end = round_bounds
+    return max(start, death - round(VICTIM_BEFORE * rate)), min(end, death + round(VICTIM_AFTER * rate))
+
+
 def plan_shots(*, start_tick: float, end_tick: float, kill_ticks, victims,
-               steamid: str, tickrate: float, camera, key: str, index: int = 0) -> list[dict]:
+               steamid: str, tickrate: float, camera, key: str, index: int = 0,
+               round_bounds: tuple[int, int] | None = None) -> list[dict]:
     """Plan one first-person replay per known victim, in kill order.
 
     Placement is decided during assembly. Legacy third-person flags are ignored.
@@ -98,15 +104,13 @@ def plan_shots(*, start_tick: float, end_tick: float, kill_ticks, victims,
     kills = sorted({int(t) for t in kill_ticks
                     if not isinstance(t, bool) and isinstance(t, (int, float))
                     and math.isfinite(t) and int(t) == t and begin <= t < finish})
+    bounds = round_bounds if round_bounds is not None else (math.ceil(begin), math.floor(finish))
     length = (finish - begin) / rate
     known, shots = _victim_map(victims), []
     for focus in kills:
-        # Before the death in first person, then whatever CS2 shows of the victim
-        # dying for a moment after it; the moment's own range bounds both (the
-        # replay plays the main footage's sound for the same demo time).
-        start = max(math.ceil(begin), focus - round(VICTIM_BEFORE * rate))
-        end = min(math.floor(finish), focus + round(VICTIM_AFTER * rate))
-        if (focus - start) / rate < .35 or end <= focus:
+        # The main edit chooses the kills. Each independent capture uses the round's clock.
+        start, end = victim_window(focus, rate, bounds)
+        if start >= focus or end < focus:
             continue
         for sid in known.get(focus, []):
             if sid == str(steamid):
@@ -128,13 +132,18 @@ def _has_audio(path: Path, ffmpeg: str) -> bool:
     return bool(result.stdout.strip())
 
 
+def victim_hold_frames(live_frames: int, seconds_to_death: float, fps: float) -> int:
+    """Fill at most one second of an unavailable death view with its last verified frame."""
+    target = round((seconds_to_death + VICTIM_AFTER) * fps)
+    return min(math.floor(fps), max(0, target - live_frames))
+
+
 def _prepare_shots(*, start: float, end: float, shots: list[dict], shot_paths: dict,
                    actual_starts: dict, tickrate: float, fps: float,
                    compose: ComposeSettings) -> list[dict]:
     """Align real recorded frames and sound to the source demo timeline."""
     if tickrate <= 0 or fps <= 0 or end <= start:
         raise ValueError("Camera rendering needs a valid time range, tick rate and frame rate.")
-    length = end - start
     frame = 1 / fps
     usable = []
 
@@ -149,16 +158,6 @@ def _prepare_shots(*, start: float, end: float, shots: list[dict], shot_paths: d
         if path is None or not Path(path).is_file():
             fallback(shot, "recording is missing")
             continue
-        duration = (shot["end"] - shot["start"]) / tickrate
-        cut = _number(shot.get("cut"), float("nan"))
-        if math.isfinite(cut):
-            # Only the victim: stop well before the camera left them.
-            duration = min(duration, (cut - shot["start"]) / tickrate - VICTIM_SWITCH_MARGIN)
-        duration = math.floor((duration + 1e-9) * fps) / fps
-        audio_at = _number(shot.get("audio_at"), float("nan"))
-        if not math.isfinite(audio_at) or audio_at < 0 or audio_at + duration > length + frame / 2:
-            fallback(shot, "its replay audio time is unknown or outside this moment")
-            continue
         actual = _number(actual_starts.get(sid), float("nan"))
         if not math.isfinite(actual):
             fallback(shot, "its actual recording start is unknown")
@@ -171,37 +170,40 @@ def _prepare_shots(*, start: float, end: float, shots: list[dict], shot_paths: d
             continue
         source_fps = info.fps or fps
         first_frame = round(offset * source_fps)
-        wanted_frames = round(duration * source_fps)
-        missing_head = max(0, -first_frame)
-        missing_tail = max(0, first_frame + wanted_frames - info.frames)
-        kept_frames = wanted_frames - missing_head - missing_tail
-        # HLAE starts/stops on rendered frames while demo events use ticks. Keep
-        # real frames at a small quantized boundary, never invent missing video
-        # from a longer audio/container duration. Larger gaps still reject it.
-        edge = max(2 * frame, 1 / tickrate) + 1e-8
-        # After the death CS2 may move the camera off the victim; the director
-        # then stops early, so a shorter after-death tail is expected and kept.
+        end_tick = shot["end"]
         death = _number(shot.get("death"), float("nan"))
-        after = max(0.0, (shot["end"] - death) / tickrate) if math.isfinite(death) else 0.0
-        if (duration < frame or kept_frames <= 0
-                or missing_head / source_fps > edge or missing_tail / source_fps > edge + after):
+        cut = _number(shot.get("cut"), float("nan"))
+        available = info.frames
+        if math.isfinite(cut):
+            # The handoff is confirmed only after death. Frame rounding must
+            # never include the next observed player, even for one frame.
+            safe_end = cut - tickrate * VICTIM_SWITCH_MARGIN
+            if math.isfinite(death) and cut >= death:
+                safe_end = max(death, safe_end)
+            end_tick = min(end_tick, safe_end)
+            # The handoff is detected on a rendered frame. If the encoder
+            # armed a frame late, that final physical frame is already unsafe.
+            available -= 1
+        last_frame = math.floor((end_tick - actual) / tickrate * source_fps + 1e-8)
+        last_frame = min(available, last_frame)
+        # Tick and video clocks can differ by one or two frames at each edge.
+        # A short native death view is fine; losing the approach to death is not.
+        edge = max(2 * frame, 1 / tickrate) + 1e-8
+        required_end = min(shot["end"], death) if math.isfinite(death) else shot["end"]
+        if (first_frame / source_fps < -edge
+                or last_frame / source_fps + edge < (required_end - actual) / tickrate):
             fallback(shot, "the recording does not cover the requested time")
             continue
         first_frame = max(0, first_frame)
-        duration = math.floor((kept_frames / source_fps + 1e-9) * fps) / fps
-        if duration < frame:
+        live_frames = math.floor((last_frame - first_frame) / source_fps * fps + 1e-8)
+        if live_frames < 1:
             fallback(shot, "the recording has no complete output frame")
             continue
         offset = first_frame / source_fps
-        audio_at += (actual - shot["start"]) / tickrate + offset
-        if audio_at < 0 or audio_at + duration > length + frame / 2:
-            fallback(shot, "the trimmed replay audio is outside this moment")
-            continue
-        if missing_head or missing_tail:
-            print(f"Camera {shot.get('kind', 'shot')}: using {kept_frames} recorded frames; "
-                  "unrecorded replay edges are omitted.", flush=True)
-        usable.append({**shot, "path": Path(path), "offset": offset, "source_fps": source_fps,
-                       "audio_at": audio_at, "duration": duration})
+        hold = (victim_hold_frames(live_frames, (death - actual) / tickrate - offset, fps)
+                if math.isfinite(death) else 0)
+        usable.append({"path": Path(path), "offset": offset, "first": first_frame, "last": last_frame,
+                       "live_frames": live_frames, "hold": hold})
     return usable
 
 
@@ -209,37 +211,35 @@ def render_replay(*, clip: Path, start: float, end: float, shot: dict,
                   shot_paths: dict, actual_starts: dict, tickrate: float,
                   out: Path, size: tuple[int, int], fps: float,
                   compose: ComposeSettings) -> tuple[Path, float, float, list[float]] | None:
-    """Render one independent victim replay with matching source-time sound.
-
-    Missing footage is skipped. Small capture gaps trim the replay to real
-    frames and align the original demo audio with the retained picture.
-    """
+    """Render verified victim footage with its own audio, including outside the main clip."""
     usable = _prepare_shots(start=start, end=end, shots=[shot], shot_paths=shot_paths,
                            actual_starts=actual_starts, tickrate=tickrate, fps=fps, compose=compose)
     if not usable:
         return None
     view = usable[0]
-    first = round(view["offset"] * view["source_fps"])
-    frames = round(view["duration"] * view["source_fps"])
-    duration = view["duration"]
-    audio_at = start + view["audio_at"]
+    frames = view["live_frames"] + view["hold"]
+    duration = frames / fps
+    live_duration = view["live_frames"] / fps
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     cmd = [compose.ffmpeg, "-y", "-v", "error", "-filter_complex_threads", "1",
-           "-i", str(clip), "-i", str(view["path"])]
+           "-i", str(view["path"])]
     audio_input = 0
-    if not _has_audio(Path(clip), compose.ffmpeg):
-        audio_input = 2
+    if not _has_audio(view["path"], compose.ffmpeg):
+        audio_input = 1
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
     width, height = size
     filters = [
-        f"[1:v]trim=start_frame={first}:end_frame={first + frames},setpts=PTS-STARTPTS,"
-        f"scale={width}:{height}:flags=lanczos,setsar=1,fps={fps},format=yuv420p[vout]",
-        f"[{audio_input}:a]atrim=start={audio_at:.9f}:duration={duration:.9f},asetpts=PTS-STARTPTS,"
+        f"[0:v]trim=start_frame={view['first']}:end_frame={view['last']},setpts=PTS-STARTPTS,"
+        f"scale={width}:{height}:flags=lanczos,setsar=1,fps={fps},trim=end_frame={view['live_frames']},"
+        f"tpad=stop={view['hold']}:stop_mode=clone,format=yuv420p[vout]",
+        f"[{audio_input}:a]atrim=start={view['offset']:.9f}:duration={live_duration:.9f},asetpts=PTS-STARTPTS,"
         f"aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={duration:.9f},"
         f"atrim=duration={duration:.9f}[aout]",
     ]
     cmd += ["-filter_complex", ";".join(filters), "-map", "[vout]", "-map", "[aout]"]
     cmd += encode_args(compose) + ["-t", f"{duration:.9f}", "-movflags", "+faststart", str(out)]
     subprocess.run(cmd, check=True, creationflags=_NO_WINDOW)
-    return out, 0.0, probe(out, compose.ffmpeg).duration, []
+    if probe(out, compose.ffmpeg).frames != frames:
+        raise RuntimeError("Victim replay export did not match the planned video frame count.")
+    return out, 0.0, duration, []

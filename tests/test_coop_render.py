@@ -88,7 +88,7 @@ def test_local_video_preserves_coop_switch_handoff_and_selected_victim_only_at_e
                      "selected": [event_key(demo, "12", 55, "21")]}}
     out = reel.run(cfg, "Cooperation", [item], fx=fx)
     assert len(sessions) == 2
-    assert probe(out).duration == pytest.approx(10.3, abs=.12)
+    assert probe(out).duration == pytest.approx(9.1 + 3.5 + 3.0, abs=.12)
     for time, channel in [(1, 0), (2.8, 2), (4, 0), (6, 2), (8, None), (9.6, 1)]:
         pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(time), "-i", str(out),
                                          "-frames:v", "1", "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
@@ -195,7 +195,7 @@ def test_simultaneous_kills_and_unselected_enemies_keep_separate_replay_ids(tmp_
         pieces = _layout([item], {demo: (data, sides)}, normalize_camera({"victim": True, "selected": selected}), 60)
         replays = [p for p in pieces if any(e["kind"] == "replay" for e in p.markers)]
         assert sorted(p.player for p in replays) == sorted(chosen)
-        assert all(p.end < 55 for p in replays)
+        assert all((p.start, p.death, p.end) == (20, 55, 85) for p in replays)
         if replays:
             assert pieces[-len(replays):] == replays
 

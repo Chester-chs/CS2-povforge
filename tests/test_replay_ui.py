@@ -49,7 +49,7 @@ app.post = async (_, body) => ({...app.prefs, ...body});
   const withoutVictim = app.presetOf(app.fx);
   app.fx = null;
   app.get = async () => ({effects:app.fxMeta,prefs:{fx_presets:[],reel_fx:{transition:'flash',
-    camera:{...app.cameraSettings(),mode:'reference',victim:true}}}});
+    camera:{...app.cameraSettings(),mode:'reference',victim:true,durations:{before:3,after:1}}}}});
   await app.refresh();
   process.stdout.write(JSON.stringify({states,summary,withVictim,withoutVictim,restored:app.fx.camera,
     defaultVictim:app.cameraSettings().victim}));
@@ -69,3 +69,4 @@ app.post = async (_, body) => ({...app.prefs, ...body});
     assert data["defaultVictim"] is False
     assert data["restored"]["mode"] == "pov"
     assert data["restored"]["victim"] is True
+    assert data["restored"]["durations"] == {"before": 5, "after": 3}

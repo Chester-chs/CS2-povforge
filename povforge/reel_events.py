@@ -192,7 +192,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None):
     from .compose import safe_filename
     try:
         # Preserve encounter A/B order even when recording sessions group players.
-        order = reel._camera_order(cfg, title, items, windows, contexts, fx, placeholder,
+        order = reel._camera_order(cfg, title, items, windows, contexts, fx, placeholder, demo_sources=sources,
                                    ordered_spans=[((v.demo, v.steamid, v.round), spans[v]) for v in views])
         return reel._plain_join(cfg, title, order) if effects.is_plain(fx) else reel._with_effects(cfg, title, order, fx)
     finally:

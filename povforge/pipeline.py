@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import secrets
 import subprocess
 from pathlib import Path
 
@@ -268,6 +269,7 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
         segments = trim_segments(segments, event_ticks if event_ticks is not None else [t for t, _ in kills],
                                  demo.tickrate, *trim_to_kills)
     plan = Plan(str(demo_path.resolve()), demo.map_name, demo.tickrate, player, segments)
+    victim_rounds(job, plan, demo)
     plan_file = job / "plan.json"
     if plan_file.exists() and load_plan(job).segments != plan.segments:
         renumber_clips(job, load_plan(job).segments, plan.segments)
@@ -332,17 +334,47 @@ def load_plan(job: Path) -> Plan:
     return plan
 
 
-def load_victims(job: Path) -> list[tuple[int, str]]:
+def load_victims(job: Path, demo=None) -> list[tuple[int, str]]:
     """Kill tick and victim ID, loading old jobs from the demo once when needed."""
     path = job / "victims.json"
     if path.exists():
         return [(int(tick), str(steamid)) for tick, steamid in json.loads(path.read_text(encoding="utf-8"))]
     plan = load_plan(job)
-    demo = load_demo(plan.demo_path)
+    if demo is None:
+        demo = load_demo(plan.demo_path)
+    victim_rounds(job, plan, demo)
     victims = [(d.tick, d.victim_steamid) for d in demo.deaths
                if d.attacker_steamid == plan.player.steamid and d.victim_steamid != plan.player.steamid]
     path.write_text(json.dumps(victims), encoding="utf-8")
     return victims
+
+
+def victim_rounds(job: Path, plan: Plan, demo=None) -> dict:
+    """Cache the playable round and each opponent's first death independently of the main edit."""
+    from .demo import event_round_end
+    path = job / "victim-rounds.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    if demo is None:
+        # Jobs created before this index existed.
+        demo = load_demo(plan.demo_path)
+    rounds = {}
+    for r in demo.rounds:
+        end = min(demo.last_tick, event_round_end(demo, r))
+        deaths = {}
+        for d in demo.deaths:
+            if r.freeze_end_tick <= d.tick < end:
+                deaths[d.victim_steamid] = min(deaths.get(d.victim_steamid, d.tick), d.tick)
+        rounds[str(r.number)] = {"start": r.freeze_end_tick, "end": end, "deaths": deaths}
+    temp = path.with_name(f"{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        temp.write_text(json.dumps(rounds), encoding="utf-8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+    return rounds
 
 
 def load_track(job: Path) -> Track:

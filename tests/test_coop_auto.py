@@ -24,6 +24,19 @@ def selected(demo, rn, primary="12", mate="11"):
     return SimpleNamespace(demo=demo, round=rn, steamid=primary, teammate=mate, switches=(), auto_director=True)
 
 
+@pytest.mark.parametrize("automatic", [True, False])
+def test_all_clutch_replays_keep_the_victims_approach_and_the_death(automatic, tmp_path):
+    data, sides = sample(tmp_path / "match.dem")
+    demo = str(data.path)
+    item = selected(demo, 1)
+    item.auto_director = automatic
+    choice = coop.normalize_camera({"victim": True, "durations": {"before": 3, "after": 1}})
+    parts = coop_render._layout([item], {demo: (data, sides)}, choice, 60)
+    assert [(p.start, p.death, p.end) for p in parts if p.replay] == [
+        (250, 300, 330), (290, 340, 370), (320, 370, 400)]
+    assert parts[-3].start < 260  # The first victim's setup predates the clutch.
+
+
 def test_two_separate_rounds_keep_main_action_and_have_their_own_enemy_replays(tmp_path):
     data, sides = sample(tmp_path / "match.dem")
     demo = str(data.path)
@@ -88,7 +101,7 @@ def test_team_replay_default_and_explicit_opt_out_preserve_manual_jobs():
     assert not coop.normalize_camera({"victim": False}, automatic=True)["victim"]
     assert not coop.normalize_camera(None)["victim"]
     raw = {"victim": True, "selected": ["one"], "durations": {"victim": .7}}
-    assert coop.normalize_camera(raw)["durations"]["victim"] == .7
+    assert coop.normalize_camera(raw)["durations"] == {"before": 5.0, "after": 3.0}
     assert coop.normalize_camera(raw)["selected"] == ["one"]
 
 
@@ -121,15 +134,41 @@ def test_encoded_replay_stops_at_verified_observer_handoff(tmp_path, monkeypatch
     monkeypatch.setattr(coop_capture, "record_shots", capture)
     monkeypatch.setattr(coop_render, "probe", lambda *_: SimpleNamespace(fps=60, frames=60*120))
     encoded = []
-    monkeypatch.setattr(coop_render, "_write_part",
-                        lambda cfg, part, inputs, frames, samples, scaling: encoded.append((frames, scaling)))
+    def encode(cfg, part, inputs, frames, samples, scaling, *, hold_frames=0, live_samples=None):
+        encoded.append((frames, scaling, hold_frames, live_samples, samples))
+    monkeypatch.setattr(coop_render, "_write_part", encode)
     monkeypatch.setattr(coop_render, "_publish", lambda cfg, title, pieces, parts, work: pieces)
     pieces = coop_render.run_coop(cfg, "Team", [selected(demo, 1)], False, {})
     assert len([p for p in pieces if p.replay]) == 3
-    for piece, (frames, geometry) in zip(pieces, encoded, strict=True):
+    for piece, (frames, geometry, hold, source_samples, samples) in zip(pieces, encoded, strict=True):
         assert geometry == "stretched"
         if piece.replay:
-            assert frames == round((piece.death + 1 - piece.start) / data.tickrate * cfg.record.fps)
+            live = round((piece.death + 1 - piece.start) / data.tickrate * cfg.record.fps)
+            assert frames == live + hold and hold == cfg.record.fps
+            assert samples - source_samples == 48000
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")
+def test_encoded_hold_uses_last_victim_frame_and_silence(tmp_path):
+    import numpy as np
+    from povforge.config import Config
+
+    cfg = Config()
+    cfg.record.width, cfg.record.height, cfg.record.fps = 96, 54, 20
+    output = tmp_path / "hold.mov"
+    inputs = ["-f", "lavfi", "-i", "color=blue:s=96x54:r=20:d=3,"
+              "drawbox=w=iw:h=ih:c=red:t=fill:enable='gte(t,1)',"
+              "drawbox=w=iw:h=ih:c=green:t=fill:enable='gte(t,1.5)'",
+              "-f", "lavfi", "-i", "sine=r=48000:d=3"]
+    coop_render._write_part(cfg, output, inputs, 50, 120000, hold_frames=20, live_samples=72000)
+    pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output), "-vf", "scale=1:1",
+                                      "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+    rgb = np.frombuffer(pixels, dtype=np.uint8).reshape(-1, 3)
+    assert len(rgb) == 50 and np.all(rgb[:20, 2] > 200) and np.all(rgb[20:, 0] > 200)
+    audio = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output), "-vn",
+                                     "-ac", "1", "-f", "s16le", "-"])
+    pcm = np.frombuffer(audio, dtype="<i2")
+    assert len(pcm) == 120000 and pcm[71000:72000].any() and not pcm[72000:].any()
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")

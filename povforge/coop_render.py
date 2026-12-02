@@ -113,19 +113,14 @@ def _layout(items, sources, choice, fps):
                 if selected is not None and coop.event_key(item.demo, sid, tick, victim) not in selected:
                     continue
                 # A kill can open the clutch. Its enemy POV may start before the pair was left alone.
-                if item.auto_director:
-                    start = max(freeze, tick - round(camera.VICTIM_BEFORE * data.tickrate))
-                    end = min(limit, tick + round(camera.VICTIM_AFTER * data.tickrate))
-                else:
-                    end = tick - 1
-                    start = max(freeze, end - round(choice["durations"].get("victim", 1.2) * data.tickrate))
+                start, end = camera.victim_window(tick, data.tickrate, (freeze, limit))
                 frames = round((end - start) * fps / data.tickrate)
                 if frames <= 0 or start >= tick:
                     continue
                 marker = {**meta, "kind": "replay", "at": 0, "player": names.get(victim, victim),
                           "victim": names.get(victim, victim), "weapon": kill["weapon"], "headshot": kill["headshot"]}
                 pieces.append(Piece(item.demo, victim, start, end, frames / fps, [marker], item.round,
-                                    row["won"], replay=True, death=tick if item.auto_director and end >= tick else None))
+                                    row["won"], replay=True, death=tick))
     if not pieces:
         raise ValueError("Select a co-op round with at least one frame of footage.")
     return pieces
@@ -156,17 +151,18 @@ def _placeholder(cfg, path, duration):
                     "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(path)], check=True)
 
 
-def _write_part(cfg, path, inputs, frames, samples, scaling="native"):
+def _write_part(cfg, path, inputs, frames, samples, scaling="native", *, hold_frames=0, live_samples=None):
     """Emit an exact number of video frames and PCM samples, without AAC priming at cuts."""
     width, height, fps = cfg.record.width, cfg.record.height, cfg.record.fps
-    # The capture is checked against the demo clock before encoding. Up to one
-    # repeated boundary frame handles HLAE rounding from demo ticks to frames.
     geometry = f"scale={width}:{height}"
     if scaling != "stretched":
         geometry += f":force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-    video = (f"{geometry},setsar=1,fps={fps},"
-             f"tpad=stop=1:stop_mode=clone,trim=end_frame={frames},setpts=PTS-STARTPTS")
-    audio = f"aresample={AUDIO_RATE},apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS"
+    # Discard spectator video and sound *before* extending the last safe frame.
+    # One extra boundary frame accounts for rounding when seeking into a take.
+    video = (f"{geometry},setsar=1,fps={fps},trim=end_frame={frames - hold_frames},"
+             f"tpad=stop={hold_frames + 1}:stop_mode=clone,trim=end_frame={frames},setpts=PTS-STARTPTS")
+    audio = (f"aresample={AUDIO_RATE},atrim=end_sample={samples if live_samples is None else live_samples},"
+             f"apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS")
     subprocess.run([cfg.compose.ffmpeg, "-y", "-v", "error", *inputs, "-vf", video, "-af", audio,
                     "-c:v", "libx264", "-preset", cfg.compose.preset, "-crf", str(cfg.compose.crf),
                     "-pix_fmt", "yuv420p", "-video_track_timescale", "90000", "-c:a", "pcm_s16le",
@@ -242,6 +238,7 @@ def run_coop(cfg, title, items, placeholder, fx):
         for i, piece in enumerate(pieces):
             reel._log(f"Cutting the reel {i + 1}/{len(pieces)}")
             scaling = "native"
+            hold = 0
             if piece.player:
                 data = sources[piece.demo][0]
                 path, actual, scaling, safe_end = takes[piece.demo, piece.replay, piece.shot(data)["id"]]
@@ -250,21 +247,27 @@ def run_coop(cfg, title, items, placeholder, fx):
                     raise RuntimeError("The recorded POV has no playable frames.")
                 requested = (piece.start - actual) / data.tickrate + piece.frame_offset
                 start = round(requested * info.fps) / info.fps
-                if safe_end is not None and piece.death is not None:
-                    # The director saw CS2 hand the camera off. Quantize down so
-                    # the first frame from the next spectator target is excluded.
-                    safe_seconds = (safe_end - actual) / data.tickrate - max(0, start)
-                    frames = math.floor(safe_seconds * cfg.record.fps)
-                    if frames <= 0:
-                        raise RuntimeError("No verified victim POV frames remain before the camera switch.")
-                    piece.duration = min(piece.duration, frames / cfg.record.fps)
                 available = info.frames / info.fps
                 tolerance = 1 / cfg.record.fps + 1e-6
-                if start < -tolerance or start + piece.duration > available + tolerance:
+                required = piece.duration
+                if piece.death is not None:
+                    until_death = (piece.death - actual) / data.tickrate - max(0, start)
+                    required = min(required, until_death)
+                if start < -tolerance or start + required > available + tolerance:
                     # The director reached this POV too late or the encoder lost footage.
                     # Removing just this take makes HLAE retry it on the next attempt.
                     path.unlink(missing_ok=True)
                     raise RuntimeError("The recorded POV does not cover the full co-op interval; retry the recording.")
+                if piece.death is not None:
+                    safe_stop = available
+                    if safe_end is not None:
+                        safe_stop = min((info.frames - 1) / info.fps, (safe_end - actual) / data.tickrate)
+                    verified = math.floor((safe_stop - max(0, start)) * cfg.record.fps + 1e-8)
+                    live = min(round(piece.duration * cfg.record.fps), verified)
+                    if live <= 0:
+                        raise RuntimeError("No verified victim POV frames remain before the camera switch.")
+                    hold = camera.victim_hold_frames(live, until_death, cfg.record.fps)
+                    piece.duration = (live + hold) / cfg.record.fps
                 # FFmpeg seeks at microsecond precision; land immediately before
                 # the intended frame timestamp even at fractional frame times.
                 inputs = ["-ss", f"{max(0, start - .000002):.9f}", "-i", str(path)]
@@ -278,6 +281,10 @@ def run_coop(cfg, title, items, placeholder, fx):
             frame_cursor += frames
             samples = round(frame_cursor * AUDIO_RATE / cfg.record.fps) - start_sample
             part = Path(tmp) / f"piece_{i:04d}.mov"
-            _write_part(cfg, part, inputs, frames, samples, scaling)
+            if hold:
+                live_samples = round((frame_cursor - hold) * AUDIO_RATE / cfg.record.fps) - start_sample
+                _write_part(cfg, part, inputs, frames, samples, scaling, hold_frames=hold, live_samples=live_samples)
+            else:
+                _write_part(cfg, part, inputs, frames, samples, scaling)
             parts.append(part)
         return _publish(cfg, title, pieces, parts, Path(tmp))

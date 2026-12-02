@@ -40,6 +40,7 @@ def _sources(tmp_path):
         clip.write_bytes(b"recording")
         (job / "recorded.json").write_text('{"r01": 1032.0}', encoding="utf-8")
         (job / "victims.json").write_text('[[1280, "33"]]', encoding="utf-8")
+        (job / "victim-rounds.json").write_text('{"1":{"start":640,"end":2048,"deaths":{"33":1280}}}')
         plan = Plan(str(demo), "de_test", 64.0, Player(sid, "Player " + sid),
                     [Segment(1, 1024, 2048, "round_end")])
         item = reel.ReelItem(str(demo), sid, 1)
@@ -91,9 +92,27 @@ def test_camera_order_batches_players_of_one_demo_and_uses_actual_ticks(tmp_path
     assert len(order) == 4 and len(renders) == 2
     assert order[:2] == [w for it in items for w in windows[(it.demo, it.steamid, it.round)]]
     assert [p["start_tick"] for p in planned] == [1096, 1096]
+    assert [p["round_bounds"] for p in planned] == [(640, 2048), (640, 2048)]
     assert [p["kill_ticks"] for p in planned] == [[1280], [1280]]
     assert all(r["actual_starts"][r["shot"]["id"]] == 1099.5 for r in renders)
     assert order[0][0] != order[1][0]
+
+
+def test_legacy_jobs_index_round_and_life_once_from_the_original_demo(tmp_path, monkeypatch):
+    from povforge import pipeline
+    from povforge.demo import DemoData
+    from povforge.model import Death, Round
+    data = DemoData(tmp_path / "match.dem", "de_test", 64, 2000, [],
+                    [Round(1, 400, 1000), Round(2, 1300, 1990)],
+                    [Death(920, "33", "11", "awp"), Death(900, "33", "22", "awp"),
+                     Death(1800, "33", "11", "ak47")], round_starts=[100, 1150])
+    plan = Plan(str(data.path), data.map_name, data.tickrate, Player("11", "Player"), [])
+    monkeypatch.setattr(pipeline, "load_demo", lambda path: data)
+    limits = pipeline.victim_rounds(tmp_path, plan)
+    assert limits == {"1": {"start": 400, "end": 1150, "deaths": {"33": 900}},
+                      "2": {"start": 1300, "end": 2000, "deaths": {"33": 1800}}}
+    monkeypatch.setattr(pipeline, "load_demo", lambda *_: pytest.fail("cached round index was ignored"))
+    assert limits == pipeline.victim_rounds(tmp_path, plan)
 
 
 @pytest.mark.parametrize("placeholder,mode,victim", [(False, "pov", False), (False, "reference", False),
@@ -161,6 +180,7 @@ def test_all_main_moments_precede_every_victim_replay_in_selected_kill_order(tmp
         windows[key] = [(clip, 1.0, 3.0, [1.0, 1.5] if it.steamid == "11" else [1.5])]
         victims = [[1192, "44"], [1160, "33"]] if it.steamid == "11" else [[1192, "55"]]
         (job / "victims.json").write_text(json.dumps(victims), encoding="utf-8")
+        (job / "victim-rounds.json").write_text('{"1":{"start":640,"end":2048,"deaths":{"33":1160,"44":1192,"55":1192}}}')
         video(clip, 4, "red" if it.steamid == "11" else "green")
     items.reverse()  # The selected main-reel order, not source-directory order, wins.
     captured = []
@@ -188,11 +208,10 @@ def test_all_main_moments_precede_every_victim_replay_in_selected_kill_order(tmp
     assert captured == [(1192, "55"), (1160, "33"), (1192, "44")]
     assert all(w[3] == [] for w in order[2:])
     final = reel._plain_join(cfg, "Ending Replays", order)
-    # Two 2s mains, then three replays each from the moment start (tick 1096) to
-    # its end (1224): up to 3s before the death and up to 1s after it.
-    assert probe(final, cfg.compose.ffmpeg).duration == pytest.approx(10.0, abs=.12)
+    # Two 2s mains, then three independently recorded 8s victim replays.
+    assert probe(final, cfg.compose.ffmpeg).duration == pytest.approx(28.0, abs=.12)
     for when, expected in [(0.5, (0, 128, 0)), (2.5, (255, 0, 0)),
-                           (5.0, (0, 0, 255)), (7.0, (255, 255, 0)), (9.0, (255, 0, 255))]:
+                           (5.0, (0, 0, 255)), (13.0, (255, 255, 0)), (21.0, (255, 0, 255))]:
         pixels = subprocess.run([cfg.compose.ffmpeg, "-v", "error", "-ss", str(when), "-i", str(final),
                                  "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                 check=True, capture_output=True).stdout
@@ -221,6 +240,7 @@ def test_reel_run_records_extra_shots_and_publishes_real_composite(tmp_path, mon
     (job / "plan.json").write_text(json.dumps(plan.to_dict()), encoding="utf-8")
     (job / "kills.json").write_text('[[896, false]]', encoding="utf-8")
     (job / "victims.json").write_text('[[896, "33"]]', encoding="utf-8")
+    (job / "victim-rounds.json").write_text('{"1":{"start":256,"end":1200,"deaths":{"33":896}}}')
     (job / "recorded.json").write_text('{"r01": 640.0}', encoding="utf-8")
 
     def video(path, seconds, color):
@@ -251,9 +271,7 @@ def test_reel_run_records_extra_shots_and_publishes_real_composite(tmp_path, mon
                    fx={"camera": {"victim": True, "placement": "end"}})
     assert out.is_file()
     assert len(calls) == 1 and calls[0][0]["cam"] == "pov" and calls[0][0]["steamid"] == "33"
-    # The default 3s tail retains all 6s of available main footage, plus a 4s replay
-    # (3s before the victim's death and 1s after it).
-    assert probe(out, cfg.compose.ffmpeg).duration == pytest.approx(10.0, abs=.1)
+    assert probe(out, cfg.compose.ffmpeg).duration == pytest.approx(6.0 + 8.0, abs=.1)
     from povforge.video_index import read
     events=read(out)
     assert next(e['at'] for e in events if e['kind']=='kill')==pytest.approx(4,abs=.05)

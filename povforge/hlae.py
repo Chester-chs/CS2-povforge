@@ -606,8 +606,9 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             cached = manifest.get(cid, {})
             # Persist where a dead victim's native POV really stopped. A cached
             # take with an unknown stop could show the next observer instead.
-            stop = cached.get("stop") if movie else None
-            valid_stop = not movie or (isinstance(stop, dict) and
+            stop = cached.get("stop")
+            needs_stop = movie is not None or "death" in item
+            valid_stop = not needs_stop or (isinstance(stop, dict) and
                         isinstance(stop.get("tick"), (float, int)) and math.isfinite(stop["tick"]) and
                         (stop.get("reason") == "end_tick" or
                          (stop.get("reason") == "after_death" and "death" in item and stop["tick"] >= item["death"])))
@@ -801,7 +802,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         if completed and cid in starts and take is not None:
             mux_take(take, out, ffmpeg, s)
             manifest[cid]["complete"] = True
-            if movie:
+            if movie or "death" in item:
                 manifest[cid]["stop"] = {"tick": float(completed.group(1)), "reason": completed.group(2)}
             # The camera left the dead victim: frames from that tick on may show
             # another player, so the replay must stop before it (see camera.py).
@@ -823,13 +824,29 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
 
 def shot_cuts(job_dir: Path) -> dict[str, float]:
     """{shot id: demo tick at which the camera left the dead victim}."""
-    f = job_dir / "shot-cuts.json"
-    try:
-        data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-    except (OSError, ValueError):
-        return {}
-    return {str(k): float(v) for k, v in data.items()
-            if isinstance(v, (int, float)) and math.isfinite(v)} if isinstance(data, dict) else {}
+    def read(path):
+        try:
+            obj = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return obj if isinstance(obj, dict) else {}
+
+    cuts = {k: float(v) for k, v in read(job_dir / "shot-cuts.json").items()
+            if isinstance(v, (int, float)) and math.isfinite(v)}
+    # The manifest accompanies each verified take and wins over stale or missing
+    # legacy timing metadata. Reusing a recording must retain its handoff limit.
+    for sid, entry in read(job_dir / "shots" / "manifest.json").items():
+        if not isinstance(entry, dict) or not entry.get("complete"):
+            continue
+        stop = entry.get("stop")
+        if not isinstance(stop, dict):
+            continue
+        tick = stop.get("tick")
+        if stop.get("reason") == "after_death" and isinstance(tick, (int, float)) and math.isfinite(tick):
+            cuts[sid] = float(tick)
+        elif stop.get("reason") == "end_tick":
+            cuts.pop(sid, None)
+    return cuts
 
 
 def actual_starts(job_dir: Path) -> dict[str, float]:
