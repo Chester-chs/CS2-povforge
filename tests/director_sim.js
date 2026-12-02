@@ -215,7 +215,7 @@ for (const cam of ['follow','orbit','wide']) {
 {
 	const clip = {id:'natural', start:2200, end:2400, resultFrom:2350};
 	const {game} = runScenario('natural clutch', {loseTargetAt:2350, job:{
-		clips:[clip], linearWarmup:{pickups:[800], speed:16}
+		clips:[clip], linearWarmup:{pickups:[800], speed:16, refreshTick:1770}
 	}});
 	check('natural clutch: loads inventory from the beginning without seeking',
 		!game.cmds.some(c => c.startsWith('demo_gototick')) && game.cmds.includes('demo_timescale 16'), game.log);

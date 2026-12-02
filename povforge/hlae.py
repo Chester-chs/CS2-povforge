@@ -419,6 +419,7 @@ class MovieSession:
     pickups: tuple[int, ...]
     video: dict
     speed: int = 16
+    refresh_tick: int | None = None  # DEM-confirmed stable weapon before START
 
 
 def launch_command(hlae: Path, cs2: Path, s: RecordSettings, *, movie_dir: Path | None = None) -> list[str]:
@@ -571,6 +572,8 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     shots = _validated_shots(extra_shots)
     if movie is not None and (not shots_only or len(shots) != 1 or movie.speed not in (1, 16)
                               or movie.folder.resolve() != job_dir.resolve() / "movie-config"
+                              or (movie.refresh_tick is not None and
+                                  (type(movie.refresh_tick) is not int or not 0 <= movie.refresh_tick < shots[0]["start"]))
                               or any(type(t) is not int or not 0 <= t <= shots[0]["start"] for t in movie.pickups)):
         raise ValueError("A movie session needs one isolated POV and its earlier pickup ticks.")
     prepare_quality_cache(job_dir, s)
@@ -592,7 +595,8 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                     "tickrate": plan.tickrate, "settings": asdict(s), "mux_version": _MUX_VERSION,
                     "director": hashlib.sha256(Path(__file__).with_name("director.js").read_bytes()).hexdigest()}
         if movie:
-            identity["movie"] = {"video": movie.video, "pickups": movie.pickups, "speed": movie.speed}
+            identity["movie"] = {"video": movie.video, "pickups": movie.pickups, "speed": movie.speed,
+                                 "refreshTick": movie.refresh_tick}
         for item, out in zip(shots, shot_paths):
             cid = item["id"]
             # The co-op director label is diagnostic. Older cached co-op shots
@@ -720,7 +724,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         spec = build_job(plan, todo, raw_dir, s, extra_shots=shot_todo)
         if movie:
             spec["linearWarmup"] = {"pickups": movie.pickups, "speed": movie.speed,
-                                    "tailTicks": max(1, round(.35 * plan.tickrate))}
+                                    "tailTicks": max(1, round(.35 * plan.tickrate)), "refreshTick": movie.refresh_tick}
         director = write_director(spec, job_dir / "director.js")
         cfg.write_text(f'mirv_script_load "{str(director.resolve()).replace(chr(92), "/")}"\n',
                        encoding="utf-8")

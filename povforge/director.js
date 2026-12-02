@@ -137,16 +137,18 @@
 		if (previousWarmTick > tick + 2 * hz) {
 			controllerIndex = null;
 			observedOk = false;
-			firstSkinRefresh = finalSkinRefresh = false;
+			log('reacquiring observer after demo baseline reset at ' + tick);
 			for (const t of refreshedPickups) if (t >= tick) refreshedPickups.delete(t);
 		}
 		previousWarmTick = tick;
-		const near = tick >= c.start - 8 * hz;
+		const finalAt = warm.refreshTick;
+		const near = tick >= c.start - 8 * hz || (typeof finalAt === 'number' && tick >= finalAt - 2 * hz);
 		const buying = warm.pickups.some(t => tick >= t - 5 * hz && tick < t + 5 * hz);
 		const speed = near || buying ? 1 : warm.speed;
 		if (speed !== warmSpeed) {
 			mirv.exec('demo_timescale ' + speed);
 			warmSpeed = speed;
+			log('material warmup ' + speed + 'x at ' + tick);
 		}
 		if (near || buying || frame % 12 === 0) {
 			const target = findController(clipSteamid(c));
@@ -163,11 +165,14 @@
 					refresh = true;
 				}
 			}
-			if (!finalSkinRefresh && tick >= c.start - 5 * hz) {
+			if (!finalSkinRefresh && typeof finalAt === 'number' && tick >= finalAt && tick < finalAt + hz) {
 				finalSkinRefresh = true;
 				refresh = true;
 			}
-			if (refresh) mirv.exec('regenerate_weapon_skins');
+			if (refresh) {
+				mirv.exec('regenerate_weapon_skins');
+				log('refreshed observed weapon materials at ' + tick);
+			}
 		}
 		if (tick >= c.start - hz) {
 			if (tick > c.start + 0.4 * hz) { failCamera(c, 'material warmup overshot'); return; }

@@ -85,21 +85,39 @@ def demo_commands(row):
     return commands
 
 
+FIREARMS = frozenset("""
+    ak47 aug awp bizon cz75auto deagle dualberettas famas fiveseven g3sg1 galilar
+    glock18 m249 m4a1s m4a4 mac10 mag7 mp5sd mp7 mp9 negev nova p2000 p250 p90
+    r8revolver sawedoff scar20 sg553 ssg08 tec9 ump45 usps xm1014 zeusx27
+""".split())
+GUN_ALIASES = {"glock": "glock18", "deserteagle": "deagle", "m4a1": "m4a4", "m4a1silencer": "m4a1s",
+               "galil": "galilar", "elite": "dualberettas", "hkp2000": "p2000", "uspsilencer": "usps",
+               "sg556": "sg553", "taser": "zeusx27", "revolver": "r8revolver", "ppbizon": "bizon"}
+
+
+def gun_key(name):
+    token = re.sub(r"[^a-z0-9]", "", str(name).lower().removeprefix("weapon_"))
+    token = GUN_ALIASES.get(token, token)
+    return token if token in FIREARMS else ""
+
+
 def pickup_events(parser):
     pickups = {}
     # Include both an original purchase and a later hand-off from another player.
     for kind, frame in parser.parse_events(["item_pickup", "item_purchase"]):
         for row in frame.to_dict("records"):
             sid = demo._sid(row.get("user_steamid") if kind == "item_pickup" else row.get("steamid"))
-            item = str(row.get("item") or row.get("item_name") or "").casefold().replace(" ", "")
-            if (not sid or not item or row.get("was_sold") is True or "grenade" in item or
-                    item in {"hegrenade", "flashbang", "molotov", "incendiary", "decoy", "c4", "kevlar",
-                             "kevlarvest", "vesthelm", "vest", "assaultsuit", "defuser", "defusekit", "helmet"}):
+            item = gun_key(row.get("item") or row.get("item_name"))
+            # Some CS2 events use a shared classname for both loadout variants.
+            item = {60: "m4a1s", 61: "usps", 63: "cz75auto", 64: "r8revolver"}.get(row.get("defindex"), item)
+            if not sid or not item or row.get("was_sold") is True:
                 continue
             tick = demo._int(row.get("tick"))
+            if kind == "item_purchase" and tick == 1:
+                continue  # The parser's initial inventory snapshot is not a purchase.
             if tick > 0:
-                pickups.setdefault(sid, set()).add(tick)
-    return {sid: tuple(sorted(ticks)) for sid, ticks in pickups.items()}
+                pickups.setdefault(sid, {}).setdefault(item, set()).add(tick)
+    return {sid: {item: tuple(sorted(ticks)) for item, ticks in groups.items()} for sid, groups in pickups.items()}
 
 
 @lru_cache(maxsize=8)
@@ -107,25 +125,69 @@ def _all_pickups(path, size, mtime):
     return pickup_events(demo._parser(path))
 
 
-def _demo_materials(path, shots, look_enabled):
+def material_marks(rows, events, start, end, rate):
+    """Warm only the guns appearing in this take, at their own equipment events."""
+    visible, inventory = set(), set()
+    for tick, row in rows.items():
+        if start <= tick <= end:
+            visible.add(gun_key(row.get("active_weapon_name")))
+            held = row.get("inventory")
+            if isinstance(held, (list, tuple)):
+                inventory.update(gun_key(w) for w in held)
+    guns = (visible - {""}) or (inventory - {""})
+    pickups = tuple(sorted({tick for gun in guns for tick in events.get(gun, ()) if tick <= start}))
+    # Pick a stable, painted weapon *before* the take. A fixed "five seconds before
+    # START" can fall during a weapon switch and abandon the pending sticker load.
+    anchor = None
+    last_item, since, previous = None, None, -1
+    for tick in sorted(t for t in rows if start - 30 * rate <= t <= start):
+        row = rows[tick]
+        gun, paint = gun_key(row.get("active_weapon_name")), row.get("active_weapon_skin")
+        item = (gun, paint) if gun in guns and isinstance(paint, str) and paint else None
+        if item is None or item != last_item or tick - previous > rate / 2:
+            since = tick
+        last_item, previous = item, tick
+        # Allow one second to draw the weapon, and at least 1.5 s to stream after
+        # refreshing. The anchor belongs to the equip interval, not to the edit.
+        if item and tick - since >= math.ceil(2.5 * rate):
+            candidate = since + math.ceil(rate)
+            if candidate <= start - 5 * rate:
+                anchor = candidate
+    return pickups, anchor
+
+
+def _demo_materials(path, shots, look_enabled, rate):
     stat = path.stat()
     try:
         pickups = _all_pickups(path, stat.st_size, stat.st_mtime_ns)
     except Exception as exc:
         hlae._log(f"Equipment events unavailable; using continuous real-time warmup ({exc}).")
         pickups = {}
-    views = {}
-    if look_enabled:
-        try:
-            ticks = sorted({shot["start"] for shot in shots})
-            players = sorted({int(shot["steamid"]) for shot in shots})
-            frame = demo._parser(path).parse_ticks([*VIEW_FIELDS, "viewmodel_left_handed", "crosshair_code"],
-                                                   ticks=ticks, players=players)
-            for row in frame.to_dict("records"):
-                views[demo._sid(row.get("steamid")), row["tick"]] = demo_commands(row)
-        except Exception as exc:
-            hlae._log(f"Demo viewmodel values unavailable; using the observed player's native camera ({exc}).")
-    return pickups, views
+    plans, views, samples = {}, {}, {}
+    step = max(1, round(rate / 4))
+    ticks = {shot["start"] for shot in shots}
+    starts = {(shot["steamid"], shot["start"]) for shot in shots}
+    for shot in shots:
+        first = max(0, shot["start"] - math.ceil(30 * rate))
+        ticks.update(range(first // step * step, shot["end"] + 1, step))
+    players = sorted({int(shot["steamid"]) for shot in shots})
+    try:
+        fields = ["inventory", "active_weapon_name", "active_weapon_skin"]
+        if look_enabled:
+            fields += [*VIEW_FIELDS, "viewmodel_left_handed", "crosshair_code"]
+        frame = demo._parser(path).parse_ticks(fields, ticks=sorted(ticks), players=players)
+        for row in frame.to_dict("records"):
+            sid = demo._sid(row.get("steamid"))
+            samples.setdefault(sid, {})[row["tick"]] = row
+            if look_enabled and (sid, row["tick"]) in starts:
+                views[sid, row["tick"]] = demo_commands(row)
+    except Exception as exc:
+        hlae._log(f"Demo inventory samples unavailable; observing in real time ({exc}).")
+    for shot in shots:
+        sid = shot["steamid"]
+        plans[shot["id"]] = material_marks(samples.get(sid, {}), pickups.get(sid, {}),
+                                            shot["start"], shot["end"], rate)
+    return plans, views
 
 
 def source_start(start, stop, info, tickrate):
@@ -149,7 +211,7 @@ def record_shots(plan, job, settings, ffmpeg, shots):
     steam = hlae._steam_dir()
     if not steam:
         raise RuntimeError("Cannot find Steam's settings folder for isolated recording.")
-    pickups, views = _demo_materials(Path(plan.demo_path), shots, settings.player_look)
+    marks, views = _demo_materials(Path(plan.demo_path), shots, settings.player_look, plan.tickrate)
     profiles, takes = {}, {}
     for shot in shots:
         sid, key = shot["steamid"], shot["id"]
@@ -167,8 +229,9 @@ def record_shots(plan, job, settings, ffmpeg, shots):
         folder = private_video(session, steam, (width, height), video)
         cfg = folder / "cfg" / "cs2_video.txt"
         digest = hashlib.sha256(cfg.read_bytes()).hexdigest() if cfg.is_file() else "engine-default"
-        before = tuple(t for t in pickups.get(sid, ()) if t <= shot["start"])
-        movie = hlae.MovieSession(folder, before, {"settings": video, "hardware_profile": digest}, speed=16 if pickups else 1)
+        before, refresh = marks.get(key, ((), None))
+        movie = hlae.MovieSession(folder, before, {"settings": video, "hardware_profile": digest},
+                                  speed=16 if before else 1, refresh_tick=refresh)
         hlae._log(f"Recording {name} at {width}×{height} ({fit}), {settings.fps} FPS.")
         path, = hlae.record(replace(plan, player=Player(sid, name), segments=[]), session, native, ffmpeg,
                             extra_shots=[shot], shots_only=True, movie=movie)

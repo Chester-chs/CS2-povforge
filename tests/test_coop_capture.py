@@ -62,8 +62,24 @@ def test_playback_warms_target_gun_purchases_picked_up_drops_and_real_handedness
         def parse_events(self, kinds):
             return [("item_pickup", pd.DataFrame({"user_steamid":["7","2","7","7"], "tick":[600,750,800,1050],
                                                    "item":["ak47","ak47","flashbang","m4a1"]})),
-                    ("item_purchase", pd.DataFrame({"steamid":[7], "tick":[400], "item_name":["AK-47"]}))]
-    assert coop_capture.pickup_events(Parser()) == {"7": (400, 600, 1050), "2": (750,)}
+                    ("item_purchase", pd.DataFrame({"steamid":[7, 7], "tick":[400, 450],
+                                                    "item_name":["AK-47", "Kevlar & Helmet"]}))]
+    assert coop_capture.pickup_events(Parser()) == {
+        "7": {"ak47": (400, 600), "m4a4": (1050,)}, "2": {"ak47": (750,)}}
+
+
+def test_refresh_only_on_the_target_gun_away_from_switches_and_the_shot():
+    def row(tick):
+        return {"active_weapon_name": "AK-47" if 920 <= tick < 950 or tick >= 992 else "Butterfly Knife",
+                "active_weapon_skin": "Wild Lotus" if 920 <= tick < 950 or tick >= 992 else "Doppler",
+                "inventory": ["AK-47", "Glock-18", "Flashbang"]}
+    # At 1000 the AK was just drawn. A fixed five-second offset would hit a
+    # weapon switch at 950, and regenerating when armour was bought is unsafe.
+    rows = {t:row(t) for t in range(750, 1040, 2)}
+    events = {"ak47": (350,610), "glock18": (402,), "m4a4": (502,)}
+    marks, refresh = coop_capture.material_marks(rows, events, 1000, 1030, 10)
+    assert marks == (350,610) and 930 <= refresh <= 933
+    assert coop_capture.material_marks(rows, events, 1004, 1030, 10) == (marks, refresh)
 
 
 def test_each_player_and_rewind_has_an_isolated_native_capture(tmp_path, monkeypatch):
@@ -73,7 +89,7 @@ def test_each_player_and_rewind_has_an_isolated_native_capture(tmp_path, monkeyp
     demo.touch()
     monkeypatch.setattr(hlae, "_steam_dir", lambda: steam)
     monkeypatch.setattr(coop_capture, "_lookup", lambda *args: {"state": "missing"})
-    monkeypatch.setattr(coop_capture, "_demo_materials", lambda *args: ({"76561198074762801": (100, 400)}, {}))
+    monkeypatch.setattr(coop_capture, "_demo_materials", lambda *args: ({"body": ((100,), None)}, {}))
     calls = []
     def record(plan, job, settings, ffmpeg, *, extra_shots, shots_only, movie):
         shot, = extra_shots
@@ -113,7 +129,7 @@ def test_enemy_native_stop_is_part_of_the_durable_cache(tmp_path, monkeypatch):
     result = capture()
     assert result[3] == pytest.approx(1100 - .3 * 64)
     assert original.read_bytes() == b"original settings"
-    assert state["job"]["linearWarmup"] == {"pickups": [], "speed": 1, "tailTicks": 22}
+    assert state["job"]["linearWarmup"] == {"pickups": [], "speed": 1, "tailTicks": 22, "refreshTick": None}
     (result[0].parent.parent / "shot-cuts.json").unlink()
     assert capture() == result and state["launched"] == 1
 
