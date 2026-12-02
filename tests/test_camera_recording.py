@@ -122,6 +122,21 @@ def fake_game(tmp_path, monkeypatch, *, fail_setup=False, cancel=False, end_reas
     return state, settings, user, cfg
 
 
+@pytest.mark.parametrize("identified_install", [False, True])
+def test_refuse_real_capture_without_a_steam_account_settings_root(tmp_path, monkeypatch, identified_install):
+    plan = plan_at(tmp_path)
+    state, settings, _, cfg = fake_game(tmp_path, monkeypatch)
+    other = tmp_path / "empty_steam"
+    (other / "userdata").mkdir(parents=True)
+    monkeypatch.setattr(hlae, "_steam_dir", lambda: other if identified_install else None)
+    with pytest.raises(RuntimeError, match="Steam.*settings"):
+        hlae.record(plan, tmp_path / "job", hlae.RecordSettings(), extra_shots=[shot()], shots_only=True)
+    assert state["launched"] == 0
+    assert settings.read_bytes() == b"original settings"
+    assert cfg.read_bytes() == b"existing cfg"
+    assert not settings_guard.pending()
+
+
 def test_shots_only_records_and_caches_without_recording_regular_clips(tmp_path, monkeypatch):
     plan = plan_at(tmp_path)
     state, settings, user, cfg = fake_game(tmp_path, monkeypatch)

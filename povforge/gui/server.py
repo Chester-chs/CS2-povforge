@@ -529,9 +529,10 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
         out_teams.append({"name": "", "score": None,
                           "players": [{"steamid": p.steamid, "name": p.name, "k": None, "d": None, "a": None,
                                        "adr": None, "hs": None, **per_round(p.steamid)} for p in loose]})
+    from ..coop import clutch_rounds
     from ..reel_events import duel_events
     info = {"path": str(src), "name": src.name, "map": d.map_name, "map_pretty": pretty_map(d.map_name),
-            "duels": duel_events(d, sides),
+            "duels": duel_events(d, sides), "tickrate": d.tickrate, "coop_rounds": clutch_rounds(d, sides),
             "rounds": n, "minutes": round(d.last_tick / d.tickrate / 60, 1), "faceit_match": match_id(src.name),
             "date": time.strftime("%Y-%m-%d %H:%M", time.localtime(src.stat().st_mtime)), "teams": out_teams}
     from ..recording_details import build
@@ -557,20 +558,21 @@ def _inspection_file(key: str) -> Path:
     return app_dir() / "demo-info" / (hashlib.sha1(key.encode("utf-8")).hexdigest() + ".json")
 
 
-def inspect_isolated(path: str, work_dir: Path, details: bool = False) -> dict:
+def inspect_isolated(path: str, work_dir: Path, details: bool = False, *, coop: bool = False) -> dict:
     """inspect_demo in a child process: reading a big demo then can't stall the
     app, and a crash in the demo parser can't take the app down with it."""
     # Concurrent clicks/windows share one parse. Bounded locks avoid accumulating
     # one lock per demo; distinct stripes can still parse independently.
     with _inspect_locks[hash(_inspection_key(Path(path))) % len(_inspect_locks)]:
-        return _inspect_saved(path, work_dir, details)
+        return _inspect_saved(path, work_dir, details, coop)
 
 
-def _inspect_saved(path: str, work_dir: Path, details: bool = False) -> dict:
+def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool = False) -> dict:
     src = Path(path)
     key = _inspection_key(src)
     def usable(info):
-        return not details or info.get('recording_details', {}).get('version') == 1
+        return ((not details or info.get('recording_details', {}).get('version') == 1)
+                and (not coop or isinstance(info.get('coop_rounds'), list) and info.get('tickrate', 0) > 0))
     if key in _inspect_cache and usable(_inspect_cache[key]):
         return _inspect_cache[key]
     saved = _inspection_file(key)
@@ -1028,15 +1030,28 @@ class Queue:
         ``fx`` the effects chosen for it (see effects.py)."""
         from .. import effects
         from ..reel import ReelItem
-        reel = [{"demo": str(i["demo"]), "steamid": str(i["steamid"]), "round": int(i["round"]),
-                 "name": str(i.get("name") or ""), "mode": str(i.get("mode", "kills")),
-                 "opponent": str(i.get("opponent", "")), "weapons": i.get('weapons', [])} for i in items]
-        for i in reel:
-            i['weapons'] = list(ReelItem(**{k: v for k, v in i.items() if k != "name"}).weapons)
+        reel = []
+        for source in items:
+            fields = {"demo": str(source["demo"]), "steamid": str(source["steamid"]), "round": int(source["round"]),
+                      "mode": str(source.get("mode", "kills")), "opponent": str(source.get("opponent", "")),
+                      "weapons": source.get("weapons", [])}
+            if fields["mode"] == "coop":
+                fields.update(teammate=source.get("teammate", ""), switches=source.get("switches", []))
+            validated = ReelItem(**fields)
+            fields["weapons"] = list(validated.weapons)
+            if validated.mode == "coop":
+                fields["switches"] = [list(cut) for cut in validated.switches]
+                fields["teammate_name"] = str(source.get("teammate_name") or "")[:160]
+            reel.append({**fields, "name": str(source.get("name") or "")})
         if not reel:
             raise ValueError("No rounds in the reel.")
+        options = effects.normalize(fx)
+        if any(row["mode"] == "coop" for row in reel):
+            if len({(row["mode"], row["demo"], row["steamid"], row.get("teammate")) for row in reel}) != 1:
+                raise ValueError("Choose one demo and teammate pair for a clutch recording.")
+            options["camera"]["placement"] = "end"
         return self._add({"kind": "reel", "name": title or "Highlights", "reel": reel, "rounds": [],
-                          "path": "", "steamid": "", "map": summary, "effects": effects.normalize(fx)})
+                          "path": "", "steamid": "", "map": summary, "effects": options})
 
     def _add(self, fields: dict) -> dict:
         from ..queue_store import settings
@@ -1723,7 +1738,8 @@ def make_handler(app: App):
                         return self._json({"error": "not_a_demo"}, 400)
                     app.inspecting += 1
                     try:
-                        return self._json(inspect_isolated(path, Path(app.prefs["output"]), details=True))
+                        return self._json(inspect_isolated(path, Path(app.prefs["output"]), details=True,
+                                                           coop=b.get("coop") is True))
                     finally:
                         app.inspecting -= 1
                         app.last_seen = time.time()

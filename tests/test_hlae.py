@@ -178,6 +178,53 @@ def test_unfinished_backup_is_restored_before_a_new_one(tmp_path, monkeypatch):
     assert f.read_text() == '"cl_spec_stats" "1"'
 
 
+def test_registry_fallback_finds_valid_steam_account_root(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    stale = tmp_path / "previous_installation"
+    (stale / "userdata").mkdir(parents=True)  # obsolete HKCU entry has no executable
+    steam = tmp_path / "current_installation"
+    (steam / "userdata" / "123").mkdir(parents=True)
+    (steam / "Steam.exe").touch()
+    entries = {("current", 0): str(stale), ("machine", 0x200): str(steam)}
+
+    def open_key(hive, path, reserved=0, access=0):
+        assert path.lower() == r"software\valve\steam"
+        pair = hive, access & 0x300
+        if pair not in entries:
+            raise FileNotFoundError
+        return nullcontext(pair)
+
+    def query(pair, field):
+        assert field == ("SteamPath" if pair[0] == "current" else "InstallPath")
+        return entries[pair], 1
+
+    reg = SimpleNamespace(HKEY_CURRENT_USER="current", HKEY_LOCAL_MACHINE="machine",
+                          OpenKey=open_key, QueryValueEx=query, KEY_READ=1,
+                          KEY_WOW64_32KEY=0x200, KEY_WOW64_64KEY=0x100)
+    monkeypatch.setitem(sys.modules, "winreg", reg)
+    monkeypatch.setattr(hlae, "sys", SimpleNamespace(platform="win32"))
+    assert hlae._steam_dir() == steam
+    (steam / "userdata").rename(steam / "old_userdata")
+    assert hlae._steam_dir() is None
+
+
+def test_first_created_cloud_cfg_is_cleaned_up(tmp_path, monkeypatch):
+    from povforge import settings_guard as g
+    monkeypatch.setenv("POVFORGE_STATE", str(tmp_path / "state"))
+    steam, csgo, local = _fake_cs2_dirs(tmp_path)
+    remote = steam / "userdata" / "123" / "730" / "remote" / "cfg"
+    assert not remote.exists()
+    assert g.backup(steam, csgo) == 3
+    remote.mkdir(parents=True)
+    created = remote / "config.cfg"
+    created.write_text("game-generated config")
+    assert g.restore() == 1
+    assert not created.exists()
+    assert (local / "cs2_video.txt").read_text() == '"setting.defaultres" "2560"'
+
+
 def test_player_hud_setting():
     from povforge import hlae
     assert not any("cl_spec_stats" in c for c in hlae.setup_commands(hlae.RecordSettings()))

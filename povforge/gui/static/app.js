@@ -3,6 +3,14 @@
 const TEXT = {
   zh: {
     workspace: "比赛列表", uploadDemo: "上传 Demo", modeKills: "Demo击杀视角", modeKillsDeaths: "Demo击杀和死亡视角", modeDuel: "双人对位数据",
+    modeCoop: "残局配合", modeCoopHelp: "选一场比赛，录下主选手和队友成为己方最后两名存活选手后，到回合结束的完整配合。",
+    coopPrimary: "主选手", coopMate: "队友", coopPickMate: "选择队友", coopNoMate: "这场比赛里没有这名选手与队友一同成为最后两人的回合。",
+    coopRounds: "选择残局回合", coopNoRound: "请先选择主选手和队友，再勾选要录的回合。",
+    coopShots: "第一人称切换", coopShotsHelp: "从主选手视角开始。一人阵亡后自动跟随存活的队友；两人均阵亡时，回合状态卡保留到回合结束。",
+    coopAt: "距残局开始（秒）", coopTo: "切换至", coopAdd: "添加切换", coopCut: "{time} 切到 {name}",
+    coopCutLimit: "双方同时存活约 {time}，可在这段时间内添加切换。", coopInvalidCut: "选择双方均存活的时间，并切换到另一名选手。",
+    coopTail: "片尾对手视角", coopTailHelp: "勾选要重放的击杀。所有回合播完后，按击杀顺序播放对手阵亡前的第一人称。", coopNoKills: "这个残局没有可重放的对手击杀。",
+    coopClutchLength: "2 对 {n} · {time}", coopMainEstimate: "从两人成为己方最后两名存活选手算到回合结束。片尾重放另计。",
     settingsAppearance: "外观", settingsGeneral: "通用与存储", settingsAbout: "关于与更新", backRecording: "返回录制",
     recordingSettings: "录制与保存", themeHelp: "应用于主界面和弹出窗口。", fontLabel: "字体", fontHelp: "应用于整个界面；缺少所选字体时使用系统字体。",
     font_system: "系统默认", font_segoe: "Segoe UI", font_yahei: "微软雅黑", font_simsun: "宋体", font_arial: "Arial",
@@ -130,6 +138,14 @@ const TEXT = {
   },
   en: {
     workspace: "Matches", uploadDemo: "Upload Demo", modeKills: "Demo kill POV", modeKillsDeaths: "Demo kills and deaths POV", modeDuel: "Head-to-head data",
+    modeCoop: "Clutch teamwork", modeCoopHelp: "Choose one match. Record from the moment your pair become the last two teammates alive through the end of the round.",
+    coopPrimary: "Main player", coopMate: "Teammate", coopPickMate: "Choose teammate", coopNoMate: "No rounds in this match had this player and a teammate as the last two alive.",
+    coopRounds: "Choose clutch rounds", coopNoRound: "Choose a main player and teammate, then select the rounds to record.",
+    coopShots: "First-person switches", coopShotsHelp: "Start with the main player. When one player dies, follow the survivor. If both die, a round status card covers the remaining time.",
+    coopAt: "Seconds into clutch", coopTo: "Switch to", coopAdd: "Add switch", coopCut: "{time} switch to {name}",
+    coopCutLimit: "Both players are alive for about {time}. Add switches within this interval.", coopInvalidCut: "Choose a time when both players are alive and switch to the other player.",
+    coopTail: "Opponent replays at the end", coopTailHelp: "Choose the kills to replay. After all rounds, watch the opponents’ first-person views before death in kill order.", coopNoKills: "No opponent kills to replay in this clutch.",
+    coopClutchLength: "2 vs {n} · {time}", coopMainEstimate: "Includes the full interval from the start of each two-player clutch through round end. Tail replays add extra time.",
     settingsAppearance: "Appearance", settingsGeneral: "General & storage", settingsAbout: "About & updates", backRecording: "Back to recording",
     recordingSettings: "Recording & saving", themeHelp: "Applies to the app and its dialogs.", fontLabel: "Font", fontHelp: "Used throughout the app, with system fallback when unavailable.",
     font_system: "System default", font_segoe: "Segoe UI", font_yahei: "Microsoft YaHei", font_simsun: "SimSun", font_arial: "Arial",
@@ -271,13 +287,15 @@ document.addEventListener("alpine:init", () => {
     updateOpen: false, updatingAway: false, upd: { state: "idle" },
     player: null, chosenRounds: [], lastRun: null, setupOpen: false, customRounds: false, lastPath: "",
     libraryOpen: true, libraryQuery: "", booted: false, inspectRequest: 0, libraryError: "",
-    settingsOpen: false, settingsTab: 'appearance', popupRadiusDraft: null, reelOpen: false, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
+    settingsOpen: false, settingsTab: 'appearance', popupRadiusDraft: null, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
     reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [] },
+    otherReel: null, coopDraft: null,
     reelModes: [
       {value: 'kill_events', label: 'modeKills', help: 'modeKillsHelp', icon: 'crosshair'},
       {value: 'kills_deaths', label: 'modeKillsDeaths', help: 'modeKillsDeathsHelp', icon: 'skull'},
       {value: 'duel', label: 'modeDuel', help: 'modeDuelHelp', icon: 'layers'},
+      {value: 'coop', label: 'modeCoop', help: 'modeCoopHelp', icon: 'user'},
       {value: 'kills', label: 'reelNav', help: 'reelBody', icon: 'sparkles'},
     ],
     linkOpen: false, linkText: "", screen: null, sizes: [],
@@ -334,7 +352,12 @@ document.addEventListener("alpine:init", () => {
       for (const [k, v] of Object.entries(vars)) s = s.replace("{" + k + "}", v);
       return s;
     },
-    setLang(l) { if (l === this.lang) return; this.lang = l; this.prefs.lang = l; this.savePrefs(); document.documentElement.lang = l === "zh" ? "zh-CN" : "en"; },
+    setLang(l) {
+      if (l === this.lang) return;
+      this.lang = l; this.prefs.lang = l; this.savePrefs();
+      document.documentElement.lang = l === "zh" ? "zh-CN" : "en";
+      if (this.reel.content === 'coop' && !this.reel.titleEdited) this.recompute();
+    },
     async openUpdate(check) {
       this.updateOpen = true;
       if (check || !this.update) {
@@ -431,7 +454,7 @@ document.addEventListener("alpine:init", () => {
         if(result.profile.mode==='match') this.openMatchMode();
         else {
           this.openReel(false,result.profile.mode);
-          this.reel.weapons=result.profile.weapons || [];this.recompute();
+          this.reel.weapons=this.reel.content === 'coop' ? [] : result.profile.weapons || [];this.recompute();
         }
         this.recordChecks=null;
         this.toast(this.lang==='zh'?'预设已应用，请核对选手和内容':'Preset applied. Review the player and clips.');
@@ -592,12 +615,13 @@ document.addEventListener("alpine:init", () => {
       this.settingsOpen = false;
       this.leaveInspection();
       this.reelOpen = true; this.showRun = false; this.setupOpen = false;
-      this.libraryOpen = !fromMatch && !this.reel.sources.length;
       if (fromMatch && this.demo && this.player) {
+        if (this.reel.content === 'coop') { this.coopDraft = this.reel; this.otherReel = null; }
         this.reel = { title: "", titleEdited: false, mode: "same", content: "kills", steamid: this.player.steamid, items: [], reordered: false,
                       sources: [{ path: this.demo.path, info: this.demo, loading: false, error: "", steamid: this.player.steamid }], weapons: [] };
       }
       if (fromMatch || this.reel.content !== content) this.setReelContent(content);
+      this.libraryOpen = !fromMatch && !this.reel.sources.length;
       this.scrollContentTop();
     },
     reelSrc(path) { return this.reel.sources.find(x => x.path === path); },
@@ -611,16 +635,27 @@ document.addEventListener("alpine:init", () => {
       const have = this.reelSrc(path);
       if (have) { this.reel.sources = this.reel.sources.filter(x => x.path !== path); this.recompute(); return; }
       const src = { path, info: null, loading: true, error: "", steamid: this.reel.steamid };
-      this.reel.sources.push(src);
+      if (this.reel.content === 'coop') this.reel.sources = [src];
+      else this.reel.sources.push(src);
+      this.recompute();
+      await this.inspectReelSource(this.reelSrc(path));
+    },
+    async inspectReelSource(src) {
+      const path = src.path, request = ++this.reelRequest;
+      src.request = request; src.loading = true; src.error = "";
       try {
-        const info = await this.post("/api/inspect", { path });
-        const x = this.reelSrc(path); if (!x) return;
-        x.info = info; x.loading = false;
-        if (!this.reel.steamid) this.reel.steamid = this.reelPlayers[0]?.steamid || "";
+        const body = this.reel.content === 'coop' ? {path, coop:true} : {path};
+        const info = await this.post("/api/inspect", body);
+        if (src.request !== request) return;
+        src.info = info; src.loading = false;
+        const x = this.reelSrc(path); if (x?.request !== request) return;
+        if (!this.reel.steamid || (this.reel.content === 'coop' && !this.playerIn(info,this.reel.steamid)))
+          this.reel.steamid = this.reelPlayers[0]?.steamid || "";
         if (!this.playerIn(x.info, x.steamid)) x.steamid = this.playerIn(info, this.reel.steamid) ? this.reel.steamid : "";
         this.loadDemos();
       } catch (e) {
-        const x = this.reelSrc(path); if (x) { x.loading = false; x.error = e.message === "not_a_demo" ? this.t("notDemo") : e.message; }
+        if (src.request !== request) return;
+        src.loading = false; src.error = e.message === "not_a_demo" ? this.t("notDemo") : e.message;
       }
       this.recompute();
     },
@@ -636,7 +671,62 @@ document.addEventListener("alpine:init", () => {
     },
     srcPlayerId(x) { return this.reel.mode === "same" ? this.reel.steamid : x.steamid; },
     setMode(m) { this.reel.mode = m; for (const x of this.reel.sources) if (!x.steamid) x.steamid = this.playerIn(x.info, this.reel.steamid) ? this.reel.steamid : ""; this.recompute(); },
-    setReelContent(content) { this.reel.content = content; this.recompute(); },
+    setReelContent(content) {
+      // A clutch uses one source and its own cuts. Switching modes should retain
+      // both the clutch edit and the other editor's multi-match selection.
+      if (content === 'coop' && this.reel.content !== content) {
+        this.otherReel = this.reel;
+        this.reel = this.coopDraft || {...this.otherReel, title:'', titleEdited:false,
+          mode:'same', items:[], weapons:[], sources:this.otherReel.sources.slice(0,1)};
+      } else if (content !== 'coop' && this.reel.content === 'coop' && this.otherReel) {
+        this.coopDraft = this.reel;
+        this.reel = this.otherReel; this.otherReel = null;
+        if (this.reel.content === content && this.reel.items.length) return;
+      }
+      this.reel.content = content;
+      if (content === 'coop' && this.reel.sources[0]?.info && !this.reelPlayers.some(p=>p.steamid === this.reel.steamid))
+        this.reel.steamid = this.reelPlayers[0]?.steamid || '';
+      this.recompute();
+      const src = this.reel.sources[0];
+      if (content === 'coop' && src && (!Array.isArray(src.info?.coop_rounds) || !(src.info.tickrate > 0)))
+        return this.inspectReelSource(src);
+    },
+    coopTeammates(src) {
+      const primary = this.srcPlayerId(src);
+      const ids = new Set((src.info?.coop_rounds || []).filter(r => r.players.includes(primary)).flatMap(r => r.players));
+      return this.playersOf(src.info).filter(p => p.steamid !== primary && ids.has(p.steamid));
+    },
+    toggleCoopRound(candidate) {
+      const index = this.reel.items.findIndex(c => c.key === candidate.key);
+      if (index >= 0) { this.removeReelItem(index); return; }
+      this.addReelItem({...candidate, switches:[], cutSeconds:'', cutPlayer:candidate.teammate,
+        replayKeys:candidate.clutchRound.kills.map(e => this.victimKey(candidate.path,e.attacker,e.tick,e.victim))});
+    },
+    coopBothAliveEnd(item) {
+      const round = item.clutchRound;
+      return Math.min(round.end_tick, ...Object.values(round.deaths));
+    },
+    coopOffset(item,tick) {
+      const tenths = Math.round((tick - item.clutchRound.start_tick) * 10 / item.tickrate);
+      return this.clock(Math.floor(tenths / 10)) + (tenths % 10 ? '.' + tenths % 10 : '');
+    },
+    coopCutTick(item) {
+      if (item.cutSeconds === '' || item.cutSeconds == null) return null;
+      const {clutchRound:r,tickrate} = item;
+      const tick = r.start_tick + Math.round(Number(item.cutSeconds) * tickrate);
+      if (!Number.isSafeInteger(tick) || tick <= r.start_tick || tick >= this.coopBothAliveEnd(item)) return null;
+      if (item.switches.some(([at])=>at === tick)) return null;
+      const before = item.switches.filter(([at])=>at < tick).at(-1);
+      return (before?.[1] || item.steamid) !== item.cutPlayer ? tick : null;
+    },
+    addCoopCut(item) {
+      const tick = this.coopCutTick(item);
+      if (tick === null) return;
+      item.switches.push([tick,item.cutPlayer]);
+      item.switches.sort((a,b)=>a[0]-b[0]);
+      item.cutPlayer = item.cutPlayer === item.teammate ? item.steamid : item.teammate;
+      item.cutSeconds = '';
+    },
     get chronologicalReel() { return this.reel.content !== "kills"; },
     get reelContentHelp() {
       if (this.reel.content === "kills") return this.t("reelItemsHelp");
@@ -671,6 +761,17 @@ document.addEventListener("alpine:init", () => {
       for (const x of this.reel.sources) {
         const p = this.playerIn(x.info, this.srcPlayerId(x));
         if (!p) continue;
+        if (this.reel.content === 'coop') {
+          const mate = this.playerIn(x.info,x.teammate);
+          if (!mate) continue;
+          for (const r of x.info.coop_rounds || []) {
+            if (!r.players.includes(p.steamid) || !r.players.includes(mate.steamid)) continue;
+            out.push({key:JSON.stringify([x.path,p.steamid,mate.steamid,r.round]), path:x.path,
+              steamid:p.steamid, teammate:mate.steamid, teammate_name:mate.name, name:p.name,
+              round:r.round, mode:'coop', clutchRound:r, tickrate:x.info.tickrate});
+          }
+          continue;
+        }
         if (this.reel.content === "duel") {
           const opponent = this.playerIn(x.info, x.opponent);
           if (!opponent) continue;
@@ -692,7 +793,7 @@ document.addEventListener("alpine:init", () => {
                      clutch: c, score: k * 10 + hs + (c ? 25 * c : 0) });
         });
       }
-      if (!this.reel.weapons?.length) return out;
+      if (this.reel.content === 'coop' || !this.reel.weapons?.length) return out;
       return out.map(item => {
         const events=this.itemEvents(item), kills=events.filter(e=>e.attacker===item.steamid && e.victim!==item.steamid);
         return {...item,k:item.mode==='duel'?events.length:kills.length,hs:kills.filter(e=>e.headshot).length,
@@ -733,20 +834,29 @@ document.addEventListener("alpine:init", () => {
     recompute() {
       for (const x of this.reel.sources) {
         if (this.reel.content === "duel" && !this.duelOpponents(x).some(p => p.steamid === x.opponent)) x.opponent = "";
+        if (this.reel.content === 'coop' && !this.coopTeammates(x).some(p => p.steamid === x.teammate)) x.teammate = '';
       }
-      const candidates = this.reelCandidates.filter(c => this.weaponMatch(c));
-      this.reel.items = this.chronologicalReel ? this.sortReelItems(candidates.filter(c =>
+      if (this.reel.content === 'coop') {
+        const keys = new Set(this.reelCandidates.map(c => c.key));
+        this.reel.items = this.reel.items.filter(c => keys.has(c.key));
+      } else {
+        const candidates = this.reelCandidates.filter(c => this.weaponMatch(c));
+        this.reel.items = this.chronologicalReel ? this.sortReelItems(candidates.filter(c =>
         c.mode === "duel" || c.k > 0 || (c.mode === "kills_deaths" && c.died)))
-        : candidates.filter(c => this.reel.weapons?.length || c.k >= 3 || c.clutch >= 1).sort((a, b) => a.score - b.score);
+          : candidates.filter(c => this.reel.weapons?.length || c.k >= 3 || c.clutch >= 1).sort((a, b) => a.score - b.score);
+      }
       this.reel.reordered = false;
       if (!this.reel.titleEdited) {
         const names = [...new Set(this.reel.items.map(i => i.name))];
         const one = names.length === 1 ? names[0] : (this.reel.mode === "same" ? this.reelPlayers.find(p => p.steamid === this.reel.steamid)?.name : "");
         const label = this.t(this.currentReelMode.label);
-        this.reel.title = one ? `${one} ${label}` : label;
+        const mate = this.reel.content === 'coop' ? this.reel.sources[0] : null;
+        const pair = mate && this.playerIn(mate.info,mate.teammate);
+        this.reel.title = [one,pair?.name].filter(Boolean).join(' & ') + (one ? ' ' : '') + label;
       }
     },
     get reelOthers() {
+      if (this.reel.content === 'coop') return [];
       const inReel = new Set(this.reel.items.map(i => i.key));
       return this.reelCandidates.filter(c => !inReel.has(c.key) && this.weaponMatch(c) && (this.chronologicalReel
         ? c.mode === "duel" || c.k > 0 || (c.mode === "kills_deaths" && c.died)
@@ -936,6 +1046,11 @@ document.addEventListener("alpine:init", () => {
       const mode = this.reel.content;
       for (const item of this.reel.items) {
         if (seen.has(item.key || JSON.stringify(item))) continue; seen.add(item.key || JSON.stringify(item));
+        if (mode === 'coop') {
+          seconds += (item.clutchRound.end_tick - item.clutchRound.start_tick) / item.tickrate;
+          segments++;
+          continue;
+        }
         const info = this.itemInfo(item), details = info?.recording_details;
         if (!details) return {seconds:null,segments:0};
         let windows = this.eventWindows(item,info,mode);
@@ -964,6 +1079,7 @@ document.addEventListener("alpine:init", () => {
     },
     get reelWhyNot() {
       const w = this.whyNotSetup;
+      if (!w && this.reel.content === 'coop' && !this.reel.items.length) return this.t('coopNoRound');
       if (!w && this.reel.content === "duel" && this.reel.sources.some(x => !x.opponent))
         return this.lang === "zh" ? "请为每场 demo 选择有交手记录的敌方选手。" : "Choose an opponent with an encounter for each demo.";
       return w || (this.reel.items.length ? "" : this.t("reelNeedItems"));
@@ -975,12 +1091,17 @@ document.addEventListener("alpine:init", () => {
           .filter(k => this.fx?.[k] !== undefined).map(k => [k, this.fx[k]])) } : { ...this.fx };
       effects.camera = this.cameraSettings(effects.camera);
       if (this.reel.content === "duel") effects.camera.victim = false;
-      if (effects.camera.victim) effects.camera.selected = this.victimEntries.filter(e => this.victimSelected(e.key)).map(e => e.key);
+      if (this.reel.content === 'coop') {
+        effects.camera.placement = 'end';
+        effects.camera.selected = this.reel.items.flatMap(c => c.replayKeys);
+        effects.camera.victim = effects.camera.selected.length > 0;
+      } else if (effects.camera.victim) effects.camera.selected = this.victimEntries.filter(e => this.victimSelected(e.key)).map(e => e.key);
       if (effects.intro === "title" && !effects.intro_sub) effects.intro_sub = this.reelPlayersLine;
       if (effects.outro === "card" && !effects.outro_text) effects.outro_text = this.t("outroTextDefault");
       const body = { title: this.reel.title.trim() || this.t(this.currentReelMode.label), summary: this.t("reelSummary", { n: this.reel.items.length }),
                      items: this.reel.items.map(c => ({ demo: c.path, steamid: c.steamid, round: c.round, name: c.name,
-                       mode: c.mode || "kills", opponent: c.opponent || "", weapons: this.reel.weapons || [] })), effects };
+                       mode: c.mode || "kills", opponent: c.opponent || "", weapons: this.reel.weapons || [],
+                       ...(c.mode === 'coop' ? {teammate:c.teammate, teammate_name:c.teammate_name, switches:c.switches} : {}) })), effects };
       if(!await this.checkRecording({kind:'reel',items:body.items}))return;
       const j = await this.post("/api/queue/add-reel", body);
       this.queue = j.queue; this.job = j;

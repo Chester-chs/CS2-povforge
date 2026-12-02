@@ -71,7 +71,12 @@ def remember(root, item, prefs, elapsed):
             return
         sources = item.get('reel') or []
         mode = sources[0].get('mode', 'kills') if item.get('kind') == 'reel' and sources else 'match'
-        players = list(dict.fromkeys(s.get('name') or s.get('steamid', '') for s in sources)) if sources else [item.get('name', '')]
+        players = []
+        for source in sources:
+            players.append(source.get('name') or source.get('steamid', ''))
+            if source.get('mode') == 'coop':
+                players.append(source.get('teammate_name') or source['teammate'])
+        players = list(dict.fromkeys(players)) if players else [item.get('name', '')]
         row = {'path': str(video), 'name': item.get('name') or video.stem, 'players': players,
             'maps': item.get('maps', [item.get('map') or '']), 'mode': mode, 'mtime': st.st_mtime, 'size': st.st_size,
             'duration': read_duration(video), 'elapsed': max(0, elapsed), 'profile': item.get('_record_profile') or signature(prefs, mode),

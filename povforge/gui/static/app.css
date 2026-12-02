@@ -747,6 +747,14 @@ body .sheet, .popup-preview { border-radius: var(--popup-radius, 14px); }
 .weapon-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; clear: both; }
 .weapon-choice { display: inline-flex; gap: 7px; align-items: center; padding: 6px 10px; border-radius: 9px; background: var(--fill); }
 .weapon-filter .hint { margin-top: 12px; }
+.coop-cut-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin: 14px 0 10px; }
+.coop-cut-controls label { display: grid; gap: 5px; min-width: 0; }
+.coop-cut-controls label span { font-size: 12.5px; font-weight: 500; }
+.coop-cut-controls input { width: 8rem; }
+.coop-cut-controls select { max-width: min(100%, 18rem); }
+.coop-cuts { list-style: none; padding: 0; margin: 12px 0; }
+.coop-cuts li { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--separator); }
+.coop-round-pick, .coop-round-pick .row-main { cursor: pointer; }
 .video-player { padding: 20px; margin-bottom: 26px; }
 .player-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .player-header h2 { font-size: 18px; overflow-wrap: anywhere; }

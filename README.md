@@ -33,7 +33,7 @@ Recording starts CS2 through HLAE with `-insecure`. Use this session only for de
 4. **Start and wait.** POVForge launches CS2, seeks to the required rounds, records and composes the video. Avoid playing another game during recording.
 5. **Open the result.** Use the play or folder button. Videos default to `Videos/PovForge`, organized by player; change the location in Settings.
 
-The sidebar lists **Whole match**, **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data**, and **Highlight reel**, in that order. Open **Highlight reel**, select matches in the main area, and click **Continue** to choose players and rounds. Use **Choose matches** to change the selection later. While a job runs, you can browse and add more jobs to the queue; recordings run one at a time.
+The sidebar lists **Whole match**, **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data**, **Clutch teamwork**, and **Highlight reel**, in that order. Open **Highlight reel**, select matches in the main area, and click **Continue** to choose players and rounds. Use **Choose matches** to change the selection later. While a job runs, you can browse and add more jobs to the queue; recordings run one at a time.
 
 Frame rate and output folders are available under **Recording & saving** in the main area. The shared match list shows a single **Create a folder per player ID** switch; a player's destination appears only after selecting that player for recording. Settings has dedicated appearance, general/storage, and about/update pages. Choose a theme, accent, font and popup corner radius, adjust language and storage, or check for updates.
 
@@ -46,7 +46,7 @@ Demo analysis is saved locally and reused after restarting the app. **Analysis s
 - **Saved tasks:** once queued, player/round selections, mode, weapon filters, effects and recording options are saved automatically. After restarting, unfinished tasks wait paused until you click **Resume**. Valid recorded footage is reused; interrupted/missing parts need recording again. Restored jobs retain their original options without replacing current app preferences.
 - **Weapon filters:** select AWP, AK-47, M4A4 or other weapons in Kill POV, Kills/deaths POV, Head-to-head and Highlights. Keep sequences containing a matching kill, including the entire mixed-weapon streak. **All weapons** clears the filter; duration estimates and victim replay choices follow the retained footage.
 - **Estimated result:** after choosing players and rounds, check the main-footage duration and merged segment count. These exclude extra replays, intros/outros, slow motion and transitions. After three local recordings with matching mode and FPS, previous jobs provide ranges for processing time and output size. Temporary footage needs extra disk space.
-- **Weapons per round:** all five modes show summaries such as `AK-47 ×2 · M4A4 ×1`. Expand a round for event times, players, weapons and headshots. Head-to-head shows only the selected pair's encounters. Previously cached demos need one additional read for the new timing/weapon index, which is then reused.
+- **Weapons per round:** round summaries show counts such as `AK-47 ×2 · M4A4 ×1`. Expand a round for event times, players, weapons and headshots. Head-to-head shows only the selected pair's encounters. Previously cached demos need one additional read for the new timing/weapon index, which is then reused.
 - **Video library:** open it from the sidebar to search by player, map or title, filter by mode, play videos and show their folders. Expand the arrow beside **Video library** to see player folders and video counts; select a folder to browse its contents, or click **Video library** for all videos. New results persist across restarts and queue clearing. Existing videos are discovered in configured output/player folders; their mode, map or duration may be unknown. Moved/deleted files are marked, without rerecording or changing the originals.
 
 Click **Play video** in the library, then jump to rounds, kills, deaths or replays using the event list and Previous/Next controls. Times follow the finished video, including cards, slow motion, transitions and victim replays. Keep the `.mp4.povforge.json` index beside the video when moving it. Older videos remain playable without an index; older source recordings may have incomplete event data. Use the system player if the format is unsupported.
@@ -62,8 +62,11 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 | Kills only · event order | Short windows around the selected player's kills, arranged by round and event time. Adjacent or overlapping windows in the same round are merged. |
 | Kills + deaths · round order | The same chronological format, including the selected player's deaths as well as kills. |
 | Duels · each A → B | Encounters where two confirmed opponents kill each other. Each encounter shows A's first-person view, then B's. Swap the pair to reverse the order. |
+| Clutch teamwork | Record two teammates from the moment they are the last two alive on their side with at least one opponent still alive, through the round result. Switch between their first-person views and append selected opponents' replays at the end. |
 
-By default, reels keep **5 seconds before** each kill and **3 seconds after**. Overlapping solo event windows merge into a continuous clip; highlight rounds preserve everything between the first and last kill. The Highlight pace options can explicitly choose a different window. Round/demo boundaries may shorten the padding.
+**To record a two-player clutch**, open **Clutch teamwork**, choose one demo, click **Continue**, then pick the main player, teammate and rounds. Both wins and losses are eligible. Each round starts on the main player. Add a timed cut to show the teammate taking a fight, trading or defusing. If the player on camera dies, the view follows the survivor. If both die, a status card covers the remaining time. Select the kills you want to replay. The opponents' first-person views follow all the selected rounds in chronological order in a single MP4.
+
+By default, kill-based reels keep **5 seconds before** each kill and **3 seconds after**. Overlapping solo event windows merge into a continuous clip; highlight rounds preserve everything between the first and last kill. The Highlight pace options can explicitly choose a different window. Round/demo boundaries may shorten the padding.
 
 Solo event reels always use the selected player's own first-person view. Posthumous grenade or fire kills are excluded because the attacker's living POV is no longer available; their death can still appear in **Kills + deaths**. A round with no supported events is rejected before recording. Across multiple demos, source-list order is preserved, with events ordered within each demo.
 
@@ -132,7 +135,7 @@ Example `reel.json`:
 }
 ```
 
-Modes are `kills` (traditional highlights, also the default), `kill_events`, `kills_deaths` and `duel`. Duel items also need an `opponent` Steam ID. Use one content mode per reel.
+Modes are `kills` (traditional highlights, the default), `kill_events`, `kills_deaths`, `duel` and `coop`. A duel requires an `opponent` Steam ID. Clutch teamwork requires a `teammate` Steam ID and accepts optional `switches`, each written as `[absolute_demo_tick, "target_steam_id"]`. Use one content mode per reel.
 
 ## Credits and license
 

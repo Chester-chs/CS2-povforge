@@ -42,7 +42,7 @@ def load(path):
                 if not isinstance(rows,list) or not rows or len(rows)>10000:
                     raise ValueError('Invalid reel.')
                 for row in rows:
-                    ReelItem(**{k:v for k,v in row.items() if k!='name'})
+                    ReelItem(**{k:v for k,v in row.items() if k not in ('name', 'teammate_name')})
             if not isinstance(item.get('settings',{}),dict):
                 raise ValueError('Invalid recording settings.')
             item['settings']=settings(item.get('settings',{}))

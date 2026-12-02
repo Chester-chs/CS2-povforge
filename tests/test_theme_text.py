@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from povforge import cdp
-from test_workspace_browser import workspace_site
+from test_workspace_browser import clutch_site, workspace_site
 
 
 AUDIT = r'''(() => {
@@ -32,8 +32,8 @@ AUDIT = r'''(() => {
 
 
 @pytest.mark.skipif(cdp.find_browser() is None,reason='Edge/Chrome required')
-def test_black_white_text_across_all_pages_and_dialogs(workspace_site):
-    url,_=workspace_site
+def test_black_white_text_across_all_pages_and_dialogs(clutch_site):
+    url,_=clutch_site
     with cdp.Browser(size=(1264,812)) as browser:
         page=browser.page()
         try:
@@ -48,6 +48,11 @@ def test_black_white_text_across_all_pages_and_dialogs(workspace_site):
                 ('Setup','app.openSetup()', '.page.narrow'),
                 ('Whole match',"app.openMatchMode();await app.pickDemo('C:/Demos/match-0.dem');app.player=app.demo.teams[0].players[0];app.setCustom(true)", '.match'),
                 *[(mode,f"app.openReel(true,{json.dumps(mode)})",'.reel') for mode in ('kill_events','kills_deaths','duel','kills')],
+                ('Clutch teamwork', """
+                    await app.setReelContent('coop');
+                    app.reel.steamid='1';app.reel.sources[0].teammate='2';app.recompute();
+                    if(!app.reel.items.length)app.toggleCoopRound(app.reelCandidates[0]);
+                """,'.coop-cut-controls'),
                 ('Video library','await app.openVideos()', '.finished-library'),
                 ('Quality results',"app.libraryVideos[0].quality={state:'warning',issues:[{at:5,kind:'black'}]};await app.playVideo(app.libraryVideos[0])",'.quality-details'),
                 ('Library player',"await app.playVideo(app.libraryVideos[0]);app.playerEvents=[{at:1,kind:'kill',round:1,weapon:'awp',player:'Example'}]",'.video-player'),

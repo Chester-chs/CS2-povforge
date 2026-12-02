@@ -365,7 +365,7 @@
     <h3 class="group-title" x-text="t('reelName')"></h3>
     <div class="group"><input class="text-input" x-model="reel.title" @input="reel.titleEdited = true" :aria-label="t('reelName')"></div>
 
-    <div class="group-title with-control"><h3 x-text="t('reelSources')"></h3><span class="hint" x-text="t('reelSourcesHelp')"></span></div>
+    <div class="group-title with-control"><h3 x-text="t('reelSources')"></h3><span class="hint" x-show="reel.content !== 'coop'" x-text="t('reelSourcesHelp')"></span></div>
     <ul class="group">
       <template x-for="x in reel.sources" :key="x.path">
         <li class="row">
@@ -374,6 +374,7 @@
           <span class="src-state">
             <span class="spinner small" x-show="x.loading"></span>
             <small class="err" x-show="x.error" x-text="x.error"></small>
+            <button class="btn small" x-show="x.error && reel.content === 'coop'" @click="inspectReelSource(x)" x-text="t('retry')"></button>
             <small class="muted" x-show="reel.mode === 'same' && x.info && !playerIn(x.info, reel.steamid)" x-text="t('reelNotIn')"></small>
             <select class="select" x-show="reel.mode === 'each' && x.info" x-model="x.steamid" @change="recompute()">
               <option value="" x-text="t('reelPick')"></option>
@@ -392,8 +393,8 @@
     </ul>
 
     <div class="group-title with-control">
-      <h3 x-text="t('reelPlayer')"></h3>
-      <div class="segmented" role="radiogroup" :aria-label="t('reelPlayer')">
+      <h3 x-text="t(reel.content === 'coop' ? 'coopPrimary' : 'reelPlayer')"></h3>
+      <div class="segmented" role="radiogroup" x-show="reel.content !== 'coop'" :aria-label="t('reelPlayer')">
         <button role="radio" :aria-checked="reel.mode === 'same'" @click="setMode('same')" x-text="t('reelSame')"></button>
         <button role="radio" :aria-checked="reel.mode === 'each'" @click="setMode('each')" x-text="t('reelEach')"></button>
       </div>
@@ -401,7 +402,7 @@
     <p class="hint below" x-show="reel.mode === 'each'" x-text="t('reelEachHelp')"></p>
     <div class="group" x-show="reel.mode === 'same'">
       <div class="row">
-        <select class="select wide" x-model="reel.steamid" @change="recompute()" :disabled="!reelPlayers.length" :aria-label="t('reelPlayer')">
+        <select class="select wide" x-model="reel.steamid" @change="recompute()" :disabled="!reelPlayers.length" :aria-label="t(reel.content === 'coop' ? 'coopPrimary' : 'reelPlayer')">
           <option value="" x-text="t('reelPick')"></option>
           <template x-for="p in reelPlayers" :key="p.steamid">
             <option :value="p.steamid" x-text="reel.sources.length > 1 ? t('reelPlayerIn', { name: p.name, n: p.n }) : p.name" :selected="p.steamid === reel.steamid"></option>
@@ -423,7 +424,69 @@
       </template>
     </div>
 
-    <fieldset class="weapon-filter group">
+    <template x-if="reel.content === 'coop'">
+      <div class="coop-editor">
+        <h3 class="group-title" x-text="t('coopMate')"></h3>
+        <template x-for="src in reel.sources" :key="src.path">
+          <div class="group"><div class="row">
+            <select class="select wide" x-model="src.teammate" @change="recompute()" :disabled="!coopTeammates(src).length" :aria-label="t('coopMate')">
+              <option value="" x-text="t('coopPickMate')"></option>
+              <template x-for="p in coopTeammates(src)" :key="p.steamid">
+                <option :value="p.steamid" :selected="src.teammate === p.steamid" x-text="p.name"></option>
+              </template>
+            </select>
+          </div></div>
+        </template>
+        <p class="hint below" x-show="reel.sources[0]?.info?.coop_rounds && !coopTeammates(reel.sources[0]).length" x-text="t('coopNoMate')"></p>
+        <h3 class="group-title" x-text="t('coopRounds')"></h3>
+        <p class="hint below" x-show="!reelCandidates.length" x-text="t('coopNoRound')"></p>
+        <div class="group" x-show="reelCandidates.length">
+          <template x-for="c in reelCandidates" :key="c.key">
+            <label class="row coop-round-pick">
+              <input type="checkbox" :checked="reel.items.some(i => i.key === c.key)" @change="toggleCoopRound(c)">
+              <span class="row-main"><b x-text="t('roundN',{r:c.round})"></b></span>
+              <span class="hint num" x-text="t('coopClutchLength',{n:c.clutchRound.opponents,time:clock((c.clutchRound.end_tick-c.clutchRound.start_tick)/c.tickrate)})"></span>
+            </label>
+          </template>
+        </div>
+        <template x-for="item in reel.items" :key="item.key">
+          <section class="coop-round">
+            <h3 class="group-title" x-text="t('roundN',{r:item.round}) + ' · ' + t('coopShots')"></h3>
+            <div class="group pad">
+              <p class="hint" x-text="t('coopShotsHelp')"></p>
+              <ul class="coop-cuts" x-show="item.switches.length">
+                <template x-for="(cut,index) in item.switches" :key="cut[0]">
+                  <li><span class="num" x-text="t('coopCut',{time:coopOffset(item,cut[0]),name:playerIn(itemInfo(item),cut[1])?.name || cut[1]})"></span>
+                    <button class="icon-btn" @click="item.switches.splice(index,1)" :aria-label="t('remove') + ' ' + coopOffset(item,cut[0])"><svg><use href="#i-x"/></svg></button></li>
+                </template>
+              </ul>
+              <div class="coop-cut-controls">
+                <label><span x-text="t('coopAt')"></span><input class="text-input inline" type="number" min="0.1" step="0.1" placeholder="0.0" x-model="item.cutSeconds"></label>
+                <label><span x-text="t('coopTo')"></span><select class="select" x-model="item.cutPlayer">
+                  <option :value="item.steamid" x-text="item.name"></option>
+                  <option :value="item.teammate" :selected="item.cutPlayer === item.teammate" x-text="item.teammate_name"></option>
+                </select></label>
+                <button class="btn" :disabled="coopCutTick(item) === null" @click="addCoopCut(item)" x-text="t('coopAdd')"></button>
+              </div>
+              <p class="hint" x-text="t('coopCutLimit',{time:coopOffset(item,coopBothAliveEnd(item))})"></p>
+              <p class="hint" role="status" x-show="item.cutSeconds !== '' && coopCutTick(item) === null" x-text="t('coopInvalidCut')"></p>
+            </div>
+            <h3 class="group-title" x-text="t('coopTail')"></h3>
+            <p class="hint below" x-text="item.clutchRound.kills.length ? t('coopTailHelp') : t('coopNoKills')"></p>
+            <div class="group" x-show="item.clutchRound.kills.length">
+              <template x-for="event in item.clutchRound.kills" :key="victimKey(item.path,event.attacker,event.tick,event.victim)">
+                <label class="row"><input type="checkbox" x-model="item.replayKeys" :value="victimKey(item.path,event.attacker,event.tick,event.victim)">
+                  <span class="row-main"><b x-text="(playerIn(itemInfo(item),event.attacker)?.name || event.attacker) + ' → ' + (playerIn(itemInfo(item),event.victim)?.name || event.victim)"></b>
+                    <small x-text="coopOffset(item,event.tick) + ' · ' + weaponName(event.weapon)"></small></span>
+                </label>
+              </template>
+            </div>
+          </section>
+        </template>
+      </div>
+    </template>
+
+    <fieldset class="weapon-filter group" x-show="reel.content !== 'coop'">
       <legend x-text="lang === 'zh' ? '击杀武器' : 'Kill weapons'"></legend>
       <div class="weapon-choices">
         <button class="btn small" :aria-pressed="!reel.weapons?.length" @click="reel.weapons=[];recompute()" x-text="lang === 'zh' ? '全部武器' : 'All weapons'"></button>
@@ -431,21 +494,21 @@
       </div>
       <p class="hint" x-text="lang === 'zh' ? '保留包含所选武器击杀的片段；混合武器连杀保持完整，中间不剪断。' : 'Keep sequences containing kills with the selected weapons. Mixed-weapon streaks stay continuous.'"></p>
     </fieldset>
-    <div class="group-title with-control">
+    <div class="group-title with-control" x-show="reel.content !== 'coop'">
       <h3 x-text="t('reelItems')"></h3>
       <span class="hint num" x-show="reel.items.length" x-text="t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) })"></span>
     </div>
-    <p class="hint below" x-text="reelContentHelp"></p>
-    <div class="selection-totals reel-totals" aria-live="polite">
+    <p class="hint below" x-show="reel.content !== 'coop'" x-text="reelContentHelp"></p>
+    <div class="selection-totals reel-totals" x-show="reel.content !== 'coop'" aria-live="polite">
       <template x-for="row in reelTotals" :key="row.steamid"><p x-text="t(reel.content === 'duel' ? 'duelTotals' : 'selectionTotals', { name: row.name, k: row.kills, d: row.deaths })"></p></template>
     </div>
     <aside class="group pad preflight" aria-live="polite">
       <h3 x-text="lang === 'zh' ? '预计结果' : 'Before recording'"></h3><b class="estimate-main" x-text="estimateText(reelEstimate)"></b>
       <p class="hint" x-text="estimateResources(reelEstimate,reel.content)"></p>
-      <p class="hint" x-text="lang === 'zh' ? '按事件时间和合并后的主体片段估算；不含额外重放、片头片尾、慢动作及转场。实际成片会随这些设置变化。工作文件需要额外空间。' : 'Estimated from event times and merged main clips; excludes extra replays, intros/outros, slow motion and transitions. These settings change the final duration. Work files need extra space.'"></p>
+      <p class="hint" x-text="reel.content === 'coop' ? t('coopMainEstimate') : lang === 'zh' ? '按事件时间和合并后的主体片段估算；不含额外重放、片头片尾、慢动作及转场。实际成片会随这些设置变化。工作文件需要额外空间。' : 'Estimated from event times and merged main clips; excludes extra replays, intros/outros, slow motion and transitions. These settings change the final duration. Work files need extra space.'"></p>
     </aside>
-    <ul class="group reel-list">
-      <template x-for="(c, i) in reel.items" :key="c.key">
+    <ul class="group reel-list" x-show="reel.content !== 'coop'">
+      <template x-for="(c, i) in (reel.content === 'coop' ? [] : reel.items)" :key="c.key">
         <li class="row" :draggable="!chronologicalReel" @dragstart="dragFrom = i" @dragover.prevent @drop.prevent="dropAt(i)" :class="{ dragging: dragFrom === i, last: i === reel.items.length - 1 }">
           <svg class="grip" x-show="!chronologicalReel"><use href="#i-grip-vertical"/></svg>
           <span class="idx num" x-text="i + 1"></span>
@@ -575,7 +638,7 @@
     </template>
 
     </div>
-    <template x-if="fx && fx.camera && reel.content !== 'duel'">
+    <template x-if="fx && fx.camera && reel.content !== 'duel' && reel.content !== 'coop'">
       <div class="camera-options">
         <div class="group-title"><h3 x-text="t('fxCamera')"></h3></div>
         <p class="hint below" x-text="t('cameraHelp')"></p>

@@ -54,7 +54,7 @@ def load_sources(cfg, items) -> dict:
             continue
         path = prepare_demo(item.demo, pipeline.work_root(cfg) / "demos")
         data = load_demo(path)
-        needs_sides = any(i.demo == item.demo and i.mode == "duel" for i in items)
+        needs_sides = any(i.demo == item.demo and i.mode in ("duel", "coop") for i in items)
         sides = round_sides(path, data.rounds) if needs_sides else {}
         sources[item.demo] = data, sides
     return sources

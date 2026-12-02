@@ -97,6 +97,8 @@ def workspace_site():
             if self.path == '/api/library/play':
                 return self.respond(state.get('playback',{'src':'/test-media.mp4','events':[],'name':'Example clip'}))
             if self.path == '/api/inspect':
+                if body.get('coop') and state.get('coop_info'):
+                    return self.respond({'path':body['path'], **state['coop_info']})
                 return self.respond({'path': body['path'], 'name': 'match.dem', 'map': 'de_dust2',
                                      'map_pretty': 'Dust2', 'rounds': 2, 'minutes': 3,
                                      'recording_details': {'version':1,'seconds':{'a':[25,18]},
@@ -118,6 +120,53 @@ def workspace_site():
     yield f'http://127.0.0.1:{server.server_port}/', state
     server.shutdown()
     server.server_close()
+
+
+@pytest.fixture
+def clutch_site(workspace_site):
+    url, state = workspace_site
+    state['coop_info'] = {
+        'map_pretty':'Dust2', 'tickrate':64,
+        'teams':[{'players':[{'steamid':'1','name':'Main'},{'steamid':'2','name':'Mate'}]},
+                 {'players':[{'steamid':'3','name':'Other'}]}],
+        'coop_rounds':[{'round':8,'players':['1','2'],'opponents':2,'start_tick':1024,
+                        'end_tick':7424,'deaths':{'1':6000},
+                        'kills':[{'tick':5100,'attacker':'1','victim':'3','weapon':'awp','headshot':False}]}],
+    }
+    return url, state
+
+
+@pytest.mark.skipif(cdp.find_browser() is None, reason='Edge/Chrome required')
+def test_coop_editor_records_selected_round_with_teammate_cut_and_tail(clutch_site):
+    url, state = clutch_site
+    with cdp.Browser(size=(1264,812)) as browser:
+        page = browser.page()
+        try:
+            page.call('Page.enable')
+            page.call('Page.addScriptToEvaluateOnNewDocument', source="window.uiErrors=[];window.addEventListener('error',e=>uiErrors.push(e.message))")
+            page.call('Page.navigate', url=url)
+            assert page.wait_for("document.querySelectorAll('.demo-card').length === 5", 15)
+            page.evaluate("Array.from(document.querySelectorAll('.modes button')).find(b=>b.textContent.trim()==='残局配合').click()")
+            page.evaluate("document.querySelector('.demo-card').click()")
+            page.evaluate("document.querySelector('.library-bottom button').click()")
+            assert page.wait_for("document.querySelector('.coop-editor select')?.options.length === 2", 5)
+            page.evaluate("let mate=document.querySelector('.coop-editor select');mate.value='2';mate.dispatchEvent(new Event('change',{bubbles:true}))")
+            assert page.wait_for("document.querySelector('.coop-round-pick input')", 3)
+            page.evaluate("document.querySelector('.coop-round-pick input').click()")
+            assert page.wait_for("document.querySelector('.coop-round input[type=checkbox]')?.checked", 3)
+            page.evaluate("let at=document.querySelector('.coop-cut-controls input');at.value='10';at.dispatchEvent(new Event('input',{bubbles:true}))")
+            assert page.wait_for("document.querySelector('.coop-cut-controls button')?.disabled === false", 3)
+            page.evaluate("document.querySelector('.coop-cut-controls button').click()")
+            assert page.wait_for("document.querySelector('.coop-cuts li')?.textContent.includes('Mate')", 3)
+            assert page.evaluate("document.querySelector('.estimate-main').textContent").startswith('主体画面约 1:40')
+            page.evaluate("Alpine.$data(document.body).startReel(false)", await_promise=True)
+            payload = state['submitted'][-1]
+            assert payload['items'][0]['switches'] == [[1664,'2']]
+            assert payload['effects']['camera']['placement'] == 'end'
+            assert len(payload['effects']['camera']['selected']) == 1
+            assert page.evaluate("uiErrors") == []
+        finally:
+            page.close()
 
 
 @pytest.mark.skipif(cdp.find_browser() is None, reason='Edge/Chrome required')
@@ -188,7 +237,7 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
             page.evaluate("Alpine.$data(document.body).savePrefs()", await_promise=True)
             assert state['prefs']['record_fps'] == 144
             assert page.evaluate("document.querySelector('.demo-card').getBoundingClientRect().width > 750")
-            assert page.evaluate("Array.from(document.querySelectorAll('.modes button'),b=>b.textContent.trim())") == ['Demo整场录制', 'Demo击杀视角', 'Demo击杀和死亡视角', '双人对位数据', '高光集锦']
+            assert page.evaluate("Array.from(document.querySelectorAll('.modes button'),b=>b.textContent.trim())") == ['Demo整场录制', 'Demo击杀视角', 'Demo击杀和死亡视角', '双人对位数据', '残局配合', '高光集锦']
             assert page.evaluate("document.querySelector('.library h1').textContent") == 'Demo整场录制'
             assert page.evaluate("document.querySelector('.library-head > button').textContent.trim()") == '上传 Demo'
             page.call('Emulation.setDeviceMetricsOverride', width=1920, height=1080, deviceScaleFactor=1, mobile=False)
@@ -224,7 +273,7 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
             assert page.wait_for("document.querySelector('.map-scene').naturalWidth > 0 && document.querySelector('.map-scene').style.visibility === 'visible'", 3)
             page.evaluate("document.querySelector('.match .back-library').click()")
             assert page.wait_for("visible('.library')", 3)
-            page.evaluate("document.querySelectorAll('.modes button')[4].click()")
+            page.evaluate("document.querySelectorAll('.modes button')[5].click()")
             page.evaluate("document.querySelector('.demo-card').click()")
             assert page.wait_for("!document.querySelector('.library-bottom button').disabled", 3)
             page.evaluate("document.querySelector('.content').scrollTop = document.querySelector('.content').scrollHeight")
@@ -239,7 +288,7 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
             assert page.wait_for("document.querySelector('.reel').getBoundingClientRect().width > 900", 3)
             assert page.evaluate("document.querySelector('.recording-panel').getBoundingClientRect().left >= document.querySelector('.reel').getBoundingClientRect().right")
             assert page.evaluate("document.querySelectorAll('.reel option[value=kill_events]').length === 0")
-            for index, title, mode in [(1, 'Demo击杀视角', 'kill_events'), (2, 'Demo击杀和死亡视角', 'kills_deaths'), (3, '双人对位数据', 'duel'), (4, '高光集锦', 'kills')]:
+            for index, title, mode in [(1, 'Demo击杀视角', 'kill_events'), (2, 'Demo击杀和死亡视角', 'kills_deaths'), (3, '双人对位数据', 'duel'), (4, '残局配合', 'coop'), (5, '高光集锦', 'kills')]:
                 page.evaluate("document.querySelector('.content').scrollTop = document.querySelector('.content').scrollHeight")
                 page.evaluate(f"document.querySelectorAll('.modes button')[{index}].click()")
                 assert page.wait_for(f"document.querySelector('.reel h1').textContent === '{title}'", 3)
@@ -247,7 +296,7 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
                 assert page.evaluate('Alpine.$data(document.body).reel.content') == mode
                 expected = 'true' if mode == 'kills' else 'false'
                 assert page.wait_for(f"!!document.querySelector('.reel-style')?.getBoundingClientRect().height === {expected}", 3)
-                if mode == 'duel':
+                if mode in ('duel','coop'):
                     assert page.wait_for("document.querySelector('.camera-options') === null", 3)
                 else:
                     assert page.wait_for("document.querySelector('.camera-options input.switch') !== null", 3)

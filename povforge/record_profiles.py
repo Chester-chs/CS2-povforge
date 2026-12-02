@@ -1,7 +1,7 @@
 """Small named recording profiles; destinations and player identities stay local to tasks."""
 import copy
 
-MODES = ('match', 'kill_events', 'kills_deaths', 'duel', 'kills')
+MODES = ('match', 'kill_events', 'kills_deaths', 'duel', 'coop', 'kills')
 FLAGS = ('intro', 'minimap', 'keyboard', 'show_enemies', 'upload', 'check_video')
 RATES = (24, 30, 60, 120, 144, 240)
 

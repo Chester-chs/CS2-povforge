@@ -94,6 +94,8 @@ def find_hlae(s: RecordSettings) -> Path:
     candidates = []
     if s.hlae_path:
         candidates.append(Path(s.hlae_path))
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).resolve().parent / "hlae" / "HLAE.exe")
     on_path = shutil.which("HLAE")
     if on_path:
         candidates.append(Path(on_path))
@@ -116,12 +118,24 @@ def find_hlae(s: RecordSettings) -> Path:
 def _steam_dir() -> Path | None:
     if sys.platform != "win32":
         return None
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
-            return Path(winreg.QueryValueEx(k, "SteamPath")[0])
-    except OSError:
-        return None
+    import winreg
+    # Steam can register its installation under HKLM even when the current
+    # desktop context cannot read its per-user SteamPath.
+    for hive, name, view in (
+        (winreg.HKEY_CURRENT_USER, "SteamPath", 0),
+        (winreg.HKEY_LOCAL_MACHINE, "InstallPath", winreg.KEY_WOW64_32KEY),
+        (winreg.HKEY_LOCAL_MACHINE, "InstallPath", winreg.KEY_WOW64_64KEY),
+    ):
+        try:
+            with winreg.OpenKey(hive, r"Software\Valve\Steam", 0, winreg.KEY_READ | view) as key:
+                value = winreg.QueryValueEx(key, name)[0]
+            if isinstance(value, str) and value:
+                root = Path(value)
+                if root.is_absolute() and (root / "Steam.exe").is_file() and (root / "userdata").is_dir():
+                    return root
+        except OSError:
+            continue
+    return None
 
 
 def steam_libraries(steam_dir: Path) -> list[Path]:
@@ -458,7 +472,10 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                     "director": hashlib.sha256(Path(__file__).with_name("director.js").read_bytes()).hexdigest()}
         for item, out in zip(shots, shot_paths):
             cid = item["id"]
-            signature = hashlib.sha256(json.dumps([identity, item], sort_keys=True).encode("utf-8")).hexdigest()
+            # The co-op director label is diagnostic. Older cached co-op shots
+            # named the same SteamID only; their footage remains interchangeable.
+            capture = {k: v for k, v in item.items() if k != "player"} if cid.startswith("coop_") else item
+            signature = hashlib.sha256(json.dumps([identity, capture], sort_keys=True).encode("utf-8")).hexdigest()
             cached = manifest.get(cid, {})
             if (cached.get("signature") != signature or not cached.get("complete")
                     or not out.exists() or out.stat().st_size == 0 or cid not in starts):
@@ -555,7 +572,11 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     console_log = csgo / "console.log"
     saved_log = job_dir / "cs2_console.log"
     # Back up the player's CS2 settings before anything else touches them.
-    n = settings_guard.backup(_steam_dir(), csgo_dir(cs2))
+    steam = _steam_dir()
+    if steam is None or not settings_guard.settings_folders(steam, None):
+        raise RuntimeError("Cannot identify the Steam account settings to back up. "
+                           "Open Steam, sign in and retry the recording.")
+    n = settings_guard.backup(steam, csgo)
     _log(f"Backed up your CS2 settings ({n} files); they are put back after recording.")
     finished = False
     log_reset = False
