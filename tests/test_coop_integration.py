@@ -14,7 +14,7 @@ def test_only_teamwork_upgrades_old_inspections(tmp_path, monkeypatch):
     cached.parent.mkdir(parents=True)
     previous = {'recording_details': {'version': 1}, 'map': 'de_dust2'}
     cached.write_text(json.dumps(previous))
-    enriched = {**previous, 'coop_rounds': [], 'tickrate': 64}
+    enriched = {**previous, 'coop_rounds': [], 'coop_version': 2, 'tickrate': 64}
     calls = []
 
     def inspect(*args, **kwargs):
@@ -49,6 +49,28 @@ def test_teamwork_queue_restart_preserves_switches_and_tail_selection(tmp_path):
     _, sources = reel.load_spec(spec)
     assert sources[0].teammate == 'b'
     assert sources[0].switches == ((490, 'b'), (620, 'a'))
+
+
+def test_auto_clutch_rounds_keep_their_own_povs_after_restart(tmp_path):
+    from povforge import reel
+    from pytest import raises
+
+    rows = [
+        {'demo': 'match.dem', 'steamid': 'alice', 'round': 1, 'mode': 'coop',
+         'teammate': 'bob', 'auto_director': True},
+        {'demo': 'match.dem', 'steamid': 'charlie', 'round': 3, 'mode': 'coop',
+         'teammate': '', 'auto_director': True},
+    ]
+    store = tmp_path / 'queue.json'
+    server.Queue(FakeJob(), {}, store=store).add_reel('Clutches', rows, fx={'camera': {'victim': True}})
+    saved, = server.Queue(FakeJob(), {}, store=store).snapshot()['items']
+    spec = tmp_path / 'reel.json'
+    spec.write_text(json.dumps({'items': saved['reel'], 'effects': saved['effects']}))
+    assert [(item.round, item.teammate, item.auto_director) for item in reel.load_spec(spec)[1]] == [
+        (1, 'bob', True), (3, '', True)]
+    assert reel.load_effects(spec)['camera']['victim']
+    with raises(ValueError):
+        reel.ReelItem('a.dem', '1', 4, mode='coop', auto_director='yes')
 
 
 def test_teamwork_library_indexes_both_players_and_profile(tmp_path, monkeypatch):
