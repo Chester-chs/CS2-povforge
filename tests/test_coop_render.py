@@ -147,7 +147,7 @@ def test_identical_shot_ids_in_both_phases_read_their_own_take(tmp_path, monkeyp
     monkeypatch.setattr(coop_capture, "record_shots", record)
     monkeypatch.setattr(coop_render, "probe", lambda *_: SimpleNamespace(fps=60, frames=180))
     monkeypatch.setattr(coop_render, "_write_part",
-                        lambda cfg, part, inputs, frames, samples, scaling: used.append(Path(inputs[-1]).read_bytes()))
+                        lambda cfg, part, inputs, frames, samples, scaling, **kw: used.append(Path(inputs[-1]).read_bytes()))
     monkeypatch.setattr(coop_render, "_publish", lambda *_: None)
     coop_render.run_coop(cfg, "Same interval", [item], False, {})
     assert sessions[0] == old_cache and sessions[0] != sessions[1]
@@ -198,6 +198,36 @@ def test_simultaneous_kills_and_unselected_enemies_keep_separate_replay_ids(tmp_
         assert all((p.start, p.death, p.end) == (20, 55, 85) for p in replays)
         if replays:
             assert pieces[-len(replays):] == replays
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")
+def test_seek_at_144fps_rounds_only_main_footage_and_checks_the_replay_clock(tmp_path):
+    from povforge.coop_render import Piece, _publish, _write_part
+
+    cfg = Config(output_dir=tmp_path)
+    cfg.record.width, cfg.record.height, cfg.record.fps = 64, 36, 144
+    cfg.compose.preset = "ultrafast"
+    source = tmp_path / "native.mov"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "nullsrc=s=64x36:r=144,geq=lum='16+8*N':cb=128:cr=128,trim=end_frame=19",
+                    "-f", "lavfi", "-i", "sine=frequency=900:r=48000:d=0.15",
+                    "-c:v", "libx264", "-video_track_timescale", "90000", "-c:a", "pcm_s16le", str(source)],
+                   check=True)
+    # The source has exactly 17 frames remaining after this seek.
+    inputs = ["-ss", f"{2/144-.000002:.9f}", "-i", str(source)]
+    main, victim = tmp_path / "main.mov", tmp_path / "victim.mov"
+    _write_part(cfg, main, inputs, 18, 6000, pad_rounding=True)
+    with pytest.raises(RuntimeError, match="frame count"):
+        _write_part(cfg, victim, inputs, 18, 6000)
+    _write_part(cfg, victim, inputs, 17, round(35 * 48000 / 144) - 6000)
+    pieces = [Piece("match", str(i), i, i+1, n/144, [{"at": 0, "kind": "replay", "player": str(i)}], 1, True)
+              for i, n in enumerate([18, 17])]
+    result = _publish(cfg, "Seek boundary", pieces, [main, victim], tmp_path)
+    pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(result), "-vf", "scale=1:1",
+                                      "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+    assert len(pixels) == 35 and abs(pixels[16] - pixels[17]) <= 1
+    assert all(b > a for a, b in zip(pixels[18:], pixels[19:]))
+    assert [m["at"] for m in video_index.read(result)] == pytest.approx([0, 18/144])
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")

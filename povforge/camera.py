@@ -132,12 +132,6 @@ def _has_audio(path: Path, ffmpeg: str) -> bool:
     return bool(result.stdout.strip())
 
 
-def victim_hold_frames(live_frames: int, seconds_to_death: float, fps: float) -> int:
-    """Fill at most one second of an unavailable death view with its last verified frame."""
-    target = round((seconds_to_death + VICTIM_AFTER) * fps)
-    return min(math.floor(fps), max(0, target - live_frames))
-
-
 def _prepare_shots(*, start: float, end: float, shots: list[dict], shot_paths: dict,
                    actual_starts: dict, tickrate: float, fps: float,
                    compose: ComposeSettings) -> list[dict]:
@@ -200,10 +194,8 @@ def _prepare_shots(*, start: float, end: float, shots: list[dict], shot_paths: d
             fallback(shot, "the recording has no complete output frame")
             continue
         offset = first_frame / source_fps
-        hold = (victim_hold_frames(live_frames, (death - actual) / tickrate - offset, fps)
-                if math.isfinite(death) else 0)
         usable.append({"path": Path(path), "offset": offset, "first": first_frame, "last": last_frame,
-                       "live_frames": live_frames, "hold": hold})
+                       "live_frames": live_frames})
     return usable
 
 
@@ -217,9 +209,8 @@ def render_replay(*, clip: Path, start: float, end: float, shot: dict,
     if not usable:
         return None
     view = usable[0]
-    frames = view["live_frames"] + view["hold"]
+    frames = view["live_frames"]
     duration = frames / fps
-    live_duration = view["live_frames"] / fps
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     cmd = [compose.ffmpeg, "-y", "-v", "error", "-filter_complex_threads", "1",
@@ -231,9 +222,8 @@ def render_replay(*, clip: Path, start: float, end: float, shot: dict,
     width, height = size
     filters = [
         f"[0:v]trim=start_frame={view['first']}:end_frame={view['last']},setpts=PTS-STARTPTS,"
-        f"scale={width}:{height}:flags=lanczos,setsar=1,fps={fps},trim=end_frame={view['live_frames']},"
-        f"tpad=stop={view['hold']}:stop_mode=clone,format=yuv420p[vout]",
-        f"[{audio_input}:a]atrim=start={view['offset']:.9f}:duration={live_duration:.9f},asetpts=PTS-STARTPTS,"
+        f"scale={width}:{height}:flags=lanczos,setsar=1,fps={fps},trim=end_frame={frames},format=yuv420p[vout]",
+        f"[{audio_input}:a]atrim=start={view['offset']:.9f}:duration={duration:.9f},asetpts=PTS-STARTPTS,"
         f"aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={duration:.9f},"
         f"atrim=duration={duration:.9f}[aout]",
     ]

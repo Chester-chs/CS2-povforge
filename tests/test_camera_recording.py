@@ -34,6 +34,36 @@ def test_job_includes_extra_camera_clips_in_one_session(tmp_path):
     ]
 
 
+def test_opponent_flash_reduction_is_isolated_and_part_of_its_cache_key(tmp_path, monkeypatch):
+    plan = plan_at(tmp_path)
+    state, settings, _, _ = fake_game(tmp_path, monkeypatch)
+    launch = hlae.subprocess.Popen
+    jobs = []
+
+    def fresh_game(*args, **kwargs):
+        state["checks"] = 0
+        result = launch(*args, **kwargs)
+        jobs.append(state["job"])
+        return result
+
+    monkeypatch.setattr(hlae.subprocess, "Popen", fresh_game)
+    job = tmp_path / "job"
+    opponent = dict(shot(), death=1060)
+    teammate = dict(shot(), id="teammate")
+    result = hlae.record(plan, job, hlae.RecordSettings(), extra_shots=[opponent, teammate], shots_only=True)
+    assert [p.stem for p in result] == ["shot_victim", "teammate"]
+    jobs_by_id = {clip["id"]: spec for spec in jobs for clip in spec["clips"]}
+    assert "r_spectator_flashbang_opacity 0.2" in jobs_by_id["shot_victim"]["setup"]
+    assert all("flashbang_opacity" not in c for c in jobs_by_id["teammate"]["setup"])
+    assert settings.read_bytes() == b"original settings"
+
+    jobs.clear()
+    monkeypatch.setattr(hlae, "VICTIM_FLASH_OPACITY", 0.15)
+    hlae.record(plan, job, hlae.RecordSettings(), extra_shots=[opponent, teammate], shots_only=True)
+    assert [[clip["id"] for clip in spec["clips"]] for spec in jobs] == [["shot_victim"]]
+    assert "r_spectator_flashbang_opacity 0.15" in jobs[0]["setup"]
+
+
 
 
 

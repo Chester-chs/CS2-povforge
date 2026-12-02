@@ -76,6 +76,7 @@ class RecordSettings:
 LOOK_COMMAND = re.compile(r"(?:[a-z][a-z0-9_]{2,48} -?\d{1,4}(?:\.\d{1,4})?"
                           r"|apply_crosshair_code CSGO(?:-[A-Za-z0-9]{5}){5}"
                           r"|cl_show_observer_crosshair [0-2])")
+VICTIM_FLASH_OPACITY = 0.2
 
 
 def game_size(s: RecordSettings) -> tuple[int, int]:
@@ -364,6 +365,10 @@ def build_job(plan: Plan, segments: list[Segment], raw_dir: Path, s: RecordSetti
               *, extra_shots: list[dict] | None = None) -> dict:
     s.limit_output()
     fwd = lambda p: str(Path(p).resolve()).replace("\\", "/")  # noqa: E731
+    shots = _validated_shots(extra_shots)
+    setup = setup_commands(s)
+    if not segments and shots and all("death" in shot for shot in shots):
+        setup.append(f"r_spectator_flashbang_opacity {VICTIM_FLASH_OPACITY:g}")
     return {
         "player": plan.player.name,
         "steamid": plan.player.steamid,
@@ -371,10 +376,10 @@ def build_job(plan: Plan, segments: list[Segment], raw_dir: Path, s: RecordSetti
         "outDir": fwd(raw_dir),
         "tickrate": plan.tickrate,
         "clips": [{"id": clip_id(sg), "start": sg.start_tick, "end": sg.end_tick} for sg in segments]
-                 + _validated_shots(extra_shots),
+                 + shots,
         "prerollTicks": int(round(s.preroll_seconds * plan.tickrate)),
         "specMode": s.spec_mode,
-        "setup": setup_commands(s),
+        "setup": setup,
         "frameStage": 12,          # FRAME_RENDER_PASS in CS2 (HLAE docs)
         "bootFrames": 300,
         "loadTimeoutFrames": 20000,
@@ -560,15 +565,12 @@ def _check_recording_processes() -> None:
 def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
            *, extra_shots: list[dict] | None = None, shots_only: bool = False,
            movie: MovieSession | None = None) -> list[Path]:
-    """Record missing clips and camera shots in one CS2 session.
+    """Record missing clips and camera shots.
 
     Normally returns the ordinary clip paths. With ``shots_only`` it returns
     the requested shots, in input order, and leaves ordinary clips untouched.
     """
     s.limit_output()
-    if movie is None and (s.player_look or s.looks):
-        code = demo_crosshair(plan.demo_path, plan.player.steamid) if s.player_look else ""
-        s = for_player(s, plan.player.steamid, code)
     shots = _validated_shots(extra_shots)
     if movie is not None and (not shots_only or len(shots) != 1 or movie.speed not in (1, 16)
                               or movie.folder.resolve() != job_dir.resolve() / "movie-config"
@@ -576,6 +578,20 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                                   (type(movie.refresh_tick) is not int or not 0 <= movie.refresh_tick < shots[0]["start"]))
                               or any(type(t) is not int or not 0 <= t <= shots[0]["start"] for t in movie.pickups)):
         raise ValueError("A movie session needs one isolated POV and its earlier pickup ticks.")
+    victims = [shot for shot in shots if "death" in shot]
+    if victims and ((not shots_only and plan.segments) or len(victims) != len(shots)):
+        # CS2 applies spectator flash opacity to the whole session. Finish the main
+        # angles with their own settings, then start the separate opponent pass.
+        other = [shot for shot in shots if "death" not in shot]
+        primary = record(plan, job_dir, s, ffmpeg, extra_shots=other, shots_only=shots_only)
+        replays = record(plan, job_dir, s, ffmpeg, extra_shots=victims, shots_only=True)
+        if not shots_only:
+            return primary
+        by_id = {path.stem: path for path in primary + replays}
+        return [by_id[shot["id"]] for shot in shots]
+    if movie is None and (s.player_look or s.looks):
+        code = demo_crosshair(plan.demo_path, plan.player.steamid) if s.player_look else ""
+        s = for_player(s, plan.player.steamid, code)
     prepare_quality_cache(job_dir, s)
     clips_dir = job_dir / "clips"
     raw_dir = job_dir / "raw"
@@ -602,6 +618,8 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             # The co-op director label is diagnostic. Older cached co-op shots
             # named the same SteamID only; their footage remains interchangeable.
             capture = {k: v for k, v in item.items() if k != "player"} if cid.startswith("coop_") else item
+            if "death" in item:
+                capture = {**capture, "spectatorFlashOpacity": VICTIM_FLASH_OPACITY}
             signature = hashlib.sha256(json.dumps([identity, capture], sort_keys=True).encode("utf-8")).hexdigest()
             cached = manifest.get(cid, {})
             # Persist where a dead victim's native POV really stopped. A cached

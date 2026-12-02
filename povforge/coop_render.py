@@ -151,22 +151,23 @@ def _placeholder(cfg, path, duration):
                     "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(path)], check=True)
 
 
-def _write_part(cfg, path, inputs, frames, samples, scaling="native", *, hold_frames=0, live_samples=None):
+def _write_part(cfg, path, inputs, frames, samples, scaling="native", *, pad_rounding=False):
     """Emit an exact number of video frames and PCM samples, without AAC priming at cuts."""
     width, height, fps = cfg.record.width, cfg.record.height, cfg.record.fps
     geometry = f"scale={width}:{height}"
     if scaling != "stretched":
         geometry += f":force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-    # Discard spectator video and sound *before* extending the last safe frame.
-    # One extra boundary frame accounts for rounding when seeking into a take.
-    video = (f"{geometry},setsar=1,fps={fps},trim=end_frame={frames - hold_frames},"
-             f"tpad=stop={hold_frames + 1}:stop_mode=clone,trim=end_frame={frames},setpts=PTS-STARTPTS")
-    audio = (f"aresample={AUDIO_RATE},atrim=end_sample={samples if live_samples is None else live_samples},"
-             f"apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS")
+    # A main POV interval may round its end up by one frame. A victim replay
+    # already ends on a verified whole frame and must cut there immediately.
+    rounding = ",tpad=stop=1:stop_mode=clone" if pad_rounding else ""
+    video = f"{geometry},setsar=1,fps={fps}{rounding},trim=end_frame={frames},setpts=PTS-STARTPTS"
+    audio = f"aresample={AUDIO_RATE},apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS"
     subprocess.run([cfg.compose.ffmpeg, "-y", "-v", "error", *inputs, "-vf", video, "-af", audio,
                     "-c:v", "libx264", "-preset", cfg.compose.preset, "-crf", str(cfg.compose.crf),
                     "-pix_fmt", "yuv420p", "-video_track_timescale", "90000", "-c:a", "pcm_s16le",
                     "-ar", str(AUDIO_RATE), "-ac", "2", str(path)], check=True)
+    if probe(path, cfg.compose.ffmpeg).frames != frames:
+        raise RuntimeError("Co-op export did not match the planned video frame count.")
 
 
 def _publish(cfg, title, pieces, parts, work):
@@ -238,7 +239,6 @@ def run_coop(cfg, title, items, placeholder, fx):
         for i, piece in enumerate(pieces):
             reel._log(f"Cutting the reel {i + 1}/{len(pieces)}")
             scaling = "native"
-            hold = 0
             if piece.player:
                 data = sources[piece.demo][0]
                 path, actual, scaling, safe_end = takes[piece.demo, piece.replay, piece.shot(data)["id"]]
@@ -266,8 +266,7 @@ def run_coop(cfg, title, items, placeholder, fx):
                     live = min(round(piece.duration * cfg.record.fps), verified)
                     if live <= 0:
                         raise RuntimeError("No verified victim POV frames remain before the camera switch.")
-                    hold = camera.victim_hold_frames(live, until_death, cfg.record.fps)
-                    piece.duration = (live + hold) / cfg.record.fps
+                    piece.duration = live / cfg.record.fps
                 # FFmpeg seeks at microsecond precision; land immediately before
                 # the intended frame timestamp even at fractional frame times.
                 inputs = ["-ss", f"{max(0, start - .000002):.9f}", "-i", str(path)]
@@ -281,10 +280,7 @@ def run_coop(cfg, title, items, placeholder, fx):
             frame_cursor += frames
             samples = round(frame_cursor * AUDIO_RATE / cfg.record.fps) - start_sample
             part = Path(tmp) / f"piece_{i:04d}.mov"
-            if hold:
-                live_samples = round((frame_cursor - hold) * AUDIO_RATE / cfg.record.fps) - start_sample
-                _write_part(cfg, part, inputs, frames, samples, scaling, hold_frames=hold, live_samples=live_samples)
-            else:
-                _write_part(cfg, part, inputs, frames, samples, scaling)
+            _write_part(cfg, part, inputs, frames, samples, scaling,
+                        pad_rounding=piece.player is not None and piece.death is None)
             parts.append(part)
         return _publish(cfg, title, pieces, parts, Path(tmp))

@@ -108,7 +108,9 @@ Solo event reels always use the selected player's own first-person view. Posthum
 
 In Kill POV, Kills/deaths POV and Highlights, turn on **Victim perspective** to record each kill from the opponent’s point of view. Play each replay immediately after its kill or collect the replays at the end. In **Clutch teamwork**, select individual opponents to replay after that round’s result. Visual style controls are available only in Highlights.
 
-Opponent replays start **5 seconds before death** and follow the fall for **up to 3 seconds**. If CS2 switches to another player early, the video holds the opponent’s last frame for up to one second. Replays near a round or demo boundary may be shorter.
+Opponent replays start **5 seconds before death** and follow the fall for **up to 3 seconds**. When CS2 switches to another player, the next clip starts immediately. Replays near a round or demo boundary may be shorter.
+
+Opponent replays soften the white flash when a player is blinded. The timing of the flash, the player's brightness setting and the smoke remain visible as recorded.
 
 ## Video options
 
