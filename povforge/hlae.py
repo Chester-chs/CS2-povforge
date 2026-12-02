@@ -54,6 +54,7 @@ class RecordSettings:
     # finished video size; the game window may differ (e.g. 4:3) and its frames
     # are then stretched or letterboxed to the video size.
     player_look: bool = False     # also use the player's own crosshair from the demo
+    look_urls: dict = field(default_factory=dict)  # player-specific source override or "off"
     looks: dict = field(default_factory=dict)   # steamid -> {game_width, game_height, fit, commands}
     game_width: int = 0           # 0 = same as width
     game_height: int = 0
@@ -164,10 +165,10 @@ def find_hlae(s: RecordSettings) -> Path:
         Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "HLAE" / "HLAE.exe",
     ]
     for c in candidates:
-        if c is not None and c.is_file():
+        if c is not None and c.is_file() and tools.compatible_hlae(c):
             return c
     raise RuntimeError(
-        "HLAE not found. Run `povforge setup` to download it, or set [record] hlae_path in povforge.toml."
+        "HLAE 2.193.2 or newer is required. Download the recording add-on in Setup or run `povforge setup`."
     )
 
 
@@ -345,6 +346,13 @@ def _validated_shots(extra_shots: list[dict] | None) -> list[dict]:
             if type(death) is not int or not start < death <= end:
                 raise ValueError(f"Invalid camera death tick: {cid}")
             shot["death"] = death
+        if "resultFrom" in item:
+            # Once both teams' last observable pawns are gone, allow the
+            # native observer to show the actual round result and MVP banner.
+            result = item["resultFrom"]
+            if type(result) is not int or not start < result < end or "death" in item:
+                raise ValueError(f"Invalid camera result tick: {cid}")
+            shot["resultFrom"] = result
         if item.get("player"):
             shot["player"] = str(item["player"])
         shots.append(shot)
@@ -404,16 +412,28 @@ def ensure_ffmpeg_ini(hlae: Path, ffmpeg: str) -> None:
     ini.write_text(f"[Ffmpeg]\nPath={Path(exe).resolve()}\n", encoding="utf-8")
 
 
-def launch_command(hlae: Path, cs2: Path, s: RecordSettings) -> list[str]:
-    game_args = ["-insecure", "-novid", "-condebug", "-console"]
+@dataclass(frozen=True)
+class MovieSession:
+    """A single native take with its own local CS2 settings and uninterrupted demo history."""
+    folder: Path
+    pickups: tuple[int, ...]
+    video: dict
+    speed: int = 16
+
+
+def launch_command(hlae: Path, cs2: Path, s: RecordSettings, *, movie_dir: Path | None = None) -> list[str]:
+    game_args = ["-insecure", "-novid", "-condebug", "-console", "-afxDisableSteamStorage"]
     if s.window_mode == "fullscreen":
         game_args += ["-fullscreen"]
     else:
         game_args += ["-sw"]
     width, height = game_size(s)
     game_args += ["-width", str(width), "-height", str(height), "+exec", CFG_NAME]
+    if movie_dir:
+        game_args.append("-noborder")
     return [
         str(hlae), "-noGui", "-autoStart", "-noConfig", "-afxDisableSteamStorage",
+        *(["-addEnv", f"USRLOCALCSGO={movie_dir.resolve()}"] if movie_dir else []),
         "-customLoader",
         "-hookDllPath", str(hlae.parent / "x64" / "AfxHookSource2.dll"),
         "-programPath", str(cs2),
@@ -537,17 +557,22 @@ def _check_recording_processes() -> None:
 
 
 def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
-           *, extra_shots: list[dict] | None = None, shots_only: bool = False) -> list[Path]:
+           *, extra_shots: list[dict] | None = None, shots_only: bool = False,
+           movie: MovieSession | None = None) -> list[Path]:
     """Record missing clips and camera shots in one CS2 session.
 
     Normally returns the ordinary clip paths. With ``shots_only`` it returns
     the requested shots, in input order, and leaves ordinary clips untouched.
     """
     s.limit_output()
-    if s.player_look or s.looks:
+    if movie is None and (s.player_look or s.looks):
         code = demo_crosshair(plan.demo_path, plan.player.steamid) if s.player_look else ""
         s = for_player(s, plan.player.steamid, code)
     shots = _validated_shots(extra_shots)
+    if movie is not None and (not shots_only or len(shots) != 1 or movie.speed not in (1, 16)
+                              or movie.folder.resolve() != job_dir.resolve() / "movie-config"
+                              or any(type(t) is not int or not 0 <= t <= shots[0]["start"] for t in movie.pickups)):
+        raise ValueError("A movie session needs one isolated POV and its earlier pickup ticks.")
     prepare_quality_cache(job_dir, s)
     clips_dir = job_dir / "clips"
     raw_dir = job_dir / "raw"
@@ -566,6 +591,8 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         identity = {"demo": str(demo.resolve()), "size": stat.st_size, "mtime": stat.st_mtime_ns,
                     "tickrate": plan.tickrate, "settings": asdict(s), "mux_version": _MUX_VERSION,
                     "director": hashlib.sha256(Path(__file__).with_name("director.js").read_bytes()).hexdigest()}
+        if movie:
+            identity["movie"] = {"video": movie.video, "pickups": movie.pickups, "speed": movie.speed}
         for item, out in zip(shots, shot_paths):
             cid = item["id"]
             # The co-op director label is diagnostic. Older cached co-op shots
@@ -573,8 +600,15 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             capture = {k: v for k, v in item.items() if k != "player"} if cid.startswith("coop_") else item
             signature = hashlib.sha256(json.dumps([identity, capture], sort_keys=True).encode("utf-8")).hexdigest()
             cached = manifest.get(cid, {})
+            # Persist where a dead victim's native POV really stopped. A cached
+            # take with an unknown stop could show the next observer instead.
+            stop = cached.get("stop") if movie else None
+            valid_stop = not movie or (isinstance(stop, dict) and
+                        isinstance(stop.get("tick"), (float, int)) and math.isfinite(stop["tick"]) and
+                        (stop.get("reason") == "end_tick" or
+                         (stop.get("reason") == "after_death" and "death" in item and stop["tick"] >= item["death"])))
             if (cached.get("signature") != signature or not cached.get("complete")
-                    or not out.exists() or out.stat().st_size == 0 or cid not in starts):
+                    or not valid_stop or not out.exists() or out.stat().st_size == 0 or cid not in starts):
                 out.unlink(missing_ok=True)
                 # IDs are validated; also resolve the final target before recursive removal.
                 raw_shot = (raw_dir / cid).resolve()
@@ -683,8 +717,11 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         original_cfg = cfg.read_bytes() if cfg.exists() else None
         cfg_captured = True
         ensure_ffmpeg_ini(hlae, ffmpeg)
-        director = write_director(build_job(plan, todo, raw_dir, s, extra_shots=shot_todo),
-                                  job_dir / "director.js")
+        spec = build_job(plan, todo, raw_dir, s, extra_shots=shot_todo)
+        if movie:
+            spec["linearWarmup"] = {"pickups": movie.pickups, "speed": movie.speed,
+                                    "tailTicks": max(1, round(.35 * plan.tickrate))}
+        director = write_director(spec, job_dir / "director.js")
         cfg.write_text(f'mirv_script_load "{str(director.resolve()).replace(chr(92), "/")}"\n',
                        encoding="utf-8")
         console_log.unlink(missing_ok=True)
@@ -694,10 +731,16 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                    + sum((item["end"] - item["start"]) / plan.tickrate for item in shot_todo))
         count = len(todo) + len(shot_todo)
         limit = seconds * s.timeout_factor + 600
+        if movie:
+            # Natural playback from the start of a long demo and real-time
+            # equipment pickups can take much longer than the recorded clip.
+            warmup_seconds = shot_todo[0]["start"] / plan.tickrate / movie.speed + 10 * len(movie.pickups)
+            limit += warmup_seconds * s.timeout_factor
         _log(f"Starting CS2 through HLAE to record {count} clips (~{seconds / 60:.1f} min of video). "
              "Don't use the PC for games meanwhile; CS2 will close by itself when done.")
         # HLAE starts CS2 and normally exits right away; don't wait on it.
-        subprocess.Popen(launch_command(hlae, cs2, s),
+        command = launch_command(hlae, cs2, s, movie_dir=movie.folder) if movie else launch_command(hlae, cs2, s)
+        subprocess.Popen(command,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         began = time.time()
         while time.time() - began < 60 and "cs2.exe" not in running_processes():
@@ -754,6 +797,8 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         if completed and cid in starts and take is not None:
             mux_take(take, out, ffmpeg, s)
             manifest[cid]["complete"] = True
+            if movie:
+                manifest[cid]["stop"] = {"tick": float(completed.group(1)), "reason": completed.group(2)}
             # The camera left the dead victim: frames from that tick on may show
             # another player, so the replay must stop before it (see camera.py).
             if completed.group(2) == "after_death":

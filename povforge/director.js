@@ -26,6 +26,10 @@
 	let seekTries = 0;
 	let controllerIndex = null;
 	let observedOk = false;
+	let warmSpeed = 0, previousWarmTick = -1;
+	let firstSkinRefresh = false, finalSkinRefresh = false;
+	const refreshedPickups = new Set();
+	let verifiedEnd = null;
 
 	function log(msg) {
 		mirv.message('[povforge] ' + msg + '\n');
@@ -125,15 +129,62 @@
 		log('seek clip ' + c.id + ' to tick ' + target + ' (try ' + seekTries + ')');
 	}
 
+	// Jumping directly to a clutch can skip the creation of a dropped weapon's
+	// materials. Let CS2 create the actual demo inventory in chronological order.
+	function warmMaterials(c, tick) {
+		const warm = JOB.linearWarmup, hz = JOB.tickrate;
+		if (mirv.isDemoPaused()) mirv.exec('demo_resume');
+		if (previousWarmTick > tick + 2 * hz) {
+			controllerIndex = null;
+			observedOk = false;
+			firstSkinRefresh = finalSkinRefresh = false;
+			for (const t of refreshedPickups) if (t >= tick) refreshedPickups.delete(t);
+		}
+		previousWarmTick = tick;
+		const near = tick >= c.start - 8 * hz;
+		const buying = warm.pickups.some(t => tick >= t - 5 * hz && tick < t + 5 * hz);
+		const speed = near || buying ? 1 : warm.speed;
+		if (speed !== warmSpeed) {
+			mirv.exec('demo_timescale ' + speed);
+			warmSpeed = speed;
+		}
+		if (near || buying || frame % 12 === 0) {
+			const target = findController(clipSteamid(c));
+			if (target !== controllerIndex || observedController() !== target) observedOk = false;
+			controllerIndex = target;
+			if (target !== null) lockCamera(c);
+		}
+		if (controllerIndex !== null && observedController() === controllerIndex) {
+			let refresh = !firstSkinRefresh;
+			firstSkinRefresh = true;
+			for (const t of warm.pickups) {
+				if (!refreshedPickups.has(t) && tick >= t + hz && tick < t + 5 * hz) {
+					refreshedPickups.add(t);
+					refresh = true;
+				}
+			}
+			if (!finalSkinRefresh && tick >= c.start - 5 * hz) {
+				finalSkinRefresh = true;
+				refresh = true;
+			}
+			if (refresh) mirv.exec('regenerate_weapon_skins');
+		}
+		if (tick >= c.start - hz) {
+			if (tick > c.start + 0.4 * hz) { failCamera(c, 'material warmup overshot'); return; }
+			setState(S.PREROLL);
+		}
+	}
+
 	function startRecording(c) {
+		verifiedEnd = null;
 		mirv.exec('mirv_streams record name "' + JOB.outDir + '/' + c.id + '"');
 		mirv.exec('mirv_streams record start');
 		log('START ' + c.id + ' tick=' + exactTick().toFixed(3));
 	}
 
-	function stopRecording(c, why) {
+	function stopRecording(c, why, at = exactTick()) {
 		mirv.exec('mirv_streams record end');
-		log('END ' + c.id + ' tick=' + exactTick().toFixed(3) + ' why=' + why);
+		log('END ' + c.id + ' tick=' + at.toFixed(3) + ' why=' + why);
 	}
 
 	function nextClip() {
@@ -180,6 +231,7 @@
 
 			case S.SEEK: {
 				if (!playing) { log('ERROR demo stopped while seeking'); setState(S.FINISH); return; }
+				if (JOB.linearWarmup) { warmMaterials(c, tick); return; }
 				const waited = frame - stateFrame;
 				if (seekTries === 0 || waited > JOB.seekRetryFrames) {
 					if (seekTries < 3) {
@@ -222,31 +274,46 @@
 				}
 				return;
 
-			case S.REC:
-				if (!playing || mirv.isDemoPaused()) {
-					stopRecording(c, 'demo_end');
-					nextClip();
-					return;
-				}
-				if (tick >= c.end) {
-					stopRecording(c, 'end_tick');
+			case S.REC: {
+				// CS2 can pause at the final demo tick. It is a complete take
+				// only when we reached the requested boundary with a valid POV.
+				const reachedEnd = playing && tick >= c.end;
+				if (!playing || (mirv.isDemoPaused() && !reachedEnd)) {
+					if (!playing && verifiedEnd !== null) stopRecording(c, 'end_tick', verifiedEnd);
+					else stopRecording(c, 'demo_end');
 					nextClip();
 					return;
 				}
 				// Victim replays run past the death: from then on CS2's own death view
 				// plays untouched (no spec commands), and leaving the victim ends the take.
+				const nativeResult = typeof c.resultFrom === 'number' && tick >= c.resultFrom;
 				const afterDeath = typeof c.death === 'number' && tick >= c.death;
-				if (controllerIndex === null || observedController() !== controllerIndex) {
+				if (!nativeResult && (controllerIndex === null || observedController() !== controllerIndex)) {
 					if (afterDeath) {
 						stopRecording(c, 'after_death');
+						nextClip();
+					} else if (verifiedEnd !== null) {
+						// The POV switched during the capture-only tail. Its
+						// requested interval had already finished on target.
+						stopRecording(c, 'end_tick');
 						nextClip();
 					} else {
 						failCamera(c, 'target player changed during recording');
 					}
 					return;
 				}
-				if (!afterDeath) lockCamera(c);
+				if (reachedEnd) {
+					verifiedEnd = exactTick();
+					const tail = JOB.linearWarmup ? (JOB.linearWarmup.tailTicks || 0) : 0;
+					if (tick >= c.end + tail || mirv.isDemoPaused()) {
+						stopRecording(c, 'end_tick', verifiedEnd);
+						nextClip();
+					}
+				} else if (!nativeResult && !afterDeath) {
+					lockCamera(c);
+				}
 				return;
+			}
 
 			case S.FINISH:
 				// Let the encoder finish writing, then close the game.

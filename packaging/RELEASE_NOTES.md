@@ -1,20 +1,18 @@
-## PovForge v0.20.3
+## PovForge v0.21.0
 
-Download **PovForge-Setup.exe** to install or update; **PovForge-windows.zip** is the portable edition.
+下载安装或更新请选 **PovForge-Setup.exe**。免安装版为 **PovForge-windows.zip**。
 
-### 简体中文
+### 残局配合
 
-下载安装或更新请使用 **PovForge-Setup.exe**；免安装版使用 **PovForge-windows.zip**。
+- 选择 Demo 和残局回合即可自动录制。双人残局提前最多 10 秒，单人残局从冻结结束开始。软件根据残局内的击杀和存活时间选主视角。
+- 队友击杀后，先看他的第一人称回放，再回到主线。保留回合结算画面最多 4.5 秒，紧接本回合勾选的对手视角。也可以手动安排双人切镜。
+- 每位出镜选手使用独立的录制配置，保留已知的原生分辨率、拉伸方式和 Demo 里的持枪视角。录制从 Demo 开头连续回放，让购买和捡起的武器加载原有皮肤及贴纸。首次制作新镜头可能更久，完成的镜头会缓存。
+- 在准备工作中可下载与当前 CS2 兼容的 HLAE。如果已有的官方组件早于 2.193.2，更新组件后即可录制。
 
-**受害者视角加长：阵亡前 3 秒 + 倒地后约 1 秒。** 不再在对方死亡那一刻就切走画面，而是继续显示他倒下的过程，约 1 秒后接回主画面。只保留镜头还在他身上的画面：如果 CS2 把镜头切到别的玩家，切换前 0.3 秒起的画面都会舍弃，绝不会出现另一个玩家。片段会受当前击杀片段的长度限制。
+### Clutch teamwork
 
-**修复：背景音乐文件找不到时，录制显示“Failed to execute script 'cli_main'”。** v0.20.1 会在录制前检查音乐文件，但找不到时程序直接崩溃，没有给出原因。现在会明确提示“找不到背景音乐文件”及其路径；请重新选择音乐或去掉音乐后再录制。
+Download **PovForge-Setup.exe** to install or update. **PovForge-windows.zip** is the portable edition.
 
-### English
-
-**Longer victim perspective: 3 s before death plus about 1 s after.** The replay no longer cuts at the moment of death; it keeps the victim going down, then returns to the main footage. Only footage of the victim is used: if CS2 moves the camera to another player, everything from 0.3 s before that switch is dropped, so another player never appears. Each replay stays within its kill moment.
-
-**Fixed: a missing background-music file showed "Failed to execute script 'cli_main'".** v0.20.1 checks the track before recording but crashed instead of explaining. It now says the music file was not found, with its path; choose it again or remove it, then record again.
-
-Development and testing did not launch CS2 or change the owner's game settings.
-开发和验证未启动 CS2，未修改用户游戏设置。
+- Choose a clutch round for automatic main POV selection, teammate kill replays and the native round result. Pair recordings include up to ten seconds of setup. Solo recordings start at the end of freeze time. Selected opponent replays follow their own round.
+- Each observer has a private recording profile. Known player resolutions and scaling are applied at capture, alongside available demo viewmodel data. Continuous playback through equipment purchases and pickups gives skins and stickers time to load. Finished takes are cached for reuse.
+- Open Setup to update an older official HLAE recording add-on to version 2.193.2 or later.

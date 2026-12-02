@@ -100,6 +100,10 @@ def look(parsed: dict, url: str = "") -> dict:
     out: dict = {"source": url, "name": parsed.get("name", ""), "fetched": time.time(), "commands": [],
                  "resolution": "", "aspect": f.get("aspect_ratio", ""), "scaling": f.get("scaling_mode", ""),
                  "fit": "native", "game": None, "summary": {}, "not_applied": {}}
+    # A clutch recording can apply additional numeric video settings to a
+    # private CS2 profile. Store only the in-game fields it understands.
+    from .movie_profile import VIDEO_FIELDS
+    out["capture_fields"] = {k: str(f[k])[:48] for k in VIDEO_FIELDS if k in f}
     m = re.fullmatch(r"\s*(\d{3,4})\s*[x×]\s*(\d{3,4})\s*", f.get("resolution", ""))
     if m:
         w, h = int(m.group(1)), int(m.group(2))

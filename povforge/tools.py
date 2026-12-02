@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,7 @@ from typing import Callable
 
 HLAE_API = "https://api.github.com/repos/advancedfx/advancedfx/releases/latest"
 HLAE_LATEST = "https://github.com/advancedfx/advancedfx/releases/latest"
-HLAE_KNOWN_TAG = "v2.192.8"  # last resort if the release lookup is blocked
+HLAE_KNOWN_TAG = "v2.193.2"  # first verified with the current demo/inventory format
 FFMPEG_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
 
 Progress = Callable[[str, float], None]  # (message, fraction 0..1, or -1 if unknown)
@@ -39,6 +40,17 @@ def tools_dir() -> Path:
 
 def hlae_exe() -> Path:
     return tools_dir() / "hlae" / "HLAE.exe"
+
+
+def compatible_hlae(exe: Path) -> bool:
+    """Official archives start their changelog with the bundled HLAE release."""
+    try:
+        with exe.with_name("changelog.xml").open("rb") as stream:
+            header = stream.read(2048)
+    except OSError:
+        return True  # A custom build may not ship the release changelog.
+    version = re.search(rb"<name>HLAE</name>\s*<version>(\d+)\.(\d+)\.(\d+)</version>", header)
+    return not version or tuple(map(int, version.groups())) >= (2, 193, 2)
 
 
 def ffmpeg_exe() -> Path:

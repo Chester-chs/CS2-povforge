@@ -212,4 +212,49 @@ for (const cam of ['follow','orbit','wide']) {
     check('before death: losing the victim is still a camera error',
         game.takes.length === 1 && game.log.some(l => l.includes('why=camera_error')), game.log);
 }
+{
+	const clip = {id:'natural', start:2200, end:2400, resultFrom:2350};
+	const {game} = runScenario('natural clutch', {loseTargetAt:2350, job:{
+		clips:[clip], linearWarmup:{pickups:[800], speed:16}
+	}});
+	check('natural clutch: loads inventory from the beginning without seeking',
+		!game.cmds.some(c => c.startsWith('demo_gototick')) && game.cmds.includes('demo_timescale 16'), game.log);
+	check('natural clutch: slows at purchases and refreshes acquired skins before capturing',
+		game.cmds.filter(c => c === 'regenerate_weapon_skins').length >= 3 &&
+		game.cmds.lastIndexOf('demo_timescale 1') < game.cmds.indexOf('mirv_streams record start'), game.cmds);
+	check('natural clutch: camera handoff during native result preserves the victory banner',
+		game.takes.length === 1 && game.takes[0].start === clip.start && game.takes[0].frames === 200, game.log);
+}
+{
+	const end = 1400, clip = {id:'last',start:1100,end};
+	const terminal = (overrides = {}, extras = {}) => runScenario('last frame',
+		{lastTick:end, job:{clips:[{...clip,...overrides}]}, ...extras}).game;
+	const reason = game => game.log.find(l => l.includes(' END last ')) || '';
+	check('final demo tick: a verified last frame completes a clutch', reason(terminal()).includes('why=end_tick'));
+	check('final demo tick: an incomplete clip stays incomplete',
+		reason(terminal({}, {lastTick:end-5})).includes('why=demo_end'));
+	check('final demo tick: observer handoff is still reported for the victim',
+		reason(terminal({death:end-30}, {loseTargetAt:end})).includes('why=after_death'));
+	check('final demo tick: switching targets cannot complete a live POV',
+		reason(terminal({}, {loseTargetAt:end})).includes('why=camera_error'));
+	check('final demo tick: the native round result may outlive the last player',
+		reason(terminal({resultFrom:end-20}, {loseTargetAt:end-10})).includes('why=end_tick'));
+}
+{
+	const clip = {id:'guard',start:1300,end:1400};
+	const run = (overrides, extras={}) => runScenario('movie tail', {job:{
+		clips:[{...clip,...overrides}], linearWarmup:{speed:16,pickups:[],tailTicks:22}
+	}, ...extras}).game;
+	const f = g => g.takes[0].frames;
+	check('movie tail: steady target provides extra editable frames', f(run({})) === 122);
+	const handoff = run({}, {loseTargetAt:1405});
+	check('movie tail: stops at a later handoff, keeps the verified live interval',
+		f(handoff) === 105 && handoff.log.some(l => l.includes('why=end_tick')), handoff.log);
+	const victim = run({death:1390}, {loseTargetAt:1405});
+	check('movie tail: victim handoff retains the stop receipt for trimming',
+		f(victim) === 105 && victim.log.some(l => l.includes('why=after_death')), victim.log);
+	const atEnd = run({}, {lastTick:1401});
+	check('movie tail: optional guard never requires frames past demo EOF',
+		f(atEnd) === 101 && atEnd.log.some(l => l.includes('why=end_tick')), atEnd.log);
+}
 process.exitCode = failed ? 1 : 0;

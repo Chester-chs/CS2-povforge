@@ -5,7 +5,7 @@
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs, copy_metadata
 
-datas = collect_data_files("povforge", includes=["director.js", "gui/static/**/*"])
+datas = collect_data_files("povforge", includes=["director.js", "player_profiles.json", "gui/static/**/*"])
 binaries = collect_dynamic_libs("demoparser2")
 hidden = ["povforge.gui.server", "povforge.cli", "povforge.app"]
 datas += collect_data_files("webview")  # JS bridge and WebView2 managed assemblies

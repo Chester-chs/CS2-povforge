@@ -450,9 +450,9 @@ document.addEventListener("alpine:init", () => {
         ]},
         {title: '画面按选手配置', notes: [
           ['准星来自 demo', '录制时使用选手本场比赛里自己的准星。'],
-          ['分辨率、持枪视角、HUD 来自 prosettings.net', '例如 4:3 拉伸、viewmodel_fov 60。找不到这位选手时用你的设置，可以在「录制与保存」里填写选手页面链接。'],
+          ['选手的公开设置', '例如 4:3 拉伸和 HUD 大小。可以在「录制与保存」里填写选手的 ProSettings 页面链接。'],
           ['持枪视角可能有误差', '由于 CS2 demo 本身的问题，持枪视角可能和选手实际看到的略有不同。'],
-          ['还原不了的', '画质（阴影、纹理等）、亮度、显示器色彩和刷新率只存在选手自己的电脑上，录制时用你电脑的设置。'],
+          ['残局录制', '优先读取本场持枪视角，并应用已知的选手分辨率和画质。分辨率未知时使用成片尺寸。显示器校色和刷新率无法从 Demo 读取。'],
         ]},
         {title: '官匹自动录制', notes: [
           ['下载完一定要退出 CS2', '在 CS2 里下载官匹后退出游戏，软件才会开始。游戏开着时只会等待，不会替你关闭游戏。'],
@@ -476,9 +476,9 @@ document.addEventListener("alpine:init", () => {
         ]},
         {title: 'Each player’s look', notes: [
           ['Crosshair from the demo', 'Recording uses the crosshair the player had in that match.'],
-          ['Resolution, viewmodel and HUD from prosettings.net', 'For example 4:3 stretched and viewmodel_fov 60. When a player is not found your settings are used; enter their page link under Recording & saving.'],
+          ['Published player settings', 'These can include 4:3 stretched and HUD size. You can supply the player’s ProSettings link under Recording & saving.'],
           ['Viewmodel may differ slightly', 'Because of how CS2 demos work, the viewmodel can differ a little from what the player saw.'],
-          ['What cannot be matched', 'Graphics quality, brightness, monitor colour and refresh rate exist only on the player’s PC; your own are used.'],
+          ['Clutch recording', 'Uses the demo viewmodel and available player resolution and graphics settings. Unknown resolutions use the output size. Physical display calibration and refresh rate are unavailable in demos.'],
         ]},
         {title: 'Auto matchmaking', notes: [
           ['Always quit CS2 after downloading', 'Download the match in CS2, then quit the game. While the game is open PovForge only waits; it never closes your game.'],

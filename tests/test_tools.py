@@ -9,6 +9,13 @@ def test_hlae_url_from_tag():
     assert tools._hlae_url_for("v2.192.8").endswith("/download/v2.192.8/hlae_2_192_8.zip")
 
 
+def test_old_official_hlae_needs_an_update(tmp_path):
+    exe = tmp_path / 'HLAE.exe'
+    for version, compatible in [('2.192.8', False), ('2.193.2', True), ('3.0.0', True)]:
+        exe.with_name('changelog.xml').write_text(f'<release><name>HLAE</name>\n<version>{version}</version>')
+        assert tools.compatible_hlae(exe) is compatible
+
+
 def test_extract_strips_the_top_folder(tmp_path):
     z = tmp_path / "a.zip"
     with zipfile.ZipFile(z, "w") as f:
