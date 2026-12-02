@@ -1,4 +1,4 @@
-"""Record both teammates on one round clock, then append the chosen enemy POVs."""
+"""Record and assemble each clutch with its own first-person replays."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 
 from . import camera, coop, hlae, pipeline, reel, reel_events, video_index
 from .compose import AUDIO_RATE, concat_line, free_name, safe_filename
+from .demo import event_round_end
 from .media import probe
 from .model import Plan
 from .overlay import font
@@ -30,45 +31,60 @@ class Piece:
     won: bool | None
     frame_offset: float = 0.0  # Align this POV's source audio and first frame to the shared cut.
     replay: bool = False
+    death: int | None = None  # A victim's own death view can end early on observer handoff.
+    result_from: int | None = None
 
     def shot(self, data):
         # Give the director time to lock before the first frame we actually use.
         start = max(0, self.start - math.ceil(data.tickrate / 2))
-        return {"id": f"coop_{self.player}_{start}_{self.end}", "cam": "pov",
+        shot = {"id": f"coop_{self.player}_{start}_{self.end}", "cam": "pov",
                 "steamid": self.player, "start": start, "end": self.end}
+        if self.death is not None:
+            shot.update(id=f"{shot['id']}_death{self.death}", death=self.death)
+        elif self.result_from is not None:
+            shot.update(id=f"{shot['id']}_result{self.result_from}", resultFrom=self.result_from)
+        return shot
 
 
 def _layout(items, sources, choice, fps):
     candidates = {}
-    for demo, (data, sides) in sources.items():
-        candidates[demo] = {(row["round"], frozenset(row["players"])): row
-                            for row in coop.clutch_rounds(data, sides)}
-    body, replays = [], []
+    for demo, automatic in {(item.demo, item.auto_director) for item in items}:
+        data, sides = sources[demo]
+        candidates[demo, automatic] = {(row["round"], frozenset(row["players"])): row
+                                       for row in coop.clutch_rounds(data, sides, automatic=automatic)}
+    pieces = []
     seen = set()
-    selected = None if choice["selected"] is None else set(choice["selected"])
+    selected = None if choice.get("selected") is None else set(choice["selected"])
     demo_order = {demo: n for n, demo in enumerate(sources)}
     for item in sorted(items, key=lambda i: (demo_order[i.demo], i.round)):
         key = (item.demo, item.round)
         if key in seen:
             raise ValueError("Select each co-op round once.")
         seen.add(key)
-        pair = frozenset((item.steamid, item.teammate))
-        row = candidates[item.demo].get((item.round, pair))
+        pair = frozenset(sid for sid in (item.steamid, item.teammate) if sid)
+        row = candidates[item.demo, item.auto_director].get((item.round, pair))
         if row is None:
-            raise ValueError(f"Round {item.round} has no clutch with these two teammates.")
+            raise ValueError(f"Round {item.round} has no clutch with the selected players.")
         data, _ = sources[item.demo]
         names = {p.steamid: p.name for p in data.players}
         meta = {"round": item.round, "map": data.map_name, "source": Path(item.demo).name}
-        views = coop.plan_round(row, item.steamid, item.teammate, item.switches)
+        if item.auto_director:
+            views = [coop.CoopView(**view) for view in row["auto_views"]]
+            origin = row["body_start_tick"]
+            primary = row["primary"]
+        else:
+            views = coop.plan_round(row, item.steamid, item.teammate, item.switches)
+            origin = row["start_tick"]
+            primary = item.steamid
 
         def frame(tick):
-            return round((tick - row["start_tick"]) * fps / data.tickrate)
+            return round((tick - origin) * fps / data.tickrate)
 
         kills = sorted(row["kills"], key=lambda e: e["tick"])
         round_frames = frame(row["end_tick"])
         # Index on the same quantized clock as the video. A death or trade in a
         # sub-frame POV interval still belongs to a visible output frame.
-        marks = [(0, {**meta, "kind": "round", "player": names[item.steamid]})]
+        marks = [(0, {**meta, "kind": "round", "player": names.get(primary, primary)})]
         for kill in kills:
             marks.append((min(frame(kill["tick"]), round_frames - 1),
                           {**meta, "kind": "kill", "player": names.get(kill["attacker"], kill["attacker"]),
@@ -82,29 +98,37 @@ def _layout(items, sources, choice, fps):
             duration = (stop - first) / fps
             if duration <= 0:
                 continue  # No frame of the final movie falls in this interval.
-            markers = [{**mark, "at": (at - first) / fps} for at, mark in marks if first <= at < stop]
-            offset = first / fps - (view.start_tick - row["start_tick"]) / data.tickrate
-            body.append(Piece(item.demo, view.steamid, view.start_tick, view.end_tick, duration, markers,
-                              item.round, row["won"], offset))
+            markers = ([{**meta, "at": 0, "kind": "replay", "player": names.get(view.steamid, view.steamid)}]
+                       if view.teammate_replay else
+                       [{**mark, "at": (at - first) / fps} for at, mark in marks if first <= at < stop])
+            offset = first / fps - (view.start_tick - origin) / data.tickrate
+            pieces.append(Piece(item.demo, view.steamid, view.start_tick, view.end_tick, duration, markers,
+                                item.round, row["won"], offset, result_from=view.result_from))
         if choice["victim"]:
-            freeze = next(r.freeze_end_tick for r in data.rounds if r.number == item.round)
+            round_info = next(r for r in data.rounds if r.number == item.round)
+            freeze = round_info.freeze_end_tick
+            limit = min(event_round_end(data, round_info), data.last_tick)
             for kill in kills:
                 sid, victim, tick = kill["attacker"], kill["victim"], kill["tick"]
-                if selected is not None and camera.event_key(item.demo, sid, tick, victim) not in selected:
+                if selected is not None and coop.event_key(item.demo, sid, tick, victim) not in selected:
                     continue
                 # A kill can open the clutch. Its enemy POV may start before the pair was left alone.
-                end = tick - 1
-                start = max(freeze, end - round(choice["durations"]["victim"] * data.tickrate))
+                if item.auto_director:
+                    start = max(freeze, tick - round(camera.VICTIM_BEFORE * data.tickrate))
+                    end = min(limit, tick + round(camera.VICTIM_AFTER * data.tickrate))
+                else:
+                    end = tick - 1
+                    start = max(freeze, end - round(choice["durations"].get("victim", 1.2) * data.tickrate))
                 frames = round((end - start) * fps / data.tickrate)
-                if frames <= 0:
-                    raise ValueError(f"Round {item.round}: no first-person frames precede this opponent's death.")
+                if frames <= 0 or start >= tick:
+                    continue
                 marker = {**meta, "kind": "replay", "at": 0, "player": names.get(victim, victim),
                           "victim": names.get(victim, victim), "weapon": kill["weapon"], "headshot": kill["headshot"]}
-                replays.append(Piece(item.demo, victim, start, end, frames / fps, [marker], item.round,
-                                     row["won"], replay=True))
-    if not body:
+                pieces.append(Piece(item.demo, victim, start, end, frames / fps, [marker], item.round,
+                                    row["won"], replay=True, death=tick if item.auto_director and end >= tick else None))
+    if not pieces:
         raise ValueError("Select a co-op round with at least one frame of footage.")
-    return body + replays
+    return pieces
 
 
 def _card(cfg, path, piece):
@@ -132,13 +156,15 @@ def _placeholder(cfg, path, duration):
                     "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(path)], check=True)
 
 
-def _write_part(cfg, path, inputs, frames, samples):
+def _write_part(cfg, path, inputs, frames, samples, scaling="native"):
     """Emit an exact number of video frames and PCM samples, without AAC priming at cuts."""
     width, height, fps = cfg.record.width, cfg.record.height, cfg.record.fps
     # The capture is checked against the demo clock before encoding. Up to one
     # repeated boundary frame handles HLAE rounding from demo ticks to frames.
-    video = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},"
+    geometry = f"scale={width}:{height}"
+    if scaling != "stretched":
+        geometry += f":force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+    video = (f"{geometry},setsar=1,fps={fps},"
              f"tpad=stop=1:stop_mode=clone,trim=end_frame={frames},setpts=PTS-STARTPTS")
     audio = f"aresample={AUDIO_RATE},apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS"
     subprocess.run([cfg.compose.ffmpeg, "-y", "-v", "error", *inputs, "-vf", video, "-af", audio,
@@ -173,7 +199,7 @@ def _publish(cfg, title, pieces, parts, work):
 
 def run_coop(cfg, title, items, placeholder, fx):
     sources = reel_events.load_sources(cfg, items)
-    choice = camera.normalize_camera((fx or {}).get("camera"))
+    choice = coop.normalize_camera((fx or {}).get("camera"), automatic=any(i.auto_director for i in items))
     pieces = _layout(items, sources, choice, cfg.record.fps)
     # Validate every range, side and target before touching the recording process.
     batches = {}
@@ -195,39 +221,43 @@ def run_coop(cfg, title, items, placeholder, fx):
             plan = Plan(str(data.path.resolve()), data.map_name, data.tickrate,
                         next(p for p in data.players if p.steamid == primary))
             group = hashlib.sha256(str(data.path.resolve()).casefold().encode()).hexdigest()[:20]
-            # Start enemy POVs in a fresh CS2 session: rewinding after round_end
-            # can leave the result banner on screen. Old body takes remain reusable.
+            # Keep the body and opponent takes in separate namespaces, including
+            # the rare case in which two intervals share a player and tick range.
             job = work / ("coop replay takes" if replay else "coop takes") / group
             if placeholder:
                 for shot in shots.values():
                     path = Path(tmp) / f"{group}_{'replay' if replay else 'body'}_{shot['id']}.mp4"
                     _placeholder(cfg, path, (shot["end"] - shot["start"]) / data.tickrate)
-                    takes[demo, replay, shot["id"]] = path, shot["start"]
+                    takes[demo, replay, shot["id"]] = path, shot["start"], "native", None
             else:
-                # Finish all earlier moments before CS2 displays the round result.
-                # The final edit below still follows the body, then the chosen replays.
+                from . import coop_capture
                 capture_order = sorted(shots.values(), key=lambda shot: (shot["end"], shot["start"]))
                 reel._log(f"Recording co-op: {Path(demo).name}, {len(shots)} POV intervals.")
-                paths = hlae.record(plan, job, cfg.record, cfg.compose.ffmpeg,
-                                    extra_shots=capture_order, shots_only=True)
-                starts = hlae.actual_starts(job)
-                for shot, path in zip(capture_order, paths, strict=True):
-                    shot_id = shot["id"]
-                    if shot_id not in starts:
-                        raise RuntimeError("Missing POV recording timestamp; retry the recording.")
-                    takes[demo, replay, shot_id] = path, starts[shot_id]
+                recorded = coop_capture.record_shots(plan, job, cfg.record, cfg.compose.ffmpeg, capture_order)
+                for shot in capture_order:
+                    takes[demo, replay, shot["id"]] = recorded[shot["id"]]
 
         frame_cursor = 0
         parts = []
         for i, piece in enumerate(pieces):
             reel._log(f"Cutting the reel {i + 1}/{len(pieces)}")
+            scaling = "native"
             if piece.player:
                 data = sources[piece.demo][0]
-                path, actual = takes[piece.demo, piece.replay, piece.shot(data)["id"]]
-                start = (piece.start - actual) / data.tickrate + piece.frame_offset
+                path, actual, scaling, safe_end = takes[piece.demo, piece.replay, piece.shot(data)["id"]]
                 info = probe(path, cfg.compose.ffmpeg)
                 if info.fps <= 0 or info.frames <= 0:
                     raise RuntimeError("The recorded POV has no playable frames.")
+                requested = (piece.start - actual) / data.tickrate + piece.frame_offset
+                start = round(requested * info.fps) / info.fps
+                if safe_end is not None and piece.death is not None:
+                    # The director saw CS2 hand the camera off. Quantize down so
+                    # the first frame from the next spectator target is excluded.
+                    safe_seconds = (safe_end - actual) / data.tickrate - max(0, start)
+                    frames = math.floor(safe_seconds * cfg.record.fps)
+                    if frames <= 0:
+                        raise RuntimeError("No verified victim POV frames remain before the camera switch.")
+                    piece.duration = min(piece.duration, frames / cfg.record.fps)
                 available = info.frames / info.fps
                 tolerance = 1 / cfg.record.fps + 1e-6
                 if start < -tolerance or start + piece.duration > available + tolerance:
@@ -235,7 +265,9 @@ def run_coop(cfg, title, items, placeholder, fx):
                     # Removing just this take makes HLAE retry it on the next attempt.
                     path.unlink(missing_ok=True)
                     raise RuntimeError("The recorded POV does not cover the full co-op interval; retry the recording.")
-                inputs = ["-ss", f"{max(0, start):.9f}", "-i", str(path)]
+                # FFmpeg seeks at microsecond precision; land immediately before
+                # the intended frame timestamp even at fractional frame times.
+                inputs = ["-ss", f"{max(0, start - .000002):.9f}", "-i", str(path)]
             else:
                 path = Path(tmp) / f"round_status_{i}.png"
                 _card(cfg, path, piece)
@@ -246,6 +278,6 @@ def run_coop(cfg, title, items, placeholder, fx):
             frame_cursor += frames
             samples = round(frame_cursor * AUDIO_RATE / cfg.record.fps) - start_sample
             part = Path(tmp) / f"piece_{i:04d}.mov"
-            _write_part(cfg, part, inputs, frames, samples)
+            _write_part(cfg, part, inputs, frames, samples, scaling)
             parts.append(part)
         return _publish(cfg, title, pieces, parts, Path(tmp))

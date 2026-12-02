@@ -7,7 +7,7 @@ from array import array
 import pytest
 
 from povforge import hlae, reel, reel_events, video_index
-from povforge.camera import event_key
+from povforge.coop import event_key
 from povforge.config import Config
 from povforge.demo import DemoData
 from povforge.media import probe
@@ -41,6 +41,7 @@ def test_coop_spec_keeps_camera_cuts(tmp_path):
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")
 def test_local_video_preserves_coop_switch_handoff_and_selected_victim_only_at_end(tmp_path, monkeypatch):
+    from povforge import coop_capture
     data, sides = match(tmp_path)
     demo = str(data.path)
     cfg = Config(output_dir=tmp_path / "out")
@@ -49,8 +50,8 @@ def test_local_video_preserves_coop_switch_handoff_and_selected_victim_only_at_e
     monkeypatch.setattr(reel_events, "load_sources", lambda *_: {demo: (data, sides)})
     sessions = []
 
-    def record(plan, job, settings, ffmpeg, *, extra_shots, shots_only):
-        assert shots_only and plan.demo_path == demo and plan.player.steamid == "11"
+    def record(plan, job, settings, ffmpeg, extra_shots):
+        assert plan.demo_path == demo and plan.player.steamid == "11"
         # CS2 keeps the round-result HUD when the director seeks backwards
         # after round_end. No earlier replay should be captured after a later POV.
         boundaries = [(shot["end"], shot["start"]) for shot in extra_shots]
@@ -65,23 +66,21 @@ def test_local_video_preserves_coop_switch_handoff_and_selected_victim_only_at_e
             assert {shot["steamid"] for shot in extra_shots} == {"11", "12"}
         job.mkdir(parents=True, exist_ok=True)
         sessions.append(extra_shots)
-        starts, files = {}, []
+        recorded = {}
         for shot in extra_shots:
             sid, shot_id = shot["steamid"], shot["id"]
             assert sid in {"11", "12", "21"}
             assert shot["player"] == sid  # These fixture nicknames are their SteamIDs.
             start = shot["start"] + 1  # HLAE started a tick late; the pad still covers the cut.
-            starts[shot_id] = start
             out = job / (shot_id + ".mp4")
             color = {"11": "red", "12": "blue", "21": "lime"}[sid]
             subprocess.run([ffmpeg, "-y", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=160x90:r=30",
                             "-f", "lavfi", "-i", "anullsrc", "-t", str((shot["end"] - start) / 10),
                             "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(out)], check=True)
-            files.append(out)
-        (job / "recorded.json").write_text(json.dumps(starts))
-        return files
+            recorded[shot_id] = out, start, "native", None
+        return recorded
 
-    monkeypatch.setattr(hlae, "record", record)
+    monkeypatch.setattr(coop_capture, "record_shots", record)
     item = reel.ReelItem(demo, "11", 1, mode="coop", teammate="12",
                          switches=[[56, "12"], [65, "11"]])
     # The teammate's kill at 55 qualifies regardless of which POV is on screen.
@@ -118,7 +117,7 @@ def test_identical_shot_ids_in_both_phases_read_their_own_take(tmp_path, monkeyp
     from dataclasses import replace
     from types import SimpleNamespace
     from pathlib import Path
-    from povforge import coop_render
+    from povforge import coop_capture, coop_render
 
     data, sides = match(tmp_path)
     demo = str(data.path)
@@ -136,20 +135,19 @@ def test_identical_shot_ids_in_both_phases_read_their_own_take(tmp_path, monkeyp
     (old_cache / (shot["id"] + ".mp4")).write_bytes(b"verified existing body")
     sessions, used = [], []
 
-    def record(plan, job, settings, ffmpeg, *, extra_shots, shots_only):
-        assert shots_only and [s["id"] for s in extra_shots] == [shot["id"]]
+    def record(plan, job, settings, ffmpeg, extra_shots):
+        assert [s["id"] for s in extra_shots] == [shot["id"]]
         sessions.append(job)
         job.mkdir(parents=True, exist_ok=True)
         path = job / (shot["id"] + ".mp4")
         if not path.exists():
             path.write_bytes(b"fresh victim POV")
-        return [path]
+        return {shot["id"]: (path, shot["start"], "native", None)}
 
-    monkeypatch.setattr(hlae, "record", record)
-    monkeypatch.setattr(hlae, "actual_starts", lambda _: {shot["id"]: shot["start"]})
+    monkeypatch.setattr(coop_capture, "record_shots", record)
     monkeypatch.setattr(coop_render, "probe", lambda *_: SimpleNamespace(fps=60, frames=180))
     monkeypatch.setattr(coop_render, "_write_part",
-                        lambda cfg, part, inputs, frames, samples: used.append(Path(inputs[-1]).read_bytes()))
+                        lambda cfg, part, inputs, frames, samples, scaling: used.append(Path(inputs[-1]).read_bytes()))
     monkeypatch.setattr(coop_render, "_publish", lambda *_: None)
     coop_render.run_coop(cfg, "Same interval", [item], False, {})
     assert sessions[0] == old_cache and sessions[0] != sessions[1]
@@ -171,7 +169,7 @@ def test_director_nickname_does_not_invalidate_coop_footage(tmp_path, monkeypatc
 
 
 def test_source_audio_ranges_touch_at_fractional_frame_switches(tmp_path):
-    from povforge.camera import normalize_camera
+    from povforge.coop import normalize_camera
     from povforge.coop_render import _layout
 
     data, sides = match(tmp_path)
@@ -185,7 +183,7 @@ def test_source_audio_ranges_touch_at_fractional_frame_switches(tmp_path):
 
 
 def test_simultaneous_kills_and_unselected_enemies_keep_separate_replay_ids(tmp_path):
-    from povforge.camera import normalize_camera
+    from povforge.coop import normalize_camera
     from povforge.coop_render import _layout
 
     data, sides = match(tmp_path)

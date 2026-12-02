@@ -1,11 +1,20 @@
-"""Find last-two-alive teammate clutches and plan their continuous POV timeline."""
+"""Find clutch rounds and cut live and replay views on the original demo clock."""
 
 from __future__ import annotations
 
+import json
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .demo import DemoData
+from . import camera
+from .demo import DemoData, event_round_end
+
+
+def event_key(demo, attacker, tick, victim):
+    """Stable identity used by the manual editor's saved per-victim selection."""
+    return json.dumps([str(demo).replace("\\", "/").lower(), str(attacker), int(tick), str(victim)],
+                      ensure_ascii=False, separators=(",", ":"))
 
 
 @dataclass(frozen=True)
@@ -15,48 +24,131 @@ class CoopView:
     steamid: str
     start_tick: int
     end_tick: int
+    teammate_replay: bool = False
+    result_from: int | None = None   # All POV targets are dead; let the game's native observer show the result.
 
 
-def clutch_rounds(demo: DemoData, sides: dict[int, dict[str, int]]) -> list[dict]:
+def normalize_camera(raw, *, automatic=False):
+    """Preserve the victim selections made by saved manual co-op jobs."""
+    raw = raw if isinstance(raw, dict) else {}
+    choice = camera.normalize_camera({"victim": automatic, **raw, "placement": "end"})
+    # Older queued jobs stored the pre-death length under the victim key.
+    durations = raw.get("durations")
+    legacy_length = durations.get("victim") if isinstance(durations, dict) else None
+    if type(legacy_length) in (int, float) and math.isfinite(legacy_length):
+        choice["durations"]["victim"] = min(1.5, max(.5, legacy_length))
+    selected = raw.get("selected")
+    if isinstance(selected, list):
+        choice["selected"] = list(dict.fromkeys(key for key in selected[:50000]
+                                                if isinstance(key, str) and len(key) <= 2048))
+    return choice
+
+
+def clutch_rounds(demo: DemoData, sides: dict[int, dict[str, int]], *, automatic=False) -> list[dict]:
     """Return JSON-ready candidates for the inspector and the recording planner.
 
     Sides are the living players at freeze end, determined for each round. A side
-    enters a clutch when exactly two allies and at least one opponent remain.
+    enters a clutch when the last pair (or one survivor in automatic mode)
+    faces at least one living opponent.
     """
     rows = []
     for r in demo.rounds:
         side = sides.get(r.number, {})
         end = min(r.end_tick + 1, demo.last_tick)
-        events = sorted((d for d in demo.deaths if r.freeze_end_tick <= d.tick < end
+        result_end = end
+        if automatic:
+            result_end = max(end, min(demo.last_tick, event_round_end(demo, r),
+                                      r.end_tick + max(1, round(4.5 * demo.tickrate))))
+        events = sorted((d for d in demo.deaths if r.freeze_end_tick <= d.tick < result_end
                          and d.victim_steamid in side), key=lambda d: d.tick)
         first_death = {}
         for event in events:
             first_death.setdefault(event.victim_steamid, event)
-        deaths = {sid: event.tick for sid, event in first_death.items()}
+        deaths = {sid: event.tick for sid, event in first_death.items() if event.tick < end}
         for team, enemy_team in ((2, 3), (3, 2)):
             allies = sorted((sid for sid, t in side.items() if t == team),
                             key=lambda sid: deaths.get(sid, end), reverse=True)
-            if len(allies) < 2:
-                continue
-            pair = sorted(allies[:2])
-            # The third longest-lived ally's death starts the 2vN. Simultaneous
-            # deaths must leave a real interval with both selected players alive.
-            start = deaths.get(allies[2], end) if len(allies) > 2 else r.freeze_end_tick
-            if start >= min(r.end_tick, *(deaths.get(sid, end) for sid in pair)):
-                continue
-            opponents = sum(t == enemy_team and deaths.get(sid, end) > start for sid, t in side.items())
-            if not opponents:
-                continue
-            kills = [{"tick": d.tick, "attacker": d.attacker_steamid, "victim": d.victim_steamid,
-                      "weapon": d.weapon or "", "headshot": d.headshot}
-                     for d in first_death.values() if d.tick >= start and d.attacker_steamid in pair
-                     and side[d.victim_steamid] == enemy_team]
-            winner = demo.winners.get(r.end_tick)
-            rows.append({"round": r.number, "players": pair, "start_tick": start, "end_tick": end,
-                         "round_end_tick": r.end_tick, "opponents": opponents,
-                         "deaths": {sid: deaths[sid] for sid in pair if sid in deaths},
-                         "kills": kills, "won": winner == team if winner in (2, 3) else None})
+            for size in ((2, 1) if automatic else (2,)):
+                if len(allies) < size:
+                    continue
+                players = sorted(allies[:size])
+                # Simultaneous deaths must leave a real interval with all selected players alive.
+                start = deaths.get(allies[size], end) if len(allies) > size else r.freeze_end_tick
+                opponents = sum(t == enemy_team and deaths.get(sid, end) > start for sid, t in side.items())
+                if not opponents or start >= min(r.end_tick, *(deaths.get(sid, end) for sid in players)):
+                    continue
+                body_start = start
+                if automatic:
+                    # Solo rounds retain their setup and early kills. Give a pair enough
+                    # context for a rotation/approach before the triggering teammate dies.
+                    body_start = (r.freeze_end_tick if size == 1 else
+                                  max(r.freeze_end_tick, start - round(10 * demo.tickrate)))
+                kills = [{"tick": d.tick, "attacker": d.attacker_steamid, "victim": d.victim_steamid,
+                          "weapon": d.weapon or "", "headshot": d.headshot}
+                         for d in first_death.values() if body_start <= d.tick < end
+                         and d.attacker_steamid in players and side[d.victim_steamid] == enemy_team]
+                winner = demo.winners.get(r.end_tick)
+                row = {"round": r.number, "players": players, "start_tick": start, "end_tick": end,
+                       "round_end_tick": r.end_tick, "opponents": opponents,
+                       "deaths": {sid: deaths[sid] for sid in players if sid in deaths},
+                       "kills": kills, "won": winner == team if winner in (2, 3) else None}
+                if automatic:
+                    primary = max(players, key=lambda sid: (sum(k["attacker"] == sid and k["tick"] >= start
+                                                               for k in kills), deaths.get(sid, end)))
+                    teammate = next((sid for sid in players if sid != primary), "")
+                    row.update(primary=primary, teammate=teammate, body_start_tick=body_start,
+                               banner_end_tick=result_end)
+                    views = _automatic_views(row, side, first_death, demo.tickrate)
+                    row["auto_views"] = [vars(view) for view in views]
+                    row["body_seconds"] = sum(v.end_tick - v.start_tick for v in views) / demo.tickrate
+                rows.append(row)
     return rows
+
+
+def _automatic_views(row, sides, first_death, rate):
+    """Keep every live tick once; rewind a teammate kill only after it happens."""
+    start, end = row["body_start_tick"], row["banner_end_tick"]
+    primary, mate = row["primary"], row["teammate"]
+    alive_until = {sid: first_death[sid].tick if sid in first_death else end for sid in sides}
+    # If the bomb is still live after both selected players die, use a survivor's
+    # own view for the objective and native result banner.
+    backup = sorted((sid for sid in sides if sides[sid] in (2, 3) and sid not in (primary, mate)),
+                    key=lambda sid: (-alive_until[sid], sid))
+    order = [sid for sid in (primary, mate, *backup) if sid]
+    live = []
+    cursor = start
+    for sid in order:
+        stop = min(end, alive_until[sid])
+        if stop > cursor:
+            live.append(CoopView(sid, cursor, stop))
+            cursor = stop
+    if cursor < end:
+        last = live[-1]
+        live[-1] = CoopView(last.steamid, last.start_tick, end, result_from=cursor)
+    if not mate:
+        return live
+
+    replay_ticks = [k["tick"] for k in row["kills"] if k["attacker"] == mate
+                    and k["tick"] < min(alive_until[primary], alive_until[mate])]
+    lead = max(1, round(3.5 * rate))
+    clusters = []
+    for tick in replay_ticks:
+        if clusters and tick - clusters[-1][-1] <= lead:
+            clusters[-1].append(tick)
+        else:
+            clusters.append([tick])
+    # All insertions occur while the main player is alive and the first live
+    # view is active. Trades and later kills stay on the uninterrupted live clock.
+    shots = []
+    cursor = start
+    for cluster in clusters:
+        cut = min(cluster[-1] + max(1, round(.2 * rate)), alive_until[primary], alive_until[mate])
+        shots.append(CoopView(primary, cursor, cut))
+        shots.append(CoopView(mate, max(start, cluster[0] - lead), cut, teammate_replay=True))
+        cursor = cut
+    if cursor < live[0].end_tick:
+        shots.append(CoopView(primary, cursor, live[0].end_tick, result_from=live[0].result_from))
+    return shots + live[1:]
 
 
 def plan_round(row: dict, primary: str, teammate: str,
