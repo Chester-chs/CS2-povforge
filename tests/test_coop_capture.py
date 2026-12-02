@@ -82,6 +82,20 @@ def test_refresh_only_on_the_target_gun_away_from_switches_and_the_shot():
     assert coop_capture.material_marks(rows, events, 1004, 1030, 10) == (marks, refresh)
 
 
+def test_multiple_on_screen_guns_and_grenade_only_inventory_fallback():
+    events = {"ak47": (305,), "usps": (402,), "awp": (620,)}
+    rows = {t: {"active_weapon_name": name, "inventory": ["AK-47", "USP-S", "Flashbang"]}
+            for t, name in [(990,"Flashbang"), (1000,"AK-47"), (1004,"USP-S"), (1100,"Butterfly Knife")]}
+    assert coop_capture.material_marks(rows, events, 1000, 1030, 10) == ((305,402), None)
+    assert coop_capture.material_marks(rows, events, 990, 995, 10) == ((305,402), None)
+
+
+def test_public_yes_no_radar_preferences_survive_isolated_capture():
+    from povforge.movie_profile import video_values
+    cmds, _ = video_values({"cl_radar_rotate":"Yes", "cl_radar_always_centered":"No"})
+    assert "cl_radar_rotate 1" in cmds and "cl_radar_always_centered 0" in cmds
+
+
 def test_each_player_and_rewind_has_an_isolated_native_capture(tmp_path, monkeypatch):
     steam = tmp_path / "Steam"
     steam.mkdir()

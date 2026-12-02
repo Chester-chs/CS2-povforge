@@ -52,8 +52,11 @@ def video_values(fields: dict) -> tuple[list[str], dict]:
     if re.fullmatch(r"\d{2,3}", brightness) and 50 <= int(brightness) <= 150:
         commands.append(f"r_fullscreen_gamma {min(4, max(1, 5 - .03 * int(brightness))):.2f}")
     for key, (low, high) in RADAR.items():
-        if re.fullmatch(r"\d+(\.\d{1,4})?", fields.get(key, "")):
-            value = float(fields[key])
+        raw = fields.get(key, "")
+        if key in ("cl_radar_always_centered", "cl_radar_rotate"):
+            raw = {"yes": "1", "no": "0"}.get(raw, raw)
+        if re.fullmatch(r"\d+(\.\d{1,4})?", raw):
+            value = float(raw)
             if low <= value <= high:
                 commands.append(f"{key} {value:g}")
     return commands, video
