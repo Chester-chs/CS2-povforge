@@ -1,24 +1,20 @@
-## PovForge v0.18.0
+## PovForge v0.20.3
 
 Download **PovForge-Setup.exe** to install or update; **PovForge-windows.zip** is the portable edition.
-
-### English
-
-- Check output/work/player folders, write access, free space and recording readiness before submitting tasks. Queueing behind an existing recording remains available.
-- Save named recording presets for mode, FPS, weapons and recording options. Player identities and destinations remain separate; applying a preset never starts recording.
-- Export a local diagnostic report from failures or Settings → General. Paths, player identities and sensitive log lines are hidden. Nothing is uploaded automatically.
-- Automatically check completed videos for metadata/audio and possible black or frozen frames in up to 45 seconds of samples. Review timestamps in the library player, or rerun a check manually. Checks run before the next recording and never delete movies; sampling is not a full-video guarantee.
-- Preserve task recovery, continuous mixed-weapon streaks, event seeking and the rounded interface with black text in light mode and white text in dark mode.
 
 ### 简体中文
 
 下载安装或更新请使用 **PovForge-Setup.exe**；免安装版使用 **PovForge-windows.zip**。
 
-- 提交任务前检查成片／工作／选手目录、写入权限、可用空间和录制环境；已有任务录制时仍可继续添加队列。
-- 保存有名称的录制预设，复用模式、帧率、武器及录制选项。选手与保存位置单独确认，应用预设不会自动录制。
-- 失败页面或“设置 → 常规”可导出本地诊断报告；隐藏路径、选手身份和敏感日志，不自动上传。
-- 成片完成后检查格式、音轨及最多 45 秒样本中的疑似黑屏／静止画面。可在成片库播放并点击时间核对，也可手动重新检查；检查与下一项录制依次进行，不删除视频。抽样不能保证整部视频没有问题。
-- 保留任务恢复、混合武器连杀、事件跳转和现有圆角风格，浅色黑字、深色白字。
+**受害者视角加长：阵亡前 3 秒 + 倒地后约 1 秒。** 不再在对方死亡那一刻就切走画面，而是继续显示他倒下的过程，约 1 秒后接回主画面。只保留镜头还在他身上的画面：如果 CS2 把镜头切到别的玩家，切换前 0.3 秒起的画面都会舍弃，绝不会出现另一个玩家。片段会受当前击杀片段的长度限制。
+
+**修复：背景音乐文件找不到时，录制显示“Failed to execute script 'cli_main'”。** v0.20.1 会在录制前检查音乐文件，但找不到时程序直接崩溃，没有给出原因。现在会明确提示“找不到背景音乐文件”及其路径；请重新选择音乐或去掉音乐后再录制。
+
+### English
+
+**Longer victim perspective: 3 s before death plus about 1 s after.** The replay no longer cuts at the moment of death; it keeps the victim going down, then returns to the main footage. Only footage of the victim is used: if CS2 moves the camera to another player, everything from 0.3 s before that switch is dropped, so another player never appears. Each replay stays within its kill moment.
+
+**Fixed: a missing background-music file showed "Failed to execute script 'cli_main'".** v0.20.1 checks the track before recording but crashed instead of explaining. It now says the music file was not found, with its path; choose it again or remove it, then record again.
 
 Development and testing did not launch CS2 or change the owner's game settings.
 开发和验证未启动 CS2，未修改用户游戏设置。

@@ -31,17 +31,53 @@ Recording starts CS2 through HLAE with `-insecure`. Use this session only for de
 2. **Choose a player.** Click their name in the scoreboard. Keep all rounds selected for a whole-match POV, or select one or two rounds for a short first try.
 3. **Choose the output.** Use **Record** for a POV video, or **Make a reel** for the modes below. Output is fixed at 1080P; choose the frame rate and optional overlays as needed.
 4. **Start and wait.** POVForge launches CS2, seeks to the required rounds, records and composes the video. Avoid playing another game during recording.
-5. **Open the result.** Use the play or folder button. Videos default to `Videos/PovForge`, organized by player; change the location in Settings.
+5. **Open the result.** Use the play or folder button. New installs save to `Videos/职业选手POV`, with every mode organized by player ID; change this under **Settings › Saving & folders**.
 
-The sidebar lists **Whole match**, **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data**, **Clutch teamwork**, and **Highlight reel**, in that order. Open **Highlight reel**, select matches in the main area, and click **Continue** to choose players and rounds. Use **Choose matches** to change the selection later. While a job runs, you can browse and add more jobs to the queue; recordings run one at a time.
+The top of the sidebar holds **Read before you start** (please read it before the first use), followed by **Whole match**, **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data**, **Clutch teamwork**, **Highlight reel** and **Auto matchmaking**, in that order. Open **Highlight reel**, select matches in the main area, and click **Continue** to choose players and rounds. Use **Choose matches** to change the selection later. While a job runs, you can browse and add more jobs to the queue; recordings run one at a time.
 
-Frame rate and output folders are available under **Recording & saving** in the main area. The shared match list shows a single **Create a folder per player ID** switch; a player's destination appears only after selecting that player for recording. Settings has dedicated appearance, general/storage, and about/update pages. Choose a theme, accent, font and popup corner radius, adjust language and storage, or check for updates.
+Frame rate is under **Recording & saving** in the main area; after you pick a player it also shows exactly where this video will be saved (duels go to player A's folder, reels with several players go to “Multi-player reels”). Settings has appearance, general/storage, saving & folders, and about/update pages. **Saving & folders** holds the output folder, the **Create a folder per player ID** switch, every known player folder, and preflight checks. The sidebar grows with large windows. Choose a theme, accent, font and popup corner radius, adjust language and storage, or check for updates.
 
 Demo analysis is saved locally and reused after restarting the app. **Analysis saved** marks a reusable result. The first read, a changed file, or an update to parsing rules requires analysis again; ordinary app updates keep compatible results. This cache speeds up choosing a match, not the real-time recording itself.
 
+## Automatic matchmaking recording
+
+Official matchmaking (Premier / Competitive) replays can be handled end to end: download the match in CS2, quit CS2, and PovForge cuts and records your own POV automatically. **You never open CS2 yourself for this.**
+
+1. In PovForge click **Auto matchmaking** in the sidebar (next to Whole match, Demo kill POV and the other modes) and turn on **Record matchmaking downloads automatically**. Keep PovForge open (minimized is fine).
+2. In CS2 go to Watch → Your Matches, click download on the match and let it finish.
+3. **Quit CS2.**
+4. Once the game has closed, PovForge reads the match, picks your rounds, queues the recording, launches CS2 itself, then closes it and restores your game settings. The video appears in your player folder in the Video library.
+
+The same page lets you choose **Whose POV** (by default the Steam account most recently signed in on this PC), **What to make** (Highlights, Kill POV, Kills & deaths POV or Whole match) and the CS2 replays folder (normally found automatically).
+
+Before the first use, read **Read before you start** at the top of the sidebar; it opens automatically on first launch. Click **Got it, let’s start** when done.
+
+Good to know:
+
+- Do not open CS2 yourself, and leave the game window alone while it records.
+- Always quit CS2 after downloading. While the game is open PovForge only waits; it never closes your game.
+- Close anti-cheat clients such as FACEIT before recording, or PovForge keeps waiting.
+- Only matches downloaded after you turn this on are handled; older ones can be picked manually in the match list.
+- Official replays are kept only for a limited time, so download the matches you want soon.
+- Nothing is recorded while PovForge is closed; matches downloaded meanwhile are picked up next time it opens.
+- Highlights use rounds with 3+ kills or a won clutch, otherwise rounds with kills. Matches without the chosen account are skipped.
+- Automatic tasks appear in the queue like any other and can be cancelled or removed.
+
+## Each player's own look
+
+On by default (Recording & saving → **Match each player’s look**). Each player is recorded as close to their own screen as possible:
+
+- **Crosshair:** the player's own crosshair from the demo.
+- **Resolution and aspect:** read from [prosettings.net](https://prosettings.net/). FalleN plays 1280×960 4:3 stretched, so the game is recorded in 4:3 (at 1440×1080 for sharpness) and stretched to the 1920×1080 video; black-bar setups keep their bars.
+- **Viewmodel, bob and HUD:** also from prosettings.net, e.g. `viewmodel_fov 60; viewmodel_offset_x 1; viewmodel_offset_y 1; viewmodel_offset_z -1`.
+
+They apply only while recording; your own CS2 settings are restored afterwards. After choosing a player, Recording & saving shows what was found and its source. If the wrong player or nobody was found, enter their page link, or use your own settings for that player. Lookups are kept on this PC for a week and the last copy is used offline.
+
+Not reproducible: graphics quality, brightness, monitor colour and refresh rate exist only on the player's PC; yours are used. Because of how CS2 demos work, the viewmodel can differ slightly from what the player saw.
+
 ## Before recording and your video library
 
-- **Preflight checks:** use **Check** under Recording & saving to verify output/work/player folders, write access, free space and Steam/CS2/component readiness. Submission checks these again. Unwritable folders or less than 512 MB free block starting; less than 8 GB shows a space advisory. This is not a capacity guarantee for the whole job.
+- **Preflight checks:** use **Check** under Settings › Saving & folders to verify output/work/player folders, write access, free space and Steam/CS2/component readiness. Submission checks these again. Unwritable folders or less than 512 MB free block starting; less than 8 GB shows a space advisory. This is not a capacity guarantee for the whole job.
 - **Recording presets:** expand **Save current options**, name the preset, and keep its mode, FPS, weapons and recording options. Choose it next time, then review the matches, player and rounds. Same-name saves replace the preset; up to 20 are kept. Destinations and player identities are excluded, and applying a preset never starts recording.
 - **Saved tasks:** once queued, player/round selections, mode, weapon filters, effects and recording options are saved automatically. After restarting, unfinished tasks wait paused until you click **Resume**. Valid recorded footage is reused; interrupted/missing parts need recording again. Restored jobs retain their original options without replacing current app preferences.
 - **Weapon filters:** select AWP, AK-47, M4A4 or other weapons in Kill POV, Kills/deaths POV, Head-to-head and Highlights. Keep sequences containing a matching kill, including the entire mixed-weapon streak. **All weapons** clears the filter; duration estimates and victim replay choices follow the retained footage.

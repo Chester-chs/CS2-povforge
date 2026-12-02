@@ -11,7 +11,7 @@ const TEXT = {
     coopCutLimit: "双方同时存活约 {time}，可在这段时间内添加切换。", coopInvalidCut: "选择双方均存活的时间，并切换到另一名选手。",
     coopTail: "片尾对手视角", coopTailHelp: "勾选要重放的击杀。所有回合播完后，按击杀顺序播放对手阵亡前的第一人称。", coopNoKills: "这个残局没有可重放的对手击杀。",
     coopClutchLength: "2 对 {n} · {time}", coopMainEstimate: "从两人成为己方最后两名存活选手算到回合结束。片尾重放另计。",
-    settingsAppearance: "外观", settingsGeneral: "通用与存储", settingsAbout: "关于与更新", backRecording: "返回录制",
+    settingsAppearance: "外观", settingsGeneral: "通用与存储", settingsSaving: "保存与文件夹", settingsAuto: "官匹自动录制", settingsAbout: "关于与更新", backRecording: "返回录制",
     recordingSettings: "录制与保存", themeHelp: "应用于主界面和弹出窗口。", fontLabel: "字体", fontHelp: "应用于整个界面；缺少所选字体时使用系统字体。",
     font_system: "系统默认", font_segoe: "Segoe UI", font_yahei: "微软雅黑", font_simsun: "宋体", font_arial: "Arial",
     popupRadius: "弹出窗口圆角", popupRadiusHelp: "调整软件内的对话框，不改变 Windows 系统窗口。", appearancePreview: "弹窗预览", appearanceExample: "比赛已准备好，可以开始选择选手。",
@@ -42,7 +42,7 @@ const TEXT = {
     fromList: "来自 {list}",
     fxCamera: "视角重放",
     cameraHelp: "主画面始终使用所选玩家的第一人称视角。",
-    cameraVictimAppend: "受害者视角", cameraVictimHelp: "勾选要重放的击杀，在对应击杀后插入对方阵亡前的第一人称画面，然后继续主画面。也可选择统一放在片尾。需要额外录制，默认关闭。",
+    cameraVictimAppend: "受害者视角", cameraVictimHelp: "打开后，集锦里的每个击杀都会补上对方的第一人称画面：阵亡前 3 秒，以及倒地后约 1 秒。插在该击杀之后再继续主画面，或统一放在片尾。需要额外录制，默认关闭。",
     presetNameLabel: "给这组效果起个名字，存成你的预设", presetSaveRef: "存成预设", presetSaved: "已存为预设「{name}」，以后在上面的预设里直接选。",
     presetReplace: "已有同名预设，保存会替换它。", fromFile: "来自 {name}", vNone: "无", vYes: "有", vNo: "没有", vAbout: "约 {s} 秒", vTimes: "{n} 处",
     vAlso: "也有 {list}", vMatch: "{kind}，会照着它调", vPace: "每段约 {s} 秒，{kind}", vMusic: "有，约 {bpm} BPM", nowLabel: "当前效果：{text}", nowPlain: "当前：原样拼接，不加效果",
@@ -146,7 +146,7 @@ const TEXT = {
     coopCutLimit: "Both players are alive for about {time}. Add switches within this interval.", coopInvalidCut: "Choose a time when both players are alive and switch to the other player.",
     coopTail: "Opponent replays at the end", coopTailHelp: "Choose the kills to replay. After all rounds, watch the opponents’ first-person views before death in kill order.", coopNoKills: "No opponent kills to replay in this clutch.",
     coopClutchLength: "2 vs {n} · {time}", coopMainEstimate: "Includes the full interval from the start of each two-player clutch through round end. Tail replays add extra time.",
-    settingsAppearance: "Appearance", settingsGeneral: "General & storage", settingsAbout: "About & updates", backRecording: "Back to recording",
+    settingsAppearance: "Appearance", settingsGeneral: "General & storage", settingsSaving: "Saving & folders", settingsAuto: "Auto matchmaking", settingsAbout: "About & updates", backRecording: "Back to recording",
     recordingSettings: "Recording & saving", themeHelp: "Applies to the app and its dialogs.", fontLabel: "Font", fontHelp: "Used throughout the app, with system fallback when unavailable.",
     font_system: "System default", font_segoe: "Segoe UI", font_yahei: "Microsoft YaHei", font_simsun: "SimSun", font_arial: "Arial",
     popupRadius: "Dialog corner radius", popupRadiusHelp: "Changes in-app dialogs, not Windows system windows.", appearancePreview: "Dialog preview", appearanceExample: "Your match is ready. Choose a player to continue.",
@@ -177,7 +177,7 @@ const TEXT = {
     fromList: "from {list}",
     fxCamera: "Perspective replays",
     cameraHelp: "The main footage always uses the selected player's first-person view.",
-    cameraVictimAppend: "Victim perspective", cameraVictimHelp: "Select kills to replay from the victim's first-person view before death. Insert after each selected kill, then resume the main footage, or collect at the end. Requires extra recording; off by default.",
+    cameraVictimAppend: "Victim perspective", cameraVictimHelp: "When on, every kill in the reel also gets the victim's first-person view: 3 s before death and about 1 s after it as they go down. Inserted after that kill before the main footage resumes, or collected at the end. Requires extra recording; off by default.",
     presetNameLabel: "Name these effects to keep them as your preset", presetSaveRef: "Save preset", presetSaved: "Saved as \u201c{name}\u201d; pick it from the presets above any time.",
     presetReplace: "A preset with this name exists; saving replaces it.", fromFile: "from {name}", vNone: "None", vYes: "Yes", vNo: "No", vAbout: "about {s} s", vTimes: "{n}×",
     vAlso: "also {list}", vMatch: "{kind}; yours will be matched to it", vPace: "about {s} s per moment, {kind}", vMusic: "yes, about {bpm} BPM", nowLabel: "Now: {text}", nowPlain: "Now: plain join, no effects",
@@ -309,7 +309,7 @@ document.addEventListener("alpine:init", () => {
       { key: "intro", label: "optIntro" }, { key: "minimap", label: "optMinimap" }, { key: "keyboard", label: "optKeyboard" },
       { key: "show_enemies", label: "optEnemies" }, { key: "upload", label: "optUpload" },
     ],
-    queue: { items: [], paused: false }, update: null, showRun: false, viewId: null, toasts: [], toastSeq: 0,
+    queue: { items: [], paused: false }, auto: null, autoBusy: false, page: '', looks: {}, lookBusy: {}, lookUrlDraft: {}, update: null, showRun: false, viewId: null, toasts: [], toastSeq: 0,
 
     async boot() {
       this.loadVideos();
@@ -328,6 +328,7 @@ document.addEventListener("alpine:init", () => {
       this.lang = this.prefs.lang || (navigator.language.startsWith("zh") ? "zh" : "en");
       document.documentElement.lang = this.lang === "zh" ? "zh-CN" : "en";
       this.setupOpen = this.setupNeedsAttention;
+      if (!this.prefs.notes_seen) this.page = 'notes';     // first use: read this first
       this.booted = true;
       this.loadDemos();
       const tick = async () => {
@@ -389,7 +390,7 @@ document.addEventListener("alpine:init", () => {
         .map(l => (/^\s{2,}\S/.test(l) ? "• " : "") + l.trim().replace(/^- /, "• "));
       return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
     },
-    openSetup() { this.closeVideo(); this.videosOpen = false; this.settingsOpen = false; this.setupOpen = true; this.showRun = false; this.reelOpen = false; this.leaveInspection(); },
+    openSetup() { this.page = ''; this.closeVideo(); this.videosOpen = false; this.settingsOpen = false; this.setupOpen = true; this.showRun = false; this.reelOpen = false; this.leaveInspection(); },
 
     // --- appearance ---
     applyTheme() {
@@ -405,7 +406,107 @@ document.addEventListener("alpine:init", () => {
       if (meta) meta.content = color;
       this.post('/api/window-theme', {dark: !!dark}).catch(() => {});
     },
-    async openSettings() {
+    // --- official matchmaking downloads, recorded automatically ---
+    async setAuto(values) {
+      if (this.autoBusy) return;
+      this.autoBusy = true;
+      try { const r = await this.post('/api/auto-mm', values); if (r?.auto) this.auto = r.auto; if (r?.prefs) this.prefs = r.prefs; }
+      catch (e) { this.toast(e.message); }
+      finally { this.autoBusy = false; }
+    },
+    openAuto() {
+      this.closeVideo(); this.leaveInspection();
+      this.page = 'auto';
+      this.scrollContentTop();
+      this.setAuto({refresh: true});      // CS2 or Steam may have changed since last time
+    },
+    openNotes() { this.closeVideo(); this.leaveInspection(); this.page = 'notes'; this.scrollContentTop(); },
+    async ackNotes() {
+      const first = !this.prefs.notes_seen;
+      if (first) {
+        try { this.prefs = await this.post('/api/prefs', { notes_seen: true }); }
+        catch (e) { this.prefs.notes_seen = true; }
+      }
+      this.page = '';
+      this.scrollContentTop();
+    },
+    get noteSections() {
+      const zh = this.lang === 'zh';
+      return zh ? [
+        {title: '录制前', notes: [
+          ['保持 Steam 运行', '录制需要 Steam 在后台运行；CS2 由软件自己启动，不需要你打开。'],
+          ['先关掉 CS2 和反作弊客户端', '录制前完全退出 CS2，并关闭 FACEIT、5E、完美等平台的反作弊客户端。'],
+          ['第一次先下载录制组件', '首次打开时点「一键下载录制组件」（HLAE）。CS2 更新后如录制异常，可在「设置 › 通用与存储 › 环境检查」重新检查。'],
+          ['留够磁盘空间', '成片和临时录像都要占空间。可在「设置 › 保存与文件夹」运行录制前检查。'],
+        ]},
+        {title: '录制时', notes: [
+          ['不要操作录制用的 CS2', '软件以 -insecure 方式启动 CS2，只用于播放 demo。不要加入在线服务器，也不要点击、切换游戏窗口。'],
+          ['不要同时玩其他游戏', '录制会占用显卡和 CPU，期间请让电脑专心录制。'],
+          ['不用担心游戏设置', '录制前会备份你的 CS2 设置，录完自动恢复。录完后可以正常从 Steam 打开游戏。'],
+        ]},
+        {title: '画面按选手配置', notes: [
+          ['准星来自 demo', '录制时使用选手本场比赛里自己的准星。'],
+          ['分辨率、持枪视角、HUD 来自 prosettings.net', '例如 4:3 拉伸、viewmodel_fov 60。找不到这位选手时用你的设置，可以在「录制与保存」里填写选手页面链接。'],
+          ['持枪视角可能有误差', '由于 CS2 demo 本身的问题，持枪视角可能和选手实际看到的略有不同。'],
+          ['还原不了的', '画质（阴影、纹理等）、亮度、显示器色彩和刷新率只存在选手自己的电脑上，录制时用你电脑的设置。'],
+        ]},
+        {title: '官匹自动录制', notes: [
+          ['下载完一定要退出 CS2', '在 CS2 里下载官匹后退出游戏，软件才会开始。游戏开着时只会等待，不会替你关闭游戏。'],
+          ['不需要、也不要自己打开 CS2', '软件会自己启动 CS2 录制，录完自动关闭。'],
+          ['保持 PovForge 开着', '可以最小化；关掉窗口后不会自动录制，下次打开时会补上期间下载的比赛。'],
+          ['只处理开启后新下载的比赛', '以前下载的比赛可以在比赛列表里手动选择。'],
+          ['尽早下载', '官匹回放只保留一段时间，过期后无法下载。'],
+          ['任务可以随时取消', '自动任务和手动任务一样出现在左侧队列里，可以取消或删除。'],
+        ]},
+      ] : [
+        {title: 'Before recording', notes: [
+          ['Keep Steam running', 'Recording needs Steam in the background. PovForge launches CS2 itself; you do not open it.'],
+          ['Close CS2 and anti-cheat clients', 'Quit CS2 completely and close anti-cheat clients such as FACEIT before recording.'],
+          ['Download the recording add-on first', 'On first launch click “Download the recording add-on” (HLAE). If recording breaks after a CS2 update, re-run Settings › General & storage › Environment check.'],
+          ['Leave enough disk space', 'Finished videos and temporary recordings both need space. Run the preflight check in Settings › Saving & folders.'],
+        ]},
+        {title: 'While recording', notes: [
+          ['Leave the recording CS2 alone', 'CS2 runs with -insecure only to play the demo. Do not join online servers or click or switch its window.'],
+          ['Do not play other games', 'Recording uses the GPU and CPU heavily.'],
+          ['Your game settings are safe', 'Your CS2 settings are backed up before recording and restored afterwards. Start CS2 from Steam normally afterwards.'],
+        ]},
+        {title: 'Each player’s look', notes: [
+          ['Crosshair from the demo', 'Recording uses the crosshair the player had in that match.'],
+          ['Resolution, viewmodel and HUD from prosettings.net', 'For example 4:3 stretched and viewmodel_fov 60. When a player is not found your settings are used; enter their page link under Recording & saving.'],
+          ['Viewmodel may differ slightly', 'Because of how CS2 demos work, the viewmodel can differ a little from what the player saw.'],
+          ['What cannot be matched', 'Graphics quality, brightness, monitor colour and refresh rate exist only on the player’s PC; your own are used.'],
+        ]},
+        {title: 'Auto matchmaking', notes: [
+          ['Always quit CS2 after downloading', 'Download the match in CS2, then quit the game. While the game is open PovForge only waits; it never closes your game.'],
+          ['Do not open CS2 yourself', 'PovForge launches CS2 for recording and closes it afterwards.'],
+          ['Keep PovForge open', 'Minimized is fine. Nothing is recorded while it is closed; matches downloaded meanwhile are picked up next time.'],
+          ['Only new downloads', 'Matches downloaded before turning it on can be picked manually in the match list.'],
+          ['Download soon', 'Official replays are kept only for a limited time.'],
+          ['Tasks can be cancelled', 'Automatic tasks appear in the queue like any other and can be cancelled or removed.'],
+        ]},
+      ];
+    },
+    autoModeLabel(mode) {
+      const zh = this.lang === 'zh';
+      return ({kills: zh ? '高光集锦' : 'Highlights', kill_events: zh ? '击杀视角' : 'Kill POV',
+               kills_deaths: zh ? '击杀和死亡视角' : 'Kills & deaths POV', match: zh ? '整场录制' : 'Whole match'})[mode] || mode;
+    },
+    get autoStatusText() {
+      const a = this.auto, zh = this.lang === 'zh';
+      if (!a?.enabled) return zh ? '未开启' : 'Off';
+      if (!a.folder_found) return zh ? '没有找到回放文件夹' : 'Replays folder not found';
+      if (a.working) return zh ? '正在读取新下载的比赛…' : 'Reading the new match…';
+      if (a.waiting === 'cs2') return zh ? '已发现新比赛，退出 CS2 后自动开始' : 'New match found. Quit CS2 to start';
+      if (a.waiting === 'anticheat') return zh ? '已发现新比赛，请关闭反作弊客户端' : 'New match found. Close anti-cheat clients';
+      return zh ? '已开启 · 等待下载' : 'On · waiting for downloads';
+    },
+    autoStateText(row) {
+      const zh = this.lang === 'zh';
+      return ({queued: zh ? '已加入队列' : 'Queued', skipped: zh ? '已跳过' : 'Skipped', error: zh ? '失败' : 'Failed'})[row.state] || row.state;
+    },
+    async openSettings(tab) {
+      if (typeof tab === 'string') this.settingsTab = tab;
+      this.page = '';
       this.closeVideo();
       this.videosOpen = false;
       this.settingsOpen = true;
@@ -542,20 +643,79 @@ document.addEventListener("alpine:init", () => {
       this.saveFx();
     },
     // --- a folder per player ---
-    get playerFolderList() {
-      if (this.prefs.by_player === false || this.libraryOpen || this.setupOpen || this.videosOpen || this.settingsOpen || this.runVisible) return [];
-      const entries = {};
-      const add = p => {
-        if (p) entries[p.steamid] = {folder:p.name.replace(/[<>:"\/\\|?*]/g, '_'),
-          ...this.prefs.player_folders?.[p.steamid], name:p.name};
-      };
+    // Players whose folder receives the current task's video. The backend files a
+    // reel under its A players only (a duel's opponent B is not the owner).
+    get destinationPlayers() {
       if (this.reelOpen) {
+        const out = [];
         for (const source of this.reel.sources) {
-          add(this.playerIn(source.info, this.srcPlayerId(source)));
-          if (this.reel.content === 'duel') add(this.playerIn(source.info, source.opponent));
+          const p = this.playerIn(source.info, this.srcPlayerId(source));
+          if (p && !out.some(x => x.steamid === p.steamid)) out.push(p);
         }
-      } else if (this.demo) add(this.player);
-      return Object.entries(entries).sort((a, b) => a[1].name.localeCompare(b[1].name));
+        return out;
+      }
+      return this.demo && this.player ? [this.player] : [];
+    },
+    get destinationHidden() {
+      return this.prefs.by_player === false || this.libraryOpen || this.setupOpen || this.videosOpen || this.settingsOpen || this.runVisible;
+    },
+    get multiFolderPath() {
+      if (this.destinationHidden || !this.reelOpen || this.destinationPlayers.length < 2) return '';
+      const base = this.prefs.output || '';
+      return base + (base.includes('\\') ? '\\' : '/') + ((this.prefs.lang || 'zh') === 'en' ? 'Multi-player reels' : '多人集锦');
+    },
+    get playerFolderList() {
+      if (this.destinationHidden) return [];
+      const players = this.destinationPlayers;
+      if (this.reelOpen && players.length > 1) return [];
+      return players.map(p => [p.steamid, {folder:p.name.replace(/[<>:"\/\\|?*]/g, '_'),
+        ...this.prefs.player_folders?.[p.steamid], name:p.name}]);
+    },
+    // Everyone whose first person this task records (a duel records both sides).
+    get lookPlayers() {
+      if (this.libraryOpen || this.setupOpen || this.videosOpen || this.settingsOpen || this.runVisible || this.page) return [];
+      const out = [...this.destinationPlayers];
+      if (this.reelOpen && this.reel.content === 'duel')
+        for (const source of this.reel.sources) {
+          const p = this.playerIn(source.info, source.opponent);
+          if (p && !out.some(x => x.steamid === p.steamid)) out.push(p);
+        }
+      return out;
+    },
+    async loadLook(sid, name, body = {}) {
+      if (!sid || this.lookBusy[sid]) return;
+      if (!Object.keys(body).length && this.looks[sid]?.name === name) return;
+      this.lookBusy = {...this.lookBusy, [sid]: true};
+      try {
+        const r = await this.post('/api/player-look', {steamid: sid, name, ...body});
+        if (r?.look) this.looks = {...this.looks, [sid]: r.look};
+        if (r?.prefs) this.prefs = r.prefs;
+      } catch (e) { this.toast(e.message === 'invalid url' ? (this.lang === 'zh' ? '请填写 prosettings.net 的选手页面链接' : 'Enter a prosettings.net player page link') : e.message); }
+      finally { this.lookBusy = {...this.lookBusy, [sid]: false}; }
+    },
+    lookSummary(l) {
+      const zh = this.lang === 'zh';
+      if (!l) return zh ? '正在查找选手设置…' : 'Looking up the player’s settings…';
+      const crosshair = zh ? '准星：本场 demo 里选手自己的准星' : 'Crosshair: the player’s own, from this demo';
+      if (l.state === 'off') return zh ? '已改为使用你自己的设置（准星、持枪视角、分辨率）。' : 'Using your own settings (crosshair, viewmodel, resolution).';
+      if (l.state === 'missing') return (zh ? 'prosettings.net 上没找到这位选手；分辨率和持枪视角用你的设置。' : 'Not found on prosettings.net; resolution and viewmodel use your settings. ') + crosshair;
+      if (l.state === 'error') return (zh ? '暂时连不上 prosettings.net；分辨率和持枪视角用你的设置。' : 'prosettings.net is unreachable; resolution and viewmodel use your settings. ') + crosshair;
+      const fit = {stretch: zh ? '拉伸' : 'stretched', pad: zh ? '黑边' : 'black bars', native: ''}[l.fit] || '';
+      const vm = l.summary || {};
+      const parts = [[l.resolution && l.resolution.replace('x', '×'), l.aspect, fit].filter(Boolean).join(' '),
+        vm.viewmodel_fov ? (zh ? `持枪 FOV ${vm.viewmodel_fov}（${vm.viewmodel_offset_x ?? 0}, ${vm.viewmodel_offset_y ?? 0}, ${vm.viewmodel_offset_z ?? 0}）` : `Viewmodel FOV ${vm.viewmodel_fov} (${vm.viewmodel_offset_x ?? 0}, ${vm.viewmodel_offset_y ?? 0}, ${vm.viewmodel_offset_z ?? 0})`) : '',
+        vm.hud_scaling ? `HUD ${vm.hud_scaling}` : '', crosshair].filter(Boolean);
+      return parts.join(' · ') + (l.stale ? (zh ? '（离线，使用上次保存的设置）' : ' (offline: last saved copy)') : '');
+    },
+    // Every player folder the app knows about, for Settings.
+    get knownPlayerFolders() {
+      return Object.entries(this.prefs.player_folders || {}).filter(([, f]) => f && f.folder)
+        .sort((a, b) => String(a[1].name || a[1].folder).localeCompare(String(b[1].name || b[1].folder)));
+    },
+    get exampleFolder() {
+      const base = this.prefs.output || '';
+      const sep = base.includes('\\') ? '\\' : '/';
+      return this.prefs.by_player === false ? base : base + sep + (this.lang === 'zh' ? '选手ID' : 'PlayerID');
     },
     folderPath(entry) {
       const base = this.prefs.output || '';
@@ -590,7 +750,7 @@ document.addEventListener("alpine:init", () => {
         document.querySelector('.content')?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       });
     },
-    openLibrary() { this.closeVideo(); this.videosOpen = false; this.settingsOpen = false; this.leaveInspection(); this.libraryOpen = true; this.setupOpen = false; this.showRun = false; this.viewId = null; this.scrollContentTop(); this.loadVideos(); },
+    openLibrary() { this.page = ''; this.closeVideo(); this.videosOpen = false; this.settingsOpen = false; this.leaveInspection(); this.libraryOpen = true; this.setupOpen = false; this.showRun = false; this.viewId = null; this.scrollContentTop(); this.loadVideos(); },
     openMatchMode() { this.reelOpen = false; this.openLibrary(); },
     editReel() { if (this.reel.sources.length) { this.libraryOpen = false; this.scrollContentTop(); } },
     get libraryDemos() {
@@ -610,6 +770,7 @@ document.addEventListener("alpine:init", () => {
     },
     // --- highlight reel ---
     openReel(fromMatch, content = 'kills') {
+      this.page = '';
       this.closeVideo();
       this.videosOpen = false;
       this.settingsOpen = false;
@@ -897,6 +1058,7 @@ document.addEventListener("alpine:init", () => {
       catch (e) { this.videosError = e.message; }
     },
     async openVideos(folder = null) {
+      this.page = '';
       this.leaveInspection(); this.settingsOpen = false; this.showRun = false; this.videosOpen = true;
       if (folder !== null) this.videoFolder = folder;
       this.videoFoldersOpen = true;
@@ -925,11 +1087,28 @@ document.addEventListener("alpine:init", () => {
       return [...folders.values()].sort((a,b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
     },
     get selectedVideoFolder() { return this.videoFolders.find(f => this.folderKey(f.path) === this.folderKey(this.videoFolder)); },
-    get filteredVideos() {
+    videoInView(v) {
       const query = this.videoQuery.trim().toLocaleLowerCase();
-      return this.libraryVideos.filter(v => (this.videoMode === 'all' || v.mode === this.videoMode) &&
-        (!this.videoFolder || this.folderKey(this.videoParent(v.path)) === this.folderKey(this.videoFolder)) &&
-        (!query || [v.name, ...(v.players || []), ...(v.maps || [])].join(' ').toLocaleLowerCase().includes(query)));
+      return (!this.videoFolder || this.folderKey(this.videoParent(v.path)) === this.folderKey(this.videoFolder)) &&
+        (!query || [v.name, ...(v.players || []), ...(v.maps || [])].join(' ').toLocaleLowerCase().includes(query));
+    },
+    get filteredVideos() {
+      return this.libraryVideos.filter(v => (this.videoMode === 'all' || this.videoModeKey(v) === this.videoMode) && this.videoInView(v));
+    },
+    videoModeKey(v) { return ['match', ...this.reelModes.map(m => m.value)].includes(v.mode) ? v.mode : 'unknown'; },
+    // Mode chips for the library: every mode present in the current folder/search,
+    // in sidebar order, with counts. The selected mode stays visible even at zero.
+    get videoModeChips() {
+      const counts = {};
+      let total = 0;
+      for (const v of this.libraryVideos) {
+        if (!this.videoInView(v)) continue;
+        const mode = this.videoModeKey(v);
+        counts[mode] = (counts[mode] || 0) + 1; total++;
+      }
+      const order = ['match', ...this.reelModes.map(m => m.value), 'unknown'];
+      return [{mode:'all', label:this.lang === 'zh' ? '全部' : 'All', count:total},
+        ...order.filter(m => counts[m] || m === this.videoMode).map(m => ({mode:m, label:this.modeName(m), count:counts[m] || 0}))];
     },
     async playVideo(video) {
       this.closeVideo();
@@ -1095,7 +1274,7 @@ document.addEventListener("alpine:init", () => {
         effects.camera.placement = 'end';
         effects.camera.selected = this.reel.items.flatMap(c => c.replayKeys);
         effects.camera.victim = effects.camera.selected.length > 0;
-      } else if (effects.camera.victim) effects.camera.selected = this.victimEntries.filter(e => this.victimSelected(e.key)).map(e => e.key);
+      }
       if (effects.intro === "title" && !effects.intro_sub) effects.intro_sub = this.reelPlayersLine;
       if (effects.outro === "card" && !effects.outro_text) effects.outro_text = this.t("outroTextDefault");
       const body = { title: this.reel.title.trim() || this.t(this.currentReelMode.label), summary: this.t("reelSummary", { n: this.reel.items.length }),
@@ -1111,47 +1290,9 @@ document.addEventListener("alpine:init", () => {
     // --- reel effects ---
     fxDefaults() { return JSON.parse(JSON.stringify(this.fxMeta.defaults || {})); },
     cameraSettings(raw) {
-      const duration = raw?.durations?.victim;
       return { mode: "pov", victim: raw?.victim === true,
         placement: raw?.placement === "end" ? "end" : "after_kill",
-        selected: raw?.selected == null ? null : Array.isArray(raw.selected)
-          ? [...new Set(raw.selected.slice(0, 50000).filter(s => typeof s === "string" && s.length <= 2048))] : [],
-        durations: { victim: typeof duration === "number" && Number.isFinite(duration) ? Math.min(1.5, Math.max(0.5, duration)) : 1.2 } };
-    },
-    victimKey(path, attacker, tick, victim) {
-      return JSON.stringify([String(path).replaceAll("\\", "/").toLowerCase(), String(attacker), Number(tick), String(victim)]);
-    },
-    get victimEntries() {
-      const entries = new Map();
-      for (const item of this.reel.items) {
-        const source = this.reel.sources.find(s => s.path === item.path);
-        const retained=this.reel.weapons?.length ? new Set(this.itemEvents(item).map(e=>`${e.tick}|${e.attacker}|${e.victim}`)) : null;
-        for (const event of source?.info?.duels || []) {
-          if (event.round !== item.round) continue;
-          if (retained && !retained.has(`${event.tick}|${event.attacker}|${event.victim}`)) continue;
-          const duel = this.reel.content === "duel";
-          if (duel ? !((event.attacker === item.steamid && event.victim === item.opponent) ||
-                        (event.attacker === item.opponent && event.victim === item.steamid))
-                   : event.attacker !== item.steamid) continue;
-          const key = this.victimKey(item.path, event.attacker, event.tick, event.victim);
-          entries.set(key, {key, round: event.round, tick: event.tick, map: this.sourceLabel(source),
-            attacker: this.playerIn(source.info, event.attacker)?.name || event.attacker,
-            victim: this.playerIn(source.info, event.victim)?.name || event.victim});
-        }
-      }
-      return [...entries.values()];
-    },
-    victimSelected(key) {
-      const selected = this.fx?.camera?.selected;
-      return selected == null || selected.includes(key);
-    },
-    selectVictim(key, checked) {
-      const selected = new Set(this.victimEntries.filter(e => this.victimSelected(e.key)).map(e => e.key));
-      if (checked) selected.add(key); else selected.delete(key);
-      this.fx.camera.selected = [...selected]; this.fxChanged();
-    },
-    selectAllVictims(checked) {
-      this.fx.camera.selected = checked ? null : []; this.fxChanged();
+        durations: { before: 3, after: 1 } };
     },
     // the parts of the effects that make a look (not the music file or the texts)
     fxLook(fx) {
@@ -1476,6 +1617,9 @@ document.addEventListener("alpine:init", () => {
       this.version = s.version; this.prefs = s.prefs; this.setup = s.setup; this.job = s.job;
       if (this.popupRadiusDraft !== null) this.prefs.popup_radius = this.popupRadiusDraft;
       this.queue = s.queue; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
+      const autoSeen = JSON.stringify((s.auto?.recent || []).map(r => [r.name, r.state, r.at]));
+      if (this.auto && this.booted && autoSeen !== this.autoSeen) this.loadDemos();   // a download just arrived
+      this.auto = s.auto || null; this.autoSeen = autoSeen;
       if (s.effects) this.fxMeta = s.effects;
       if (!this.fx && s.effects) {             // once: the effects used last time
         this.fx = { ...this.fxDefaults(), ...(this.prefs.reel_fx || {}) };
@@ -1577,6 +1721,7 @@ document.addEventListener("alpine:init", () => {
     async clearQueue() { this.queue = await this.post("/api/queue/clear"); },
     async resumeQueue() { this.queue = await this.post("/api/queue/resume"); },
     openItem(it) {
+      this.page = '';
       this.closeVideo();
       this.videosOpen = false;
       this.settingsOpen = false; this.setupOpen = false; this.reelOpen = false;

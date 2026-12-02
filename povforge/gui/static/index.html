@@ -17,6 +17,12 @@
 
 <!-- ================= sidebar ================= -->
 <nav class="sidebar" :aria-label="t('demos')">
+  <!-- Read once before the first recording; the dot stays until acknowledged. -->
+  <button class="notes-nav" :class="{ unread: booted && !prefs.notes_seen }" :aria-current="page === 'notes' ? 'page' : null" @click="openNotes()">
+    <svg><use href="#i-info"/></svg>
+    <span><b x-text="lang==='zh'?'注意事项':'Read before you start'"></b><small x-text="!prefs.notes_seen ? (lang==='zh'?'第一次使用请先看':'Please read before first use') : (lang==='zh'?'录制前须知':'Recording tips')"></small></span>
+    <span class="notes-dot" x-show="booted && !prefs.notes_seen" aria-hidden="true"></span>
+  </button>
   <button class="setup-row" x-show="booted && setupNeedsAttention" x-cloak @click="openSetup()" :aria-current="setupOpen">
     <span class="dot-warn"></span>
     <span><b x-text="t('finishSetup')"></b><small x-text="setupHint"></small></span>
@@ -24,14 +30,17 @@
   </button>
 
   <nav class="modes" role="tablist" :aria-label="t('modesLabel')">
-    <button role="tab" :aria-selected="!settingsOpen && !videosOpen && !reelOpen" @click="openMatchMode()">
+    <button role="tab" :aria-selected="!page && !settingsOpen && !videosOpen && !reelOpen" @click="openMatchMode()">
       <svg><use href="#i-film"/></svg><span x-text="t('modeMatch')"></span>
     </button>
     <template x-for="mode in reelModes" :key="mode.value">
-      <button role="tab" :aria-selected="!settingsOpen && !videosOpen && reelOpen && reel.content === mode.value" @click="openReel(false, mode.value)">
+      <button role="tab" :aria-selected="!page && !settingsOpen && !videosOpen && reelOpen && reel.content === mode.value" @click="openReel(false, mode.value)">
         <svg><use :href="'#i-' + mode.icon"/></svg><span x-text="t(mode.label)"></span>
       </button>
     </template>
+    <button role="tab" class="auto-tab" :class="{ on: auto?.enabled }" :aria-selected="page === 'auto'" @click="openAuto()">
+      <svg><use href="#i-download"/></svg><span x-text="t('settingsAuto')"></span><i class="auto-dot" aria-hidden="true" :title="autoStatusText"></i>
+    </button>
   </nav>
   <div class="side-scroll">
     <div class="video-navigation">
@@ -101,7 +110,7 @@
 
 <!-- ================= content ================= -->
 <main class="content">
-<div class="recording-views" :class="{ 'library-layout': booted && libraryOpen && !setupOpen && !runVisible, 'editor-layout': booted && reelOpen && !libraryOpen && !setupOpen && !runVisible }" x-show="!settingsOpen && !videosOpen">
+<div class="recording-views" :class="{ 'library-layout': booted && libraryOpen && !setupOpen && !runVisible, 'editor-layout': booted && reelOpen && !libraryOpen && !setupOpen && !runVisible }" x-show="!page && !settingsOpen && !videosOpen">
   <!-- The library is the everyday home; setup is an explicit, separate view. -->
   <section class="page library" x-cloak x-show="booted && libraryOpen && !setupOpen && !runVisible">
     <header class="library-head">
@@ -654,27 +663,11 @@
             <label class="row">
               <span class="row-main"><b x-text="lang === 'zh' ? '插入位置' : 'Placement'"></b></span>
               <select class="select" x-model="fx.camera.placement" @change="fxChanged()" :aria-label="lang === 'zh' ? '受害者视角插入位置' : 'Victim replay placement'">
-                <option value="after_kill" x-text="lang === 'zh' ? '对应击杀之后' : 'After each selected kill'"></option>
+                <option value="after_kill" x-text="lang === 'zh' ? '每个击杀之后' : 'After each kill'"></option>
                 <option value="end" x-text="lang === 'zh' ? '统一放在片尾' : 'At the end'"></option>
               </select>
             </label>
           </div>
-          <div class="group-title with-control">
-            <h3 x-text="lang === 'zh' ? '选择要插入的击杀' : 'Choose kills to replay'"></h3>
-            <span class="title-tools">
-              <button class="btn small" @click="selectAllVictims(true)" x-text="lang === 'zh' ? '全选' : 'Select all'"></button>
-              <button class="btn small" @click="selectAllVictims(false)" x-text="lang === 'zh' ? '清空' : 'Clear'"></button>
-            </span>
-          </div>
-          <ul class="group victim-list">
-            <template x-for="(event, i) in victimEntries" :key="event.key">
-              <li><label class="row">
-                <input type="checkbox" :checked="victimSelected(event.key)" @change="selectVictim(event.key, $event.target.checked)" :aria-label="event.attacker + ' → ' + event.victim + ' · ' + t('roundN', {r:event.round})">
-                <span class="row-main"><b x-text="event.attacker + ' → ' + event.victim"></b><small x-text="[event.map, t('roundN', {r:event.round}), (lang === 'zh' ? '事件 ' : 'Event ') + (i + 1)].join(' · ')"></small></span>
-              </label></li>
-            </template>
-            <li class="row" x-show="!victimEntries.length"><span class="row-main"><small x-text="lang === 'zh' ? '所选内容暂无可重放的击杀；请先选择选手和回合。' : 'No replayable kills in this selection. Choose a player and rounds first.'"></small></span></li>
-          </ul>
         </div>
       </div>
     </template>
@@ -837,34 +830,61 @@
           <template x-for="rate in [24,30,60,120,144,240]" :key="rate"><option :value="rate" x-text="rate + ' FPS'"></option></template>
         </select>
       </li>
-      <li class="row output-root">
-        <span class="row-main"><b x-text="t('saveTo')"></b><small class="path" x-text="prefs.output" :title="prefs.output"></small></span>
-        <button class="btn" @click="chooseFolder('output')" x-text="t('chooseFolder')"></button>
-      </li>
       <li class="row">
         <label class="row-main" for="check-video"><b x-text="lang==='zh'?'录制后检查成片':'Check finished videos'"></b><small x-text="lang==='zh'?'检查格式、音轨及开头、中间、结尾的画面样本。结果保存在成片库，不会删除视频。':'Check format, audio and samples at the start, middle and end. Results stay in the library; videos are kept.'"></small></label>
         <input id="check-video" type="checkbox" class="switch" :checked="prefs.check_video !== false" @change="prefs.check_video=$event.target.checked;savePrefs()">
       </li>
-      <li class="row">
-        <label class="row-main" for="by-player"><b x-text="t('byPlayer')"></b></label>
-        <input type="checkbox" class="switch" id="by-player" :checked="prefs.by_player !== false" @change="prefs.by_player = $event.target.checked; savePrefs()">
+      <!-- Where this task's video goes. The folder rules live in Settings › Saving & folders. -->
+      <li class="row output-root" x-show="!playerFolderList.length && !multiFolderPath">
+        <span class="row-main"><b x-text="t('saveTo')"></b><small class="path" x-text="prefs.output" :title="prefs.output"></small>
+          <small x-show="prefs.by_player !== false" x-text="lang==='zh'?'选好选手后，视频会存进以选手 ID 命名的子文件夹。':'After you pick a player, videos go into a subfolder named after the player ID.'"></small></span>
+        <button class="btn" @click="chooseFolder('output')" x-text="t('chooseFolder')"></button>
       </li>
       <template x-for="[sid, f] in playerFolderList" :key="sid">
-        <li class="row sub folder-row">
-          <span class="row-main"><b x-text="f.name"></b><small class="path" x-text="folderPath(f)" :title="folderPath(f)"></small></span>
+        <li class="row folder-row">
+          <span class="row-main"><b x-text="(lang==='zh'?'保存到 · ':'Save to · ')+f.name"></b><small class="path" x-text="folderPath(f)" :title="folderPath(f)"></small></span>
           <button class="btn" @click="choosePlayerOutput(sid, f.name)" x-text="t('chooseFolder')"></button>
           <button class="link small" x-show="f.path" @click="choosePlayerOutput(sid, f.name, true)" x-text="t('useDefaultFolder')"></button>
         </li>
       </template>
-      <li class="row record-preflight"><span class="row-main"><b x-text="lang==='zh'?'录制前检查':'Preflight checks'"></b><small x-text="lang==='zh'?'提交任务前检查文件夹、空间和录制环境。空间提示仅作参考，所需空间随内容而变。':'Check folders, free space and recording readiness before submitting. Space needed depends on the content.'"></small></span><button class="btn" :disabled="recordChecking" @click="checkRecording()" x-text="recordChecking?(lang==='zh'?'检查中…':'Checking…'):(lang==='zh'?'检查':'Check')"></button>
-        <div class="record-checks" x-show="recordChecks" aria-live="polite"><p class="hint" x-text="(lang==='zh'?'上次检查：':'Last checked: ')+(recordChecks?.at || '')"></p><ul><template x-for="row in (recordChecks?.checks || [])" :key="row.key"><li :data-state="row.state"><span class="check-symbol" aria-hidden="true" x-text="row.state==='ok'?'✓':row.state==='error'?'!':'·'"></span><span x-text="checkLabel(row)"></span></li></template></ul></div>
+      <li class="row multi-folder" x-show="multiFolderPath">
+        <span class="row-main"><b x-text="(lang==='zh'?'保存到 · 多人集锦':'Save to · Multi-player reels')"></b><small class="path" x-text="multiFolderPath" :title="multiFolderPath"></small>
+          <small x-text="lang==='zh'?'这条集锦包含多位选手，合成一个视频后统一放在这里。':'This reel combines several players into one video, saved here.'"></small></span>
+      </li>
+      <li class="row player-look-switch">
+        <label class="row-main" for="player-look"><b x-text="lang==='zh'?'画面按选手配置':'Match each player’s look'"></b><small x-text="lang==='zh'?'准星用 demo 里选手自己的；分辨率比例（如 4:3 拉伸）、持枪视角和 HUD 取自 prosettings.net。只在录制时生效，录完恢复你的设置。':'Crosshair from the demo; resolution/aspect (e.g. 4:3 stretched), viewmodel and HUD from prosettings.net. Applied only while recording; your settings are restored.'"></small></label>
+        <input type="checkbox" class="switch" id="player-look" :checked="prefs.player_look !== false" @change="prefs.player_look = $event.target.checked; savePrefs()">
+      </li>
+      <template x-for="p in (prefs.player_look !== false ? lookPlayers : [])" :key="'look-' + p.steamid">
+        <li class="row look-row" x-init="loadLook(p.steamid, p.name)" :data-state="looks[p.steamid]?.state || 'loading'">
+          <span class="row-main"><b x-text="(lang==='zh'?'画面 · ':'Look · ') + p.name"></b><small x-text="lookSummary(looks[p.steamid])"></small>
+            <span class="look-actions">
+              <button class="link small" x-show="looks[p.steamid]?.url && looks[p.steamid]?.state !== 'off'" @click="openUrl(looks[p.steamid].url)" x-text="lang==='zh'?'查看来源':'Source'"></button>
+              <button class="link small" x-show="looks[p.steamid]?.state !== 'off'" :disabled="lookBusy[p.steamid]" @click="loadLook(p.steamid, p.name, {refresh: true})" x-text="lookBusy[p.steamid] ? (lang==='zh'?'刷新中…':'Refreshing…') : (lang==='zh'?'刷新':'Refresh')"></button>
+              <button class="link small" x-show="looks[p.steamid]?.state !== 'off'" @click="loadLook(p.steamid, p.name, {url: 'off'})" x-text="lang==='zh'?'这位选手用我的设置':'Use my settings'"></button>
+              <button class="link small" x-show="looks[p.steamid]?.state === 'off' || prefs.player_look_urls?.[p.steamid]" @click="loadLook(p.steamid, p.name, {url: 'auto'})" x-text="lang==='zh'?'恢复自动查找':'Look up automatically'"></button>
+            </span>
+            <details class="look-url"><summary x-text="lang==='zh'?'找错人或没找到？填写选手页面链接':'Wrong or missing? Enter the player page link'"></summary>
+              <div><input class="input" x-model="lookUrlDraft[p.steamid]" placeholder="https://prosettings.net/players/fallen/"><button class="btn small" @click="loadLook(p.steamid, p.name, {url: (lookUrlDraft[p.steamid] || '').trim(), refresh: true})" x-text="lang==='zh'?'使用':'Use'"></button></div>
+            </details>
+          </span>
+        </li>
+      </template>
+      <li class="row save-rule">
+        <span class="row-main"><small x-text="prefs.by_player === false ? (lang==='zh'?'按选手 ID 建文件夹：已关闭':'Folder per player ID: off') : (lang==='zh'?'按选手 ID 建文件夹：已开启':'Folder per player ID: on')"></small></span>
+        <button class="link small" @click="openSettings('saving')" x-text="lang==='zh'?'在设置中修改':'Change in Settings'"></button>
+      </li>
+      <li class="row record-preflight panel-checks" x-show="recordChecks && recordChecks.ok === false">
+        <span class="row-main"><b x-text="lang==='zh'?'录制前检查发现问题':'Preflight found problems'"></b><small x-text="lang==='zh'?'处理以下项目后再开始录制。':'Resolve these items before recording.'"></small></span>
+        <button class="btn" :disabled="recordChecking" @click="checkRecording()" x-text="recordChecking?(lang==='zh'?'检查中…':'Checking…'):(lang==='zh'?'重新检查':'Check again')"></button>
+        <div class="record-checks" aria-live="polite"><p class="hint" x-text="(lang==='zh'?'上次检查：':'Last checked: ')+(recordChecks?.at || '')"></p><ul><template x-for="row in (recordChecks?.checks || [])" :key="row.key"><li :data-state="row.state"><span class="check-symbol" aria-hidden="true" x-text="row.state==='ok'?'✓':row.state==='error'?'!':'·'"></span><span x-text="checkLabel(row)"></span></li></template></ul></div>
       </li>
 </ul>
 </section>
 
 </div>
 
-<section class="page finished-library" x-show="videosOpen && !settingsOpen" x-cloak>
+<section class="page finished-library" x-show="!page && videosOpen && !settingsOpen" x-cloak>
   <header class="videos-head">
     <div><h1 x-text="selectedVideoFolder?.name || (lang === 'zh' ? '成片库' : 'Video library')"></h1><p class="video-folder-location path" x-show="videoFolder" x-text="videoFolder"></p><p class="muted" x-text="lang === 'zh' ? '已经完成的视频，随时回来查看。清除录制队列不会删除这里的记录。' : 'Your finished videos, kept independently of the recording queue.'"></p></div>
     <button class="btn" @click="openVideos()" :disabled="videosBusy"><svg><use href="#i-refresh-cw"/></svg><span x-text="lang === 'zh' ? '刷新' : 'Refresh'"></span></button>
@@ -895,11 +915,12 @@
     </section>
   </template>
   <div class="video-filters">
-    <label class="video-search search-field"><svg><use href="#i-search"/></svg><input type="search" x-model="videoQuery" :placeholder="lang === 'zh' ? '搜索选手、地图或视频名称' : 'Search player, map or video'" :aria-label="lang === 'zh' ? '搜索成片' : 'Search videos'"></label>
-    <select class="select" x-model="videoMode" :aria-label="lang === 'zh' ? '录制模式' : 'Recording mode'">
-      <option value="all" x-text="lang === 'zh' ? '全部模式' : 'All modes'"></option>
-      <template x-for="m in ['match',...reelModes.map(m=>m.value),'unknown']" :key="m"><option :value="m" x-text="modeName(m)"></option></template>
-    </select>
+    <label class="video-search search-field"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" x-model="videoQuery" :placeholder="lang === 'zh' ? '搜索选手、地图或视频名称' : 'Search player, map or video'" :aria-label="lang === 'zh' ? '搜索成片' : 'Search videos'"></label>
+  </div>
+  <div class="video-mode-chips" role="radiogroup" :aria-label="lang === 'zh' ? '录制模式' : 'Recording mode'">
+    <template x-for="chip in videoModeChips" :key="chip.mode">
+      <button class="mode-chip" role="radio" :data-mode="chip.mode" :aria-checked="videoMode === chip.mode" @click="videoMode = chip.mode"><span x-text="chip.label"></span><small class="num" x-text="chip.count"></small></button>
+    </template>
   </div>
   <p class="footnote err" x-show="videosError" x-text="videosError"></p>
   <div class="group video-list" :aria-busy="videosBusy">
@@ -915,11 +936,71 @@
   </div>
   <p class="footnote" x-text="lang === 'zh' ? '自动收录新成片，并查找保存目录及选手文件夹内的已有视频。旧视频的地图、模式和时长可能未知；不会为了补全信息重新读取 Demo。' : 'New results are saved automatically. Existing videos are found in output and player folders; their map, mode or duration may be unknown. Demos are never reparsed for the library.'"></p>
 </section>
-<section class="page settings-page" x-show="settingsOpen" x-cloak>
+<section class="page auto-page" x-show="page === 'auto'" x-cloak>
+    <header class="title-block"><h1 x-text="t('settingsAuto')"></h1></header>
+    <p class="auto-intro" x-text="lang==='zh'?'在 CS2 里下载官匹（优先 / 竞技）回放后，PovForge 会自动剪辑并录制你自己的视角。你不需要自己打开 CS2。':'After you download an official matchmaking (Premier / Competitive) replay in CS2, PovForge cuts and records your own POV automatically. You never need to open CS2 for it.'"></p>
+    <ol class="group auto-steps">
+      <li><b x-text="lang==='zh'?'打开下面的开关':'Turn on the switch below'"></b><small x-text="lang==='zh'?'保持 PovForge 开着，最小化也可以。关掉窗口后不会自动录制。':'Keep PovForge open; minimized is fine. Nothing is recorded while it is closed.'"></small></li>
+      <li><b x-text="lang==='zh'?'在 CS2 里点下载':'Download the match in CS2'"></b><small x-text="lang==='zh'?'CS2 →「观看」→「你的比赛」，在想要的比赛上点下载，等它下载完。':'CS2 → Watch → Your Matches, click download on the match and let it finish.'"></small></li>
+      <li><b x-text="lang==='zh'?'退出 CS2':'Quit CS2'"></b><small x-text="lang==='zh'?'完全退出游戏。PovForge 发现游戏关闭后才会开始。':'Exit the game completely. PovForge starts once the game has closed.'"></small></li>
+      <li><b x-text="lang==='zh'?'等它自动完成':'Let it finish'"></b><small x-text="lang==='zh'?'软件会自己启动 CS2 录制，录完自动关闭并恢复你的游戏设置。视频保存在成片库里你的选手文件夹。':'PovForge launches CS2 itself, closes it afterwards and restores your game settings. The video appears in your player folder in the Video library.'"></small></li>
+    </ol>
+    <ul class="group">
+      <li class="row">
+        <label class="row-main" for="auto-mm"><b x-text="lang==='zh'?'开启官匹自动录制':'Record matchmaking downloads automatically'"></b><small x-text="autoStatusText"></small></label>
+        <input type="checkbox" class="switch" id="auto-mm" :checked="!!auto?.enabled" :disabled="autoBusy" @change="setAuto({enabled: $event.target.checked})">
+      </li>
+      <li class="row">
+        <label class="row-main" for="auto-account"><b x-text="lang==='zh'?'录制谁':'Whose POV'"></b><small x-text="lang==='zh'?'默认是这台电脑上最近登录 Steam 的账号。比赛里找不到这个账号时会跳过。':'The Steam account most recently signed in on this PC. Matches without it are skipped.'"></small></label>
+        <select id="auto-account" class="select" :value="auto?.steamid || ''" :disabled="autoBusy || !(auto?.accounts || []).length" @change="setAuto({steamid: $event.target.value})">
+          <option value="" x-show="!(auto?.accounts || []).length" x-text="lang==='zh'?'未找到 Steam 账号':'No Steam account found'"></option>
+          <template x-for="a in (auto?.accounts || [])" :key="a.steamid"><option :value="a.steamid" :selected="a.steamid === auto?.steamid" x-text="a.name"></option></template>
+        </select>
+      </li>
+      <li class="row">
+        <label class="row-main" for="auto-mode"><b x-text="lang==='zh'?'做成什么视频':'What to make'"></b><small x-text="lang==='zh'?'高光集锦挑选三杀以上或残局获胜的回合；没有的话使用有击杀的回合。帧率等其他设置沿用「录制与保存」。':'Highlights pick rounds with 3+ kills or a won clutch, otherwise rounds with kills. FPS and other options follow Recording & saving.'"></small></label>
+        <select id="auto-mode" class="select" :value="auto?.mode || 'kills'" :disabled="autoBusy" @change="setAuto({mode: $event.target.value})">
+          <template x-for="m in ['kills','kill_events','kills_deaths','match']" :key="m"><option :value="m" :selected="m === (auto?.mode || 'kills')" x-text="autoModeLabel(m)"></option></template>
+        </select>
+      </li>
+      <li class="row">
+        <span class="row-main"><b x-text="lang==='zh'?'CS2 回放文件夹':'CS2 replays folder'"></b>
+          <small class="path" x-show="auto?.folder" x-text="auto?.folder" :title="auto?.folder"></small>
+          <small x-show="!auto?.folder_found" x-text="lang==='zh'?'没有找到这个文件夹。下载过一次比赛后会出现；也可以手动选择。':'Folder not found. It appears after your first download, or choose it manually.'"></small></span>
+        <button class="btn" :disabled="autoBusy" @click="setAuto({folder: 'pick'})" x-text="t('chooseFolder')"></button>
+        <button class="link small" x-show="auto?.custom_folder" @click="setAuto({folder: 'reset'})" x-text="t('useDefaultFolder')"></button>
+      </li>
+    </ul>
+    <h3 class="group-title" x-show="(auto?.recent || []).length" x-text="lang==='zh'?'最近处理':'Recent'"></h3>
+    <ul class="group auto-recent" x-show="(auto?.recent || []).length">
+      <template x-for="r in (auto?.recent || [])" :key="r.name + r.at">
+        <li class="row" :data-state="r.state"><span class="row-main"><b x-text="r.title || r.name"></b><small x-text="r.state === 'queued' ? r.message : autoStateText(r) + ' · ' + r.message"></small></span></li>
+      </template>
+    </ul>
+    <button class="library-notice auto-notes-link" @click="openNotes()">
+      <svg><use href="#i-info"/></svg><span x-text="lang==='zh'?'第一次使用前，请先看左上角的「注意事项」。':'Before the first use, read “Read before you start” at the top left.'"></span><svg><use href="#i-chevron-right"/></svg>
+    </button>
+  </section>
+
+<section class="page notes-page" x-show="page === 'notes'" x-cloak>
+    <header class="title-block"><h1 x-text="lang==='zh'?'注意事项':'Read before you start'"></h1>
+      <p x-text="lang==='zh'?'第一次使用前请花一分钟看完，可以避免录制失败或影响你的游戏。以后随时可以从左上角再打开。':'Take a minute before your first recording. It avoids failed recordings and keeps your game safe. You can reopen this from the top left any time.'"></p></header>
+    <template x-for="section in noteSections" :key="section.title">
+      <div class="notes-section">
+        <h3 class="group-title" x-text="section.title"></h3>
+        <ul class="group notes-list"><template x-for="(note, i) in section.notes" :key="i"><li class="row"><span class="note-num num" x-text="i + 1"></span><span class="row-main"><b x-text="note[0]"></b><small x-text="note[1]"></small></span></li></template></ul>
+      </div>
+    </template>
+    <div class="notes-actions">
+      <button class="btn primary large notes-ack" @click="ackNotes()" x-text="prefs.notes_seen ? (lang==='zh'?'返回':'Back') : (lang==='zh'?'我已看完，开始使用':'Got it, let’s start')"></button>
+    </div>
+  </section>
+
+<section class="page settings-page" x-show="!page && settingsOpen" x-cloak>
   <button class="back-library link" @click="settingsOpen = false" x-text="t('backRecording')"></button>
   <header class="title-block"><h1 x-text="t('settings')"></h1></header>
   <nav class="settings-tabs" role="tablist" :aria-label="t('settings')">
-    <template x-for="tab in [['appearance','settingsAppearance'],['general','settingsGeneral'],['about','settingsAbout']]" :key="tab[0]">
+    <template x-for="tab in [['appearance','settingsAppearance'],['general','settingsGeneral'],['saving','settingsSaving'],['about','settingsAbout']]" :key="tab[0]">
       <button role="tab" :data-settings-tab="tab[0]" :aria-selected="settingsTab === tab[0]" @click="settingsTab = tab[0]" x-text="t(tab[1])"></button>
     </template>
   </nav>
@@ -954,10 +1035,6 @@
         <button class="btn" @click="chooseFolder('demos')" x-text="t('change')"></button>
       </li>
       <li class="row">
-        <span class="row-main"><b x-text="t('outputFolderLabel')"></b><small class="path" x-text="prefs.output" :title="prefs.output"></small></span>
-        <button class="btn" @click="chooseFolder('output').then(() => openSettings())" x-text="t('change')"></button>
-      </li>
-      <li class="row">
         <span class="row-main">
           <b x-text="t('workFiles')"></b>
           <small x-text="work.bytes === null ? '…' : (work.bytes ? t('workUsed', { size: gb(work.bytes) }) : t('workNone'))"></small>
@@ -977,6 +1054,35 @@
 
       <li class="row"><span class="row-main"><b x-text="lang==='zh'?'诊断报告':'Diagnostics'"></b><small x-text="lang==='zh'?'导出版本、环境状态及最近错误。隐藏路径、选手身份和敏感日志，仅保存到本机。':'Export version, readiness and recent errors. Paths, player identities and sensitive log lines are hidden. Saved locally only.'"></small><small class="path" x-show="diagnosticsPath" x-text="diagnosticsPath"></small></span><button class="btn diagnostics-export" :disabled="diagnosticsBusy" @click="exportDiagnostics()" x-text="lang==='zh'?'导出…':'Export…'"></button></li>
     </ul><div class="setup-continue"><button class="btn" @click="openSetup()" x-text="t('environment')"></button></div>
+  </section>
+  <section class="saving-page" x-show="settingsTab === 'saving'"><h2 class="settings-heading" x-text="t('settingsSaving')"></h2>
+    <ul class="group">
+      <li class="row">
+        <span class="row-main"><b x-text="t('outputFolderLabel')"></b><small x-text="lang==='zh'?'所有模式的成片都保存在这里。':'Videos from every mode are saved here.'"></small><small class="path" x-text="prefs.output" :title="prefs.output"></small></span>
+        <button class="btn" @click="chooseFolder('output').then(() => openSettings())" x-text="t('change')"></button>
+      </li>
+      <li class="row">
+        <label class="row-main" for="by-player"><b x-text="t('byPlayer')"></b><small x-text="t('byPlayerHelp')"></small><small class="path" x-text="(lang==='zh'?'例如：':'Example: ')+exampleFolder"></small></label>
+        <input type="checkbox" class="switch" id="by-player" :checked="prefs.by_player !== false" @change="prefs.by_player = $event.target.checked; savePrefs()">
+      </li>
+      <li class="row note-row"><small x-text="lang==='zh'?'整场录制、击杀视角、击杀和死亡视角、双人对位和高光集锦都按选手 ID 分类；双人对位存到选手 A 的文件夹；包含多位选手的集锦存到“多人集锦”。':'Whole match, kill POV, kills and deaths POV, duel and highlight videos are all sorted by player ID. Duels go to player A’s folder; reels with several players go to “Multi-player reels”.'"></small></li>
+    </ul>
+    <h3 class="group-title" x-show="prefs.by_player !== false && knownPlayerFolders.length" x-text="lang==='zh'?'选手文件夹':'Player folders'"></h3>
+    <ul class="group player-folders" x-show="prefs.by_player !== false && knownPlayerFolders.length">
+      <template x-for="[sid, f] in knownPlayerFolders" :key="sid">
+        <li class="row settings-player-folder">
+          <span class="row-main"><b x-text="f.name || f.folder"></b><small class="path" x-text="folderPath(f)" :title="folderPath(f)"></small></span>
+          <button class="btn" @click="choosePlayerOutput(sid, f.name || f.folder)" x-text="t('chooseFolder')"></button>
+          <button class="link small" x-show="f.path" @click="choosePlayerOutput(sid, f.name || f.folder, true)" x-text="t('useDefaultFolder')"></button>
+        </li>
+      </template>
+    </ul>
+    <h3 class="group-title" x-text="lang==='zh'?'录制前检查':'Preflight checks'"></h3>
+    <ul class="group">
+      <li class="row record-preflight"><span class="row-main"><b x-text="lang==='zh'?'检查录制环境':'Check recording readiness'"></b><small x-text="lang==='zh'?'检查文件夹、空间和录制环境。提交任务时也会自动检查；空间提示仅作参考，所需空间随内容而变。':'Check folders, free space and recording readiness. Submitting a task checks again automatically. Space needed depends on the content.'"></small></span><button class="btn" :disabled="recordChecking" @click="checkRecording()" x-text="recordChecking?(lang==='zh'?'检查中…':'Checking…'):(lang==='zh'?'检查':'Check')"></button>
+        <div class="record-checks" x-show="recordChecks" aria-live="polite"><p class="hint" x-text="(lang==='zh'?'上次检查：':'Last checked: ')+(recordChecks?.at || '')"></p><ul><template x-for="row in (recordChecks?.checks || [])" :key="row.key"><li :data-state="row.state"><span class="check-symbol" aria-hidden="true" x-text="row.state==='ok'?'✓':row.state==='error'?'!':'·'"></span><span x-text="checkLabel(row)"></span></li></template></ul></div>
+      </li>
+    </ul>
   </section>
   <section class="about-page" x-show="settingsTab === 'about'">
     <header class="about-hero"><img src="/static/icon.png" alt="PovForge"><h2>PovForge</h2><p x-text="t('aboutDescription')"></p><span class="version-badge" x-text="t('aboutVersion', {v: version})"></span></header>

@@ -14,11 +14,14 @@ from povforge.gui.server import STATIC, CONTENT_TYPES
 @pytest.fixture
 def workspace_site():
     state = {
-        'version': '0.15.1', 'prefs': {'folders_set': True, 'lang': 'zh', 'appearance': 'light',
+        'version': '0.15.1', 'prefs': {'folders_set': True, 'notes_seen': True, 'lang': 'zh', 'appearance': 'light',
                                     'accent': 'purple', 'demo_folders': ['C:/Demos'], 'output': 'C:/Videos'},
         'setup': {'windows': True, 'cs2': True, 'hlae': True, 'ffmpeg': True, 'anticheat': [], 'problems': []},
         'job': {'state': 'idle', 'lines': [], 'recorded': [], 'planned': [], 'step': [0, 0]},
         'queue': {'items': [], 'paused': False}, 'update': None, 'screen': [1920, 1080], 'sizes': ['1080'],
+        'auto': {'enabled': False, 'mode': 'kills', 'folder': 'C:/Steam/steamapps/common/Counter-Strike Global Offensive/game/csgo/replays',
+                 'folder_found': True, 'custom_folder': False, 'accounts': [{'steamid': '76561198000000001', 'name': 'Example player', 'recent': True}],
+                 'steamid': '76561198000000001', 'account_name': 'Example player', 'waiting': '', 'working': '', 'recent': []},
     }
     demos = [{'path': f'C:/Demos/match-{i}.dem', 'name': f'faceit-match-{i}-example.dem.zst',
               'map': name, 'score': score, 'faceit': True, 'mtime': 1792600000-i*86400,
@@ -107,6 +110,18 @@ def workspace_site():
                                                    {'round':1,'tick':150,'time':15,'attacker':'a','victim':'c','weapon':'m4a1','headshot':False,'pov':True}]}, 'teams': [
                                          {'name': 'Team A', 'score': 1, 'players': [player]},
                                          {'name': 'Team B', 'score': 1, 'players': []}], 'duels': []})
+            if self.path == '/api/player-look':
+                state.setdefault('look_posts', []).append(body)
+                look = state.get('looks', {}).get(body['steamid']) or {'state': 'missing', 'url': ''}
+                if body.get('url') == 'off':
+                    look = {'state': 'off'}
+                return self.respond({'look': {**look, 'steamid': body['steamid'], 'name': body.get('name', '')}, 'prefs': state['prefs']})
+            if self.path == '/api/auto-mm':
+                state.setdefault('auto_posts', []).append(body)
+                for key in ('enabled', 'mode', 'steamid'):
+                    if key in body:
+                        state['auto'][key] = body[key]
+                return self.respond({'auto': state['auto'], 'prefs': state['prefs']})
             if self.path == '/api/folders/confirm':
                 state['prefs']['folders_set'] = True
                 return self.respond(state['prefs'])
@@ -191,26 +206,22 @@ def test_per_kill_replay_choices_reach_event_and_duel_requests(workspace_site):
                       camera:app.cameraSettings({victim:true})};
               app.post=async (url,body)=>{window.sent={url,body};return {queue:{items:[]},state:'idle'}};
               app.toast=()=>{};""")
-            assert page.wait_for("document.querySelectorAll('.victim-list input').length===2", 3)
-            page.evaluate("document.querySelector('.victim-list input').click()")
-            assert page.evaluate("Array.from(document.querySelectorAll('.victim-list input'),n=>n.checked)") == [False, True]
+            # One switch: no per-kill picker, every kill is replayed.
+            assert page.wait_for("document.querySelector('.victim-controls select') !== null", 3)
+            assert page.evaluate("document.querySelector('.victim-list') === null")
             page.evaluate("app.startReel(false)", await_promise=True)
             sent = page.evaluate('window.sent')
             fx = sent['body']['effects']
             assert fx['camera']['victim'] is True
             assert fx['camera']['placement'] == 'after_kill'
-            assert fx['camera']['selected'] == ['["c:/demos/match.dem.zst","11",200,"33"]']
+            assert 'selected' not in fx['camera']
             assert fx.get('transition', 'cut') == 'cut'
             assert not fx.get('kill_slowmo') and fx.get('pace', 'normal') == 'normal'
-            page.evaluate("app.reel.content='duel';app.reel.items[0].opponent='33';app.selectAllVictims(true)")
+            page.evaluate("app.reel.content='duel';app.reel.items[0].opponent='33'")
             assert page.wait_for("document.querySelector('.camera-options') === null", 3)
             page.evaluate("app.startReel(false)", await_promise=True)
             assert page.evaluate('window.sent.body.effects.camera.victim') is False
             assert page.evaluate('app.fx.camera.victim') is True
-            page.evaluate("app.reel.content='kill_events'")
-            assert page.wait_for("document.querySelectorAll('.victim-list input').length===2", 3)
-            page.evaluate("app.selectAllVictims(false)")
-            assert page.evaluate('JSON.stringify(app.fx.camera.selected)') == '[]'
         finally:
             page.close()
 
@@ -237,7 +248,7 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
             page.evaluate("Alpine.$data(document.body).savePrefs()", await_promise=True)
             assert state['prefs']['record_fps'] == 144
             assert page.evaluate("document.querySelector('.demo-card').getBoundingClientRect().width > 750")
-            assert page.evaluate("Array.from(document.querySelectorAll('.modes button'),b=>b.textContent.trim())") == ['Demo整场录制', 'Demo击杀视角', 'Demo击杀和死亡视角', '双人对位数据', '残局配合', '高光集锦']
+            assert page.evaluate("Array.from(document.querySelectorAll('.modes button'),b=>b.textContent.trim())") == ['Demo整场录制', 'Demo击杀视角', 'Demo击杀和死亡视角', '双人对位数据', '残局配合', '高光集锦', '官匹自动录制']
             assert page.evaluate("document.querySelector('.library h1').textContent") == 'Demo整场录制'
             assert page.evaluate("document.querySelector('.library-head > button').textContent.trim()") == '上传 Demo'
             page.call('Emulation.setDeviceMetricsOverride', width=1920, height=1080, deviceScaleFactor=1, mobile=False)
@@ -326,7 +337,9 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
             assert page.evaluate('uiErrors') == []
             page.evaluate("document.querySelector('.side-foot .icon-btn').click()")
             assert page.wait_for("document.querySelector('.settings-page')?.getBoundingClientRect().height > 0", 3)
-            assert page.evaluate("document.querySelector('.settings-page #by-player') === null && document.querySelector('.recording-panel #by-player') !== null")
+            # The folder rule is a setting; the recording panel only shows where this task saves.
+            assert page.evaluate("document.querySelector('.settings-page #by-player') !== null && document.querySelector('.recording-panel #by-player') === null")
+            assert page.evaluate("document.querySelector('.recording-panel .record-preflight:not(.panel-checks)') === null && document.querySelector('.saving-page .record-preflight') !== null")
             page.evaluate("let font=document.querySelector('#app-font');font.value='yahei';font.dispatchEvent(new Event('change',{bubbles:true}))")
             assert page.wait_for("document.documentElement.dataset.font === 'yahei'", 3)
             page.evaluate("let radius=document.querySelector('#popup-radius');radius.value='24';radius.dispatchEvent(new Event('input',{bubbles:true}));radius.dispatchEvent(new Event('change',{bubbles:true}))")

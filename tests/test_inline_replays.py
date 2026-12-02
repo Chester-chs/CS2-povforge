@@ -30,28 +30,25 @@ def test_simultaneous_victims_and_final_frame_do_not_duplicate_main_footage():
     assert sum(s[2]-s[1] for s in order if s[0] == span[0]) == 2.
 
 
-def test_camera_selection_normalization_and_cross_platform_event_identity():
-    key = camera.event_key('C:\\Demos\\Match.dem.zst', '11', 1280, '33')
-    assert key == camera.event_key('c:/demos/match.dem.zst', '11', 1280, '33')
-    choice = camera.normalize_camera({'victim': True, 'placement': 'after_kill', 'selected': [key, key, 3, {}]})
-    assert choice['selected'] == [key]
-    assert choice['placement'] == 'after_kill'
-    assert camera.normalize_camera({})['selected'] is None
-    assert camera.normalize_camera({'selected': []})['selected'] == []
+def test_victim_replay_is_one_switch_and_legacy_selection_is_dropped():
+    # An old per-kill list (an empty one meant "none") must not limit the switch.
+    choice = camera.normalize_camera({'victim': True, 'placement': 'after_kill', 'selected': []})
+    assert choice == {'mode': 'pov', 'victim': True, 'placement': 'after_kill', 'durations': {'before': 3.0, 'after': 1.0}}
+    assert 'selected' not in camera.normalize_camera({})
 
 
-def test_selected_replays_are_inline_and_keep_explicit_duel_order(tmp_path, monkeypatch):
+@pytest.mark.parametrize('legacy', [None, [], ['forged-event']])
+def test_switch_on_replays_every_kill_inline_in_explicit_order(tmp_path, monkeypatch, legacy):
     from dataclasses import replace
     from povforge import hlae
     cfg, items, windows, contexts = _sources(tmp_path)
-    # UI identity remains the compressed source even when the plan plays an unpacked .dem.
+    # Compressed sources still map onto the unpacked plan.
     old_windows, old_contexts = windows, contexts
     items = [replace(it, demo=it.demo + '.zst') for it in items]
     windows = {(it.demo,it.steamid,it.round): old_windows[(it.demo[:-4],it.steamid,it.round)] for it in items}
     contexts = {(it.demo,it.steamid,it.round): old_contexts[(it.demo[:-4],it.steamid,it.round)] for it in items}
     spans = [(key, value[0]) for key, value in windows.items()]
-    spans.reverse()  # Event sequence may differ from grouping by selected player.
-    selected = camera.event_key(items[0].demo, '11', 1280, '33')
+    spans.reverse()  # Event sequence may differ from grouping by player.
     captured = []
 
     def record(plan, job, settings, ffmpeg, *, extra_shots, shots_only):
@@ -60,35 +57,33 @@ def test_selected_replays_are_inline_and_keep_explicit_duel_order(tmp_path, monk
 
     monkeypatch.setattr(hlae, 'record', record)
     monkeypatch.setattr(camera, 'render_replay', lambda **kw: (kw['out'], 0., 1., []))
-    order = reel._camera_order(cfg, 'Inline', items, windows, contexts,
-                              {'camera': {'victim': True, 'selected': [selected]}}, ordered_spans=spans)
-    assert len(captured) == 1
-    assert order[0] == spans[0][1]
-    assert order[1][0] == spans[1][1][0]
-    assert order[2][0].name.startswith('replay_')
-    assert order[3][0] == order[1][0]
-    assert order[1][2] == order[3][1]
-    assert order[1][2] == pytest.approx(3.875 + 1 / cfg.record.fps, abs=1/cfg.record.fps)
+    cam = {'victim': True} if legacy is None else {'victim': True, 'selected': legacy}
+    order = reel._camera_order(cfg, 'Inline', items, windows, contexts, {'camera': cam}, ordered_spans=spans)
+    assert len(captured) == 2  # both players' kills, nothing to pick
+    for n, (_, span) in enumerate(spans):
+        main, replay, rest = order[3 * n:3 * n + 3]
+        assert main[0] == rest[0] == span[0]
+        assert replay[0].name.startswith('replay_')
+        assert main[2] == rest[1]
+        assert main[2] == pytest.approx(3.875 + 1 / cfg.record.fps, abs=1/cfg.record.fps)
 
 
-@pytest.mark.parametrize('selected', [[], ['forged-event'], ['["match.dem","11",1280,"999"]']])
-def test_unselected_or_forged_events_never_trigger_extra_recording(tmp_path, monkeypatch, selected):
+def test_switch_off_never_triggers_extra_recording(tmp_path, monkeypatch):
     from povforge import hlae
     cfg, items, windows, contexts = _sources(tmp_path)
-    monkeypatch.setattr(hlae, 'record', lambda *a, **kw: pytest.fail('No matching victim was selected'))
-    order = reel._camera_order(cfg, 'None', items, windows, contexts,
-                               {'camera': {'victim': True, 'selected': selected}})
+    monkeypatch.setattr(hlae, 'record', lambda *a, **kw: pytest.fail('victim replays are off'))
+    order = reel._camera_order(cfg, 'None', items, windows, contexts, {'camera': {'victim': False}})
     assert order == [windows[(it.demo,it.steamid,it.round)][0] for it in items]
 
 
 def test_event_modes_strip_hidden_styles_but_keep_audio_and_victim_choices():
     fx = effects.for_event_reel({'transition': 'flash', 'intro': 'title', 'pace': 'tight',
                                 'kill_slowmo': True, 'music': 'song.mp3', 'game_audio': 'low',
-                                'camera': {'victim': True, 'selected': []}})
+                                'camera': {'victim': True}})
     assert fx['transition'] == 'cut' and fx['intro'] == 'none'
     assert fx['pace'] == 'normal' and fx['kill_slowmo'] is False
     assert fx['music'] == 'song.mp3' and fx['game_audio'] == 'low'
-    assert fx['camera']['victim'] is True and fx['camera']['selected'] == []
+    assert fx['camera']['victim'] is True
 
 
 @pytest.mark.parametrize('mode', ['kill_events', 'kills_deaths', 'duel'])
@@ -178,15 +173,17 @@ def test_inline_assembly_uses_real_replay_video_and_main_timeline_audio(tmp_path
     assert sum(s[2]-s[1] for s in mains) == pytest.approx(4)
     final = reel._with_effects(cfg, 'Inline media', order, effects.normalize({'camera': {'victim': True}}))
     info = probe(final, ffmpeg)
-    assert info.frames == 126  # 80 main frames plus two 23-frame replays.
-    assert info.duration == pytest.approx(6.3, abs=.1)
-    for sec, blue in [(0.4, False), (1.8, True), (2.85, False), (3.9, True), (5.9, False)]:
+    # 80 main frames plus two replays of 3 s before to 1 s after each death,
+    # clamped to the moment: 1096-1256 (2.5 s, 50 frames) and 1096-1320 (3.5 s, 70).
+    assert info.frames == 200
+    assert info.duration == pytest.approx(10.0, abs=.1)
+    for sec, blue in [(0.4, False), (2.5, True), (4.5, False), (6.0, True), (9.5, False)]:
         pixels = subprocess.run([ffmpeg, '-v', 'error', '-ss', str(sec), '-i', str(final),
                                  '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo',
                                  '-pix_fmt', 'rgb24', '-'], check=True, capture_output=True).stdout
         assert (pixels[2] > pixels[0]) == blue
     # Replay recordings contain 880 Hz; final replay sound must use source-time 440 Hz.
-    audio = subprocess.run([ffmpeg, '-v', 'error', '-ss', '1.8', '-i', str(final),
+    audio = subprocess.run([ffmpeg, '-v', 'error', '-ss', '2.5', '-i', str(final),
                             '-t', '0.4', '-f', 'f32le', '-ac', '1', '-ar', '48000', '-'],
                            check=True, capture_output=True).stdout
     samples = np.frombuffer(audio, dtype='<f4')

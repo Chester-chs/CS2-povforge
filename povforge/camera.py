@@ -21,25 +21,25 @@ def _number(value, default: float) -> float:
     return float(value) if math.isfinite(value) else default
 
 
+# A victim replay shows the last seconds before death and the body going down
+# after it, from the victim's own view (owner request; fixed, not a setting).
+VICTIM_BEFORE = 3.0   # seconds before the death
+VICTIM_AFTER = 1.0    # seconds after the death
+# When CS2 moves the camera off the dead victim, the director notices on the
+# next frame. Footage this close to that moment may already show another
+# player, so it is never used.
+VICTIM_SWITCH_MARGIN = 0.3
+
+
 def normalize_camera(raw) -> dict:
-    """Migrate legacy camera preferences to first-person-only recording."""
+    """Migrate legacy camera preferences to first-person-only recording.
+
+    Victim replays are one switch: on replays every kill in the reel. A legacy
+    per-kill ``selected`` list is dropped (an empty one used to mean "none")."""
     raw = raw if isinstance(raw, dict) else {}
-    durations = raw.get("durations")
-    durations = durations if isinstance(durations, dict) else {}
-    selected = raw.get("selected")
-    if selected is not None:
-        selected = list(dict.fromkeys(s for s in selected[:50000]
-                                     if isinstance(s, str) and len(s) <= 2048)) if isinstance(selected, list) else []
     return {"mode": "pov", "victim": raw.get("victim") is True,
             "placement": "end" if raw.get("placement") == "end" else "after_kill",
-            "selected": selected,
-            "durations": {"victim": min(1.5, max(.5, _number(durations.get("victim"), 1.2)))}}
-
-
-def event_key(demo: str, attacker: str, tick: int, victim: str) -> str:
-    """Stable UI selection identity using the original (possibly compressed) path."""
-    return json.dumps([str(demo).replace('\\', '/').lower(), str(attacker), int(tick), str(victim)],
-                      ensure_ascii=False, separators=(',', ':'))
+            "durations": {"before": VICTIM_BEFORE, "after": VICTIM_AFTER}}
 
 
 def interleave_replays(span: tuple, insertions: list, fps: float) -> list:
@@ -101,9 +101,12 @@ def plan_shots(*, start_tick: float, end_tick: float, kill_ticks, victims,
     length = (finish - begin) / rate
     known, shots = _victim_map(victims), []
     for focus in kills:
-        end = focus - 1  # Stop before death changes the spectator target.
-        start = max(math.ceil(begin), end - math.floor(cfg["durations"]["victim"] * rate))
-        if (end - start) / rate < .35:
+        # Before the death in first person, then whatever CS2 shows of the victim
+        # dying for a moment after it; the moment's own range bounds both (the
+        # replay plays the main footage's sound for the same demo time).
+        start = max(math.ceil(begin), focus - round(VICTIM_BEFORE * rate))
+        end = min(math.floor(finish), focus + round(VICTIM_AFTER * rate))
+        if (focus - start) / rate < .35 or end <= focus:
             continue
         for sid in known.get(focus, []):
             if sid == str(steamid):
@@ -111,7 +114,7 @@ def plan_shots(*, start_tick: float, end_tick: float, kill_ticks, victims,
             identity = [str(key), str(steamid), sid, "victim", start, end, focus]
             digest = hashlib.sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()[:20]
             shots.append({"id": f"shot_victim_{digest}", "start": start, "end": end,
-                          "steamid": sid, "cam": "pov", "focus": focus, "kind": "victim",
+                          "steamid": sid, "cam": "pov", "focus": focus, "death": focus, "kind": "victim",
                           "at": length, "until": length, "insert": True,
                           "audio_at": (start - begin) / rate})
     return shots
@@ -147,6 +150,10 @@ def _prepare_shots(*, start: float, end: float, shots: list[dict], shot_paths: d
             fallback(shot, "recording is missing")
             continue
         duration = (shot["end"] - shot["start"]) / tickrate
+        cut = _number(shot.get("cut"), float("nan"))
+        if math.isfinite(cut):
+            # Only the victim: stop well before the camera left them.
+            duration = min(duration, (cut - shot["start"]) / tickrate - VICTIM_SWITCH_MARGIN)
         duration = math.floor((duration + 1e-9) * fps) / fps
         audio_at = _number(shot.get("audio_at"), float("nan"))
         if not math.isfinite(audio_at) or audio_at < 0 or audio_at + duration > length + frame / 2:
@@ -171,8 +178,13 @@ def _prepare_shots(*, start: float, end: float, shots: list[dict], shot_paths: d
         # HLAE starts/stops on rendered frames while demo events use ticks. Keep
         # real frames at a small quantized boundary, never invent missing video
         # from a longer audio/container duration. Larger gaps still reject it.
+        edge = max(2 * frame, 1 / tickrate) + 1e-8
+        # After the death CS2 may move the camera off the victim; the director
+        # then stops early, so a shorter after-death tail is expected and kept.
+        death = _number(shot.get("death"), float("nan"))
+        after = max(0.0, (shot["end"] - death) / tickrate) if math.isfinite(death) else 0.0
         if (duration < frame or kept_frames <= 0
-                or (missing_head + missing_tail) / source_fps > max(2 * frame, 1 / tickrate) + 1e-8):
+                or missing_head / source_fps > edge or missing_tail / source_fps > edge + after):
             fallback(shot, "the recording does not cover the requested time")
             continue
         first_frame = max(0, first_frame)

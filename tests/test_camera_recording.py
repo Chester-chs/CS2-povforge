@@ -117,7 +117,7 @@ def fake_game(tmp_path, monkeypatch, *, fail_setup=False, cancel=False, end_reas
 
     monkeypatch.setattr(hlae.subprocess, "Popen", launch)
     monkeypatch.setattr(hlae.subprocess, "run", lambda *_a, **_k: SimpleNamespace(returncode=0))
-    monkeypatch.setattr(hlae, "mux_take", lambda take, out, ffmpeg: out.write_bytes((take / "video.mp4").read_bytes()))
+    monkeypatch.setattr(hlae, "mux_take", lambda take, out, ffmpeg, s=None: out.write_bytes((take / "video.mp4").read_bytes()))
     monkeypatch.setattr(media, "probe", lambda *_a, **_k: media.VideoInfo(1920, 1080, 200 / 64, 188, 60))
     return state, settings, user, cfg
 
@@ -301,7 +301,7 @@ def test_interrupted_raw_take_is_discarded_and_rerecorded(tmp_path, monkeypatch,
                 return media.VideoInfo(1920, 1080, 0.25, 15, 60)
         return media.VideoInfo(1920, 1080, 200 / 64, 188, 60)
 
-    def mux(take, out, ffmpeg):
+    def mux(take, out, ffmpeg, s=None):
         data = (take / "video.mp4").read_bytes()
         out.write_bytes(data)
 
@@ -347,3 +347,23 @@ def test_output_permission_error_preserves_complete_raw_take(tmp_path, monkeypat
         hlae.record(plan, job, hlae.RecordSettings())
     assert video.read_bytes() == b'complete recording'
     assert state['launched'] == 0
+
+
+def test_victim_take_that_left_after_death_is_kept_with_its_cut_tick(tmp_path, monkeypatch):
+    """The director ends a victim take when CS2 moves the camera off the dead
+    victim; the shot is usable, and where the camera left is remembered so the
+    replay never shows the other player."""
+    plan = plan_at(tmp_path)
+    fake_game(tmp_path, monkeypatch, end_reason="after_death")
+    job = tmp_path / "job"
+    item = {**shot(), "death": 1060}
+    paths = hlae.record(plan, job, hlae.RecordSettings(), extra_shots=[item], shots_only=True)
+    assert paths[0].is_file()
+    assert hlae.shot_cuts(job) == {"shot_victim": 1100.0}
+
+
+def test_shot_cuts_ignore_damaged_files(tmp_path):
+    (tmp_path / "shot-cuts.json").write_text("{broken", encoding="utf-8")
+    assert hlae.shot_cuts(tmp_path) == {}
+    (tmp_path / "shot-cuts.json").write_text('{"a": 12.5, "b": "x", "c": null}', encoding="utf-8")
+    assert hlae.shot_cuts(tmp_path) == {"a": 12.5}

@@ -39,9 +39,12 @@ def app_dir() -> Path:
     return Path(base) / "povforge"
 
 
+DEFAULT_OUTPUT_NAME = "职业选手POV"   # new installs; saved choices are never changed
+
+
 def default_output() -> Path:
     videos = Path.home() / "Videos"
-    return (videos if videos.is_dir() else Path.home()) / "PovForge"
+    return (videos if videos.is_dir() else Path.home()) / DEFAULT_OUTPUT_NAME
 
 
 ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite")
@@ -66,7 +69,11 @@ def load_prefs() -> dict:
              "record_res": "1080",       # fixed app output size
              "record_fps": 60, "check_video": True, "record_profiles": [],
              "player_folders": {},       # steamid -> {"folder": name on disk, "name": in-game name}
-             "folders_set": False}       # first run: the user picks where demos are and where videos go
+             "folders_set": False,       # first run: the user picks where demos are and where videos go
+             "auto_mm": False, "auto_mm_mode": "kills",   # record new official-matchmaking downloads
+             "notes_seen": False,        # the first-use notes were read
+             "player_look": True,        # record with each player's own look (crosshair, viewmodel, 4:3 ...)
+             "player_look_urls": {}}     # steamid -> prosettings.net page, or "off" = use my own settings
     if f.exists():
         try:
             saved = json.loads(f.read_text(encoding="utf-8"))
@@ -105,7 +112,7 @@ def _toml_str(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)  # a JSON string is a valid TOML basic string
 
 
-def write_job_config(prefs: dict, videos: Path | None = None) -> Path:
+def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None = None) -> Path:
     """povforge.toml for one run, from the app's switches; ``videos`` = folder for the finished video."""
     lines = ["[output]", f"dir = {_toml_str(prefs['output'])}"]
     if videos is not None:
@@ -121,7 +128,16 @@ def write_job_config(prefs: dict, videos: Path | None = None) -> Path:
     w, h = record_size(prefs)
     lines += ["", "[record]", f"width = {w}", f"height = {h}", f"fps = {record_fps(prefs)}",
               'video_options = "-c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 12"',
-              "", "[compose]", "crf = 15", 'preset = "medium"', ""]
+              f"player_look = {str(bool(prefs.get('player_look', True))).lower()}"]
+    for sid, look in (looks or {}).items():
+        if not re.fullmatch(r"\d{1,20}", str(sid)) or not isinstance(look, dict):
+            continue
+        game = look.get("game") if isinstance(look.get("game"), list) else None
+        lines += ["", f'[record.looks."{sid}"]',
+                  f"game_width = {int(game[0]) if game else 0}", f"game_height = {int(game[1]) if game else 0}",
+                  f"fit = {_toml_str(look.get('fit') if look.get('fit') in ('stretch', 'pad') else 'stretch')}",
+                  "commands = [" + ", ".join(_toml_str(str(c)) for c in look.get("commands", [])[:80]) + "]"]
+    lines += ["", "[compose]", "crf = 15", 'preset = "medium"', ""]
     f = app_dir() / "last-run.toml"
     app_dir().mkdir(parents=True, exist_ok=True)
     f.write_text("\n".join(lines), encoding="utf-8")
@@ -382,6 +398,98 @@ def recording_storage(prefs: dict, item: dict) -> list[dict]:
     return storage(paths)
 
 
+# --- each player's own look (prosettings.net) ------------------------------------------
+
+_looks_lock = threading.Lock()
+LOOK_DAYS, LOOK_ERROR_HOURS = 7, 12
+
+
+def _looks_file() -> Path:
+    return app_dir() / "player-looks.json"
+
+
+def _read_looks() -> dict:
+    try:
+        data = json.loads(_looks_file().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_looks(data: dict) -> None:
+    app_dir().mkdir(parents=True, exist_ok=True)
+    temp = _looks_file().with_name(f"player-looks.{secrets.token_hex(6)}.tmp")
+    try:
+        temp.write_text(json.dumps(dict(list(data.items())[-500:]), ensure_ascii=False), encoding="utf-8")
+        temp.replace(_looks_file())
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def player_look(prefs: dict, steamid: str, name: str, *, refresh: bool = False, lookup=None) -> dict:
+    """A player's recording look: found on prosettings.net, missing, or turned off.
+    Cached for a week (failures for half a day) so recording rarely waits on the network."""
+    from .. import pro_settings
+    sid = str(steamid)
+    choice = (prefs.get("player_look_urls") or {}).get(sid, "")
+    base = {"steamid": sid, "name": name}
+    if choice == "off":
+        return {**base, "state": "off"}
+    url = choice if pro_settings.valid_url(choice) else pro_settings.page_url(name)
+    if not url:
+        return {**base, "state": "missing", "url": ""}
+    with _looks_lock:
+        cached = _read_looks().get(sid)
+    if isinstance(cached, dict) and cached.get("url") == url and not refresh:
+        age = time.time() - float(cached.get("fetched", 0))
+        if age < (LOOK_DAYS * 86400 if cached.get("state") == "found" else LOOK_ERROR_HOURS * 3600):
+            return {**cached, **base}
+    try:
+        look = (lookup or pro_settings.lookup)(url=url)
+        entry = {"state": "found", "url": url, **look, "fetched": time.time()}
+    except Exception as e:
+        missing = getattr(e, "code", None) == 404
+        if isinstance(cached, dict) and cached.get("state") == "found" and cached.get("url") == url and not missing:
+            return {**cached, **base, "stale": True}       # offline: keep the last good copy
+        entry = {"state": "missing" if missing else "error", "url": url, "error": str(e)[:200], "fetched": time.time()}
+    with _looks_lock:
+        data = _read_looks()
+        data.pop(sid, None)
+        data[sid] = entry
+        try:
+            _write_looks(data)
+        except OSError:
+            pass
+    return {**entry, **base}
+
+
+def task_players(item: dict) -> list[tuple[str, str]]:
+    """(steamid, name) of everyone whose first person a task records."""
+    if item.get("kind") != "reel":
+        return [(str(item.get("steamid", "")), str(item.get("name", "")))]
+    out = {}
+    for r in item.get("reel", []):
+        out.setdefault(str(r.get("steamid", "")), str(r.get("name") or "").split(" → ")[0])
+        if r.get("opponent"):
+            names = str(r.get("name") or "").split(" → ")
+            out.setdefault(str(r["opponent"]), names[1] if len(names) > 1 else "")
+    return [(sid, name) for sid, name in out.items() if sid]
+
+
+def task_looks(prefs: dict, item: dict, lookup=None) -> dict:
+    if not prefs.get("player_look", True):
+        return {}
+    looks = {}
+    for sid, name in task_players(item):
+        try:
+            entry = player_look(prefs, sid, name, lookup=lookup)
+        except Exception:
+            continue
+        if entry.get("state") == "found":
+            looks[sid] = entry
+    return looks
+
+
 def folder_size(path: Path) -> int:
     total = 0
     for root, _dirs, files in os.walk(path):
@@ -502,13 +610,17 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     # kills, headshots and won clutches per round (for the highlight reel)
     table = {}
     sides = {}
+    sides_error = ""
     try:
         from ..demo import round_sides
         from ..highlights import round_table
         sides = round_sides(dem, d.rounds)
         table = round_table(d.rounds, d.deaths, d.winners, sides)
-    except Exception:
-        pass
+    except Exception as exc:
+        # Keep the demo usable, but say so: without sides there are no duels,
+        # victim replays, headshot or clutch counts.
+        sides_error = f"{type(exc).__name__}: {exc}"
+        print(f"Reading the teams of {src.name} failed: {sides_error}", flush=True)
 
     def per_round(sid: str) -> dict:
         rows = table.get(sid)
@@ -532,7 +644,7 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     from ..coop import clutch_rounds
     from ..reel_events import duel_events
     info = {"path": str(src), "name": src.name, "map": d.map_name, "map_pretty": pretty_map(d.map_name),
-            "duels": duel_events(d, sides), "tickrate": d.tickrate, "coop_rounds": clutch_rounds(d, sides),
+            "duels": duel_events(d, sides), "sides_error": sides_error, "tickrate": d.tickrate, "coop_rounds": clutch_rounds(d, sides),
             "rounds": n, "minutes": round(d.last_tick / d.tickrate / 60, 1), "faceit_match": match_id(src.name),
             "date": time.strftime("%Y-%m-%d %H:%M", time.localtime(src.stat().st_mtime)), "teams": out_teams}
     from ..recording_details import build
@@ -543,7 +655,7 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     return info
 
 
-INSPECT_VERSION = 4       # v4 excludes posthumous kills from event counts and duels
+INSPECT_VERSION = 5       # v5 reads teams when a player disconnected (v4 lost all duels)
 _inspect_locks = [threading.Lock() for _ in range(32)]
 
 
@@ -840,7 +952,10 @@ class Job:
             for sid, entry in prefs.get('player_folders', {}).items():
                 live.setdefault('player_folders', {}).setdefault(sid, entry)
         save_prefs(live)                          # never replace current UI preferences with an old task
-        cfg = write_job_config(prefs, videos)
+        looks = task_looks(prefs, item)
+        for sid, look in looks.items():
+            self._take(f"Using {look.get('name') or sid}'s own settings from {look.get('url')}")
+        cfg = write_job_config(prefs, videos, looks)
         if kind == "reel":
             spec = app_dir() / "reels" / f"reel-{item.get('id', 0)}.json"
             spec.parent.mkdir(parents=True, exist_ok=True)
@@ -1513,7 +1628,29 @@ class App:
         self.window = None             # native window lifetime, or the owned browser process
         self.inspecting = 0
         self.screen = screen_size()
+        from ..auto_mm import Watcher
+        self.auto = Watcher(self.prefs, app_dir(), inspect=self._auto_inspect, queue=self.queue,
+                            game_busy=self._game_busy, save_prefs=save_prefs)
         threading.Thread(target=self._check_update, daemon=True).start()
+
+    def _auto_inspect(self, path: str) -> dict:
+        self.inspecting += 1
+        try:
+            return inspect_isolated(path, Path(self.prefs["output"]), details=True)
+        finally:
+            self.inspecting -= 1
+
+    def _game_busy(self) -> str:
+        """'' when a queued recording may launch CS2; otherwise why not (the user's own game)."""
+        if self.job.busy:
+            return ""                        # the running CS2 is ours; queued work waits its turn
+        from .. import hlae
+        procs = hlae.running_processes()
+        if "cs2.exe" in procs:
+            return "cs2"
+        if any(exe in procs for exe in hlae.ANTI_CHEAT):
+            return "anticheat"
+        return ""
 
     def _check_update(self) -> None:
         # through the updater, so "Update" works straight away from what this found
@@ -1599,7 +1736,7 @@ def make_handler(app: App):
                     from .. import effects
                     return self._json({"version": __version__, "prefs": app.prefs, "update": app.update,
                                        "setup": app.setup.status(), "job": app.job.snapshot(),
-                                       "queue": app.queue.snapshot(),
+                                       "queue": app.queue.snapshot(), "auto": app.auto.status(),
                                        "screen": app.screen, "sizes": fitting_sizes(app.screen),
                                        "effects": {"defaults": effects.DEFAULTS, "presets": effects.PRESETS,
                                                    "transitions": list(effects.TRANSITIONS),
@@ -1620,7 +1757,11 @@ def make_handler(app: App):
                 if url.path == "/api/setup":
                     return self._json(app.setup.status())
                 if url.path == "/api/demos":
-                    return self._json(find_demos(app.prefs["demo_folders"]))
+                    folders = list(app.prefs["demo_folders"])
+                    replays = app.auto.folder() if app.prefs.get("auto_mm") else None
+                    if replays and replays.is_dir():
+                        folders.append(str(replays))      # downloaded matches show up in the list too
+                    return self._json(find_demos(folders))
                 if url.path == '/api/library':
                     from ..recordings import list_videos
                     from .. import video_quality
@@ -1732,6 +1873,39 @@ def make_handler(app: App):
                         return self._json({"error": "Invalid theme"}, 400)
                     from . import window_chrome
                     return self._json({"applied": window_chrome.apply(getattr(app, "window", None), b["dark"])})
+                if url.path == "/api/player-look":
+                    from .. import pro_settings
+                    sid, name = str(b.get("steamid") or ""), str(b.get("name") or "")[:64]
+                    if not re.fullmatch(r"\d{1,20}|[A-Za-z0-9_-]{1,64}", sid):
+                        return self._json({"error": "invalid player"}, 400)
+                    urls = app.prefs.setdefault("player_look_urls", {})
+                    if "url" in b:
+                        choice = str(b.get("url") or "").strip()
+                        if choice in ("", "auto"):
+                            urls.pop(sid, None)
+                        elif choice == "off" or pro_settings.valid_url(choice):
+                            urls[sid] = choice
+                        else:
+                            return self._json({"error": "invalid url"}, 400)
+                        save_prefs(app.prefs)
+                    return self._json({"look": player_look(app.prefs, sid, name, refresh=bool(b.get("refresh"))),
+                                       "prefs": app.prefs})
+                if url.path == "/api/auto-mm":
+                    values = {k: b[k] for k in ("enabled", "mode", "steamid") if k in b}
+                    if b.get("folder") == "reset":
+                        values["folder"] = ""
+                    elif b.get("folder") == "pick":
+                        start = app.auto.folder()
+                        chosen = pick_folder(str(start if start and start.is_dir() else Path.home()))
+                        if chosen:
+                            values["folder"] = chosen
+                    if b.get("refresh"):
+                        app.auto.accounts(refresh=True)
+                    try:
+                        app.auto.configure(values)
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
+                    return self._json({"auto": app.auto.status(), "prefs": app.prefs})
                 if url.path == "/api/inspect":
                     path = b.get("path", "")
                     if not is_demo(Path(path)):
@@ -1828,6 +2002,10 @@ def make_handler(app: App):
                                                       if isinstance(m, dict) and m.get("path")]
                     if "by_player" in b:
                         app.prefs["by_player"] = bool(b["by_player"])
+                    if type(b.get("player_look")) is bool:
+                        app.prefs["player_look"] = b["player_look"]
+                    if b.get("notes_seen") is True:       # can be acknowledged, not un-read
+                        app.prefs["notes_seen"] = True
                     if type(b.get('check_video')) is bool:
                         app.prefs['check_video'] = b['check_video']
                     app.prefs["record_res"] = "1080"
@@ -2012,6 +2190,9 @@ def main(port: int = 0, open_browser: bool = True) -> None:
                 return
 
     threading.Thread(target=watch, daemon=True).start()
+    auto = getattr(app, "auto", None)     # optional: hosts without it still run
+    if auto is not None:
+        auto.start()
     try:
         if native is None:
             server.serve_forever()
@@ -2033,3 +2214,5 @@ def main(port: int = 0, open_browser: bool = True) -> None:
         server.server_close()
         app.references.close()
         app.checker.close()
+        if auto is not None:
+            auto.close()

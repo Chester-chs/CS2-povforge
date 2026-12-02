@@ -2,6 +2,60 @@
 
 ## Current agreed scope
 
+v0.20.0 (owner request): record each player with their own look, as the
+owner's reference uploader does from prosettings.net. Crosshair from the demo
+(crosshair_code); resolution/aspect/viewmodel/bob/HUD from prosettings.net
+(pro_settings.py, allow-listed cvars). RecordSettings.looks per steamid →
+for_player() in hlae.record; game window may be 4:3 (1440×1080), takes are
+stretched/letterboxed in mux_take. Graphics quality, brightness and monitor
+colour are deliberately not reproduced. Real-CS2 behaviour unverified.
+
+Owner standing instruction (2026-10-27): after each major change is finished
+and tested, push it to main and publish the matching release (version bump,
+release notes, Windows workflow manual dispatch with release=vX.Y.Z) without
+asking again. Launching CS2/HLAE or touching real game settings stays forbidden.
+
+v0.20.3 (owner request; v0.20.2 was never published, its draft came from a
+cancelled run): victim replays are 3 s before the death + 1 s after it
+(camera.VICTIM_BEFORE/AFTER). After the death director.js sends no spec
+commands; when CS2 moves the camera off the dead victim it ends the take with
+why=after_death. hlae writes that END tick to shot-cuts.json and _prepare_shots
+drops everything from VICTIM_SWITCH_MARGIN (0.3 s) before it: owner requires
+that no other player ever appears after the death. Not yet checked in real CS2.
+
+v0.20.1 (owner request): victim perspective is ONE switch — every kill is
+replayed, no per-kill picker (do not reintroduce `camera.selected`). Disconnected
+players (NaN team_num) no longer wipe a match's sides; inspection cache v5.
+A missing background-music file stops the reel before recording (auto MM drops
+the track). See docs/releases/v0.20.1/verification.md.
+
+v0.19.1 (owner request): Auto matchmaking is a sidebar peer of the five modes
+(6th .modes tab, own page via app.page='auto'), not a Settings tab. First-use
+notes are the very first sidebar entry (app.page='notes'), auto-open until
+prefs.notes_seen is acknowledged. Keep both placements.
+
+v0.19.0 (owner request): automatic official-matchmaking recording. The user
+downloads in CS2 (Watch → Your Matches), quits CS2, and the app queues a reel of
+their own POV; they never open CS2 themselves. auto_mm.Watcher polls the
+replays folder (from find_cs2) every 4 s, only for files newer than the moment
+the switch was turned on, waits while the user's own cs2.exe or an anti-cheat
+client runs (never closes the game), reads via inspect_isolated, picks rounds
+like the editor, and calls Queue.add_reel / Queue.add. Account defaults to the
+most recent Steam login (loginusers.vdf). State: prefs auto_mm*, app_dir
+auto-demos.json. Not yet verified on a real PC with real MM demos.
+
+v0.18.1 (owner-requested UX update, merged as PR #1): by-player folder switch,
+known player folders and preflight moved to Settings → Saving & folders
+(reverses the v0.15.x choice of keeping them in the recording panel). The
+recording panel shows the task's real destination, matching videos_folder:
+duel = player A only, several A players = multi-player folder. New installs
+default to Videos/职业选手POV; saved prefs unchanged. Sidebar/panel scale via
+--side-w/--panel-w at 1440/1800/2300px; toolbar and HUD use --side-w. Library
+mode select replaced with counted chips. Published 2026-10-27T14:47:31Z from
+e44b30c via workflow 40523052070 (399 passed, 24 skipped); tag pushes from the
+session proxy fail, so manual dispatch with release=vX.Y.Z is the working path.
+See docs/releases/v0.18.1/verification.md.
+
 Published v0.18.0: main/tag source 1641268b1bbd7987a3b96976208e1c23a5b9b2ba.
 Release https://github.com/Chester-chs/CS2-povforge/releases/tag/v0.18.0
 is public (2026-10-27T14:03:00Z), with both installer/portable assets uploaded.
