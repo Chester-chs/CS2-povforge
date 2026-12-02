@@ -41,7 +41,7 @@ def settings_folders(steam: Path | None, csgo: Path | None) -> list[tuple[Path, 
     if steam is not None:
         # Track missing config directories too: a recording may create the
         # first local or Steam Cloud settings for an existing account.
-        for account in sorted((steam / "userdata").iterdir()):
+        for account in sorted((steam / "userdata").glob("*")):
             if account.name.isdecimal() and account.is_dir():
                 out.extend((account / "730" / part / "cfg", "*") for part in ("local", "remote"))
     if csgo is not None and (csgo / "cfg").is_dir():

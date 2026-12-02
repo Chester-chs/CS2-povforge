@@ -85,6 +85,12 @@ def test_teamwork_library_indexes_both_players_and_profile(tmp_path, monkeypatch
     assert info['players'] == ['Alice', 'Bob']
     assert info['mode'] == 'coop'
     assert record_profiles.save(prefs, 'Clutch', 'coop', [])['mode'] == 'coop'
+    solo = tmp_path / 'solo.mp4'
+    solo.write_bytes(b'video')
+    recordings.remember(tmp_path, {'result': str(solo), 'kind': 'reel',
+                                   'reel': [{**row,'teammate':'','teammate_name':''}]}, prefs, 4)
+    assert next(item['players'] for item in recordings.list_videos(tmp_path, prefs)['items']
+                if item['path'] == str(solo)) == ['Alice']
 
 
 def test_portable_copy_uses_its_recording_component_ahead_of_system_path(tmp_path, monkeypatch):

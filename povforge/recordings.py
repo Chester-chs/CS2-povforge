@@ -74,7 +74,7 @@ def remember(root, item, prefs, elapsed):
         players = []
         for source in sources:
             players.append(source.get('name') or source.get('steamid', ''))
-            if source.get('mode') == 'coop':
+            if source.get('mode') == 'coop' and source.get('teammate'):
                 players.append(source.get('teammate_name') or source['teammate'])
         players = list(dict.fromkeys(players)) if players else [item.get('name', '')]
         row = {'path': str(video), 'name': item.get('name') or video.stem, 'players': players,
