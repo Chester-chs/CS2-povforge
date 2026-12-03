@@ -23,6 +23,43 @@ def shot():
                 cam="pov", focus=1060)
 
 
+@pytest.mark.parametrize("handoff,accepted", [(25911.852, True), (25780.0, False)])
+def test_resume_main_pov_handoff_in_anubis_round_four(tmp_path, monkeypatch, handoff, accepted):
+    plan = plan_at(tmp_path)
+    plan.segments = [Segment(4, 25353, 25924, "death")]
+    state, _, _, _ = fake_game(tmp_path, monkeypatch, end_reason="after_death")
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "victim-rounds.json").write_text(json.dumps({
+        "4": {"deaths": {plan.player.steamid: 25796}},
+    }))
+    launch = hlae.subprocess.Popen
+
+    def launch_with_handoff(*args, **kwargs):
+        result = launch(*args, **kwargs)
+        log = tmp_path / "game/csgo/console.log"
+        log.write_text(log.read_text().replace("25924.0", str(handoff)))
+        return result
+
+    monkeypatch.setattr(hlae.subprocess, "Popen", launch_with_handoff)
+    monkeypatch.setattr(media, "probe", lambda *_: media.VideoInfo(1920, 1080, 8.733, 524, 60))
+    if accepted:
+        paths = hlae.record(plan, job, hlae.RecordSettings())
+        assert hlae.record(plan, job, hlae.RecordSettings()) == paths
+        assert state["launched"] == 1
+    else:
+        with pytest.raises(RuntimeError, match="r04"):
+            hlae.record(plan, job, hlae.RecordSettings())
+    assert state["job"]["clips"][0]["death"] == 25796
+
+
+def test_camera_failure_does_not_count_as_recorded(tmp_path):
+    log = tmp_path / "console.log"
+    log.write_text("[povforge] START r04 tick=25353.328\n"
+                   "[povforge] END r04 tick=25911.852 why=camera_error\n")
+    assert "END" not in hlae.read_console_log(log)["r04"]
+
+
 def test_job_includes_extra_camera_clips_in_one_session(tmp_path):
     plan = plan_at(tmp_path)
     job = hlae.build_job(plan, plan.segments, tmp_path / "raw", hlae.RecordSettings(),
