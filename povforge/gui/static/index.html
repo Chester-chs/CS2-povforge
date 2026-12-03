@@ -508,10 +508,13 @@
     <fieldset class="weapon-filter group" x-show="reel.content !== 'coop'">
       <legend x-text="lang === 'zh' ? '击杀武器' : 'Kill weapons'"></legend>
       <div class="weapon-choices">
-        <button class="btn small" :aria-pressed="!reel.weapons?.length" @click="reel.weapons=[];recompute()" x-text="lang === 'zh' ? '全部武器' : 'All weapons'"></button>
-        <template x-for="weapon in reelWeaponOptions" :key="weapon"><label class="weapon-choice"><input type="checkbox" :data-weapon="weapon" :value="weapon" x-model="reel.weapons" @change="recompute()"><span x-text="weaponName(weapon)"></span></label></template>
+        <button type="button" class="weapon-choice" data-weapon="all" :aria-pressed="allWeaponsSelected" @click="toggleAllWeapons()" x-text="lang === 'zh' ? '全部武器' : 'All weapons'"></button>
+        <template x-for="weapon in reelWeaponOptions" :key="weapon">
+          <button type="button" class="weapon-choice" :data-weapon="weapon" :aria-pressed="!!reel.weapons?.includes(weapon)" @click="toggleWeapon(weapon)" x-text="weaponName(weapon)"></button>
+        </template>
       </div>
-      <p class="hint" x-text="lang === 'zh' ? '保留包含所选武器击杀的片段；混合武器连杀保持完整，中间不剪断。' : 'Keep sequences containing kills with the selected weapons. Mixed-weapon streaks stay continuous.'"></p>
+      <p class="hint" x-show="weaponSelectionEmpty" x-text="lang === 'zh' ? '尚未选择。请选择武器、道具或「全部武器」。' : 'Select a weapon, a utility type, or All weapons.'"></p>
+      <p class="hint" x-show="!weaponSelectionEmpty" x-text="lang === 'zh' ? '道具砸死指投掷物直接命中，道具击杀指爆炸或燃烧致死。混合武器连杀会完整保留。' : 'Grenade impact means a direct hit. Utility damage means an explosion or fire. Mixed-weapon streaks stay together.'"></p>
     </fieldset>
     <div class="group-title with-control" x-show="reel.content !== 'coop'">
       <h3 x-text="t('reelItems')"></h3>
@@ -836,7 +839,7 @@
       <li class="row record-profiles">
         <label class="row-main" for="record-profile"><b x-text="lang==='zh'?'录制预设':'Recording presets'"></b><small x-text="lang==='zh'?'保存模式、帧率、武器和录制选项；选手与保存位置单独确认。':'Save mode, FPS, weapons and recording options. Review players and destinations separately.'"></small></label>
         <div class="profile-choices"><select id="record-profile" class="select" x-model="profileSelected" @change="applyRecordingProfile()" :disabled="profileBusy"><option value="" x-text="lang==='zh'?'选择预设…':'Choose preset…'"></option><template x-for="p in (prefs.record_profiles || [])" :key="p.name"><option :value="p.name" x-text="p.name"></option></template></select><button class="btn small" x-show="profileSelected" :disabled="profileBusy" @click="removeRecordingProfile()" x-text="t('remove')"></button></div>
-        <details class="profile-create"><summary x-text="lang==='zh'?'保存当前配置':'Save current options'"></summary><label for="profile-name" class="hint" x-text="lang==='zh'?'预设名称（同名会覆盖）':'Preset name (replaces the same name)'"></label><div><input id="profile-name" class="input" maxlength="40" x-model="profileName" :placeholder="lang==='zh'?'例如：AWP 120 帧':'e.g. AWP 120 FPS'"><button class="btn profile-save" :disabled="profileBusy || !profileName.trim()" @click="saveRecordingProfile()" x-text="lang==='zh'?'保存':'Save'"></button></div></details>
+        <details class="profile-create"><summary x-text="lang==='zh'?'保存当前配置':'Save current options'"></summary><label for="profile-name" class="hint" x-text="lang==='zh'?'预设名称（同名会覆盖）':'Preset name (replaces the same name)'"></label><div><input id="profile-name" class="input" maxlength="40" x-model="profileName" :placeholder="lang==='zh'?'例如：AWP 120 帧':'e.g. AWP 120 FPS'"><button class="btn profile-save" :disabled="profileBusy || !profileName.trim() || (reelOpen && weaponSelectionEmpty)" @click="saveRecordingProfile()" x-text="lang==='zh'?'保存':'Save'"></button></div></details>
       </li>
       <li class="row">
         <span class="row-main"><b x-text="t('recRes')"></b><small x-text="t('recResHelp')"></small></span>

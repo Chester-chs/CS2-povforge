@@ -543,7 +543,7 @@ document.addEventListener("alpine:init", () => {
       finally {this.diagnosticsBusy=false;}
     },
     async saveRecordingProfile() {
-      if(this.profileBusy)return;
+      if(this.profileBusy || (this.reelOpen && this.weaponSelectionEmpty))return;
       this.profileBusy=true;
       try {
         await this.savePrefs();
@@ -1210,14 +1210,38 @@ document.addEventListener("alpine:init", () => {
         event.weapon?this.weaponName(event.weapon):'',event.headshot?(this.lang==='zh'?'爆头':'HS'):''].filter(Boolean).join(' · ');
     },
     weaponKey(raw) { return String(raw || '').toLowerCase().replace(/^weapon_/,''); },
+    get allWeaponsSelected() { return this.reel.weapons !== null && !this.reel.weapons?.length; },
+    get weaponSelectionEmpty() { return this.reel.content !== 'coop' && this.reel.weapons === null; },
+    toggleAllWeapons() {
+      this.reel.weapons = this.allWeaponsSelected ? null : [];
+      this.recompute();
+    },
+    toggleWeapon(weapon) {
+      const current = this.reel.weapons || [];
+      const next = current.includes(weapon) ? current.filter(w => w !== weapon) : [...current, weapon];
+      this.reel.weapons = next.length ? next : null;
+      this.recompute();
+    },
     weaponName(raw) {
       const key = this.weaponKey(raw);
       return ({ak47:'AK-47',m4a1:'M4A4',m4a1_silencer:'M4A1-S',awp:'AWP',ssg08:'SSG 08',
         deagle:'Desert Eagle',usp_silencer:'USP-S',hkp2000:'P2000',glock:'Glock-18',
-        mp9:'MP9',mac10:'MAC-10',hegrenade:'HE',inferno:'Molotov',world:'World'})[key] ||
+        mp9:'MP9',mac10:'MAC-10',world:'World',
+        utility_impact:this.lang==='zh'?'道具砸死':'Grenade impact',
+        utility_damage:this.lang==='zh'?'道具击杀':'Utility damage',
+        hegrenade:this.lang==='zh'?'高爆手雷':'HE grenade',inferno:this.lang==='zh'?'燃烧伤害':'Fire',
+        flashbang:this.lang==='zh'?'闪光弹':'Flashbang',smokegrenade:this.lang==='zh'?'烟雾弹':'Smoke grenade',
+        decoy:this.lang==='zh'?'诱饵弹':'Decoy',molotov:this.lang==='zh'?'燃烧瓶':'Molotov',
+        incgrenade:this.lang==='zh'?'燃烧弹':'Incendiary grenade'})[key] ||
         (/knife|bayonet/.test(key) ? (this.lang === 'zh' ? '刀' : 'Knife') : key ? key.toUpperCase() : (this.lang === 'zh' ? '未知武器' : 'Unknown weapon'));
     },
     itemInfo(item) { return this.reel.sources.find(s => s.path === item.path)?.info; },
+    eventWeaponName(event) {
+      const name = this.weaponName(event.weapon);
+      if (!['utility_impact', 'utility_damage'].includes(event.weapon_filter)) return name;
+      const group = this.weaponName(event.weapon_filter);
+      return this.lang === 'zh' ? `${group}（${name}）` : `${group} (${name})`;
+    },
     rawItemEvents(item, info = this.itemInfo(item), mode = this.reel.content) {
       return (info?.recording_details?.events || []).filter(e => e.round === item.round &&
         (mode === 'duel' ? (info.duels || []).some(d => d.tick === e.tick && d.attacker === e.attacker && d.victim === e.victim &&
@@ -1226,12 +1250,17 @@ document.addEventListener("alpine:init", () => {
             ((mode === 'match' || mode === 'kills_deaths') && e.victim === item.steamid)));
     },
     get reelWeaponOptions() {
-      return [...new Set(this.reel.sources.flatMap(s => (s.info?.recording_details?.events || []).filter(e =>
+      const options = new Set(this.reel.sources.flatMap(s => (s.info?.recording_details?.events || []).filter(e =>
         e.pov && e.attacker !== e.victim && (e.attacker === this.srcPlayerId(s) || (this.reel.content === 'duel' && e.attacker === s.opponent)))
-        .map(e => this.weaponKey(e.weapon)).filter(Boolean)))].sort();
+        .map(e => e.weapon_filter === undefined ? this.weaponKey(e.weapon) : e.weapon_filter).filter(Boolean)));
+      for (const weapon of this.reel.weapons || []) options.add(weapon); // Includes saved exact-weapon presets.
+      options.delete('utility_impact');
+      options.delete('utility_damage');
+      return [...options].sort().concat('utility_impact','utility_damage');
     },
-    weaponMatch(item) { return !this.reel.weapons?.length || this.eventWindows(item).length > 0; },
+    weaponMatch(item) { return !this.weaponSelectionEmpty && (this.allWeaponsSelected || this.eventWindows(item).length > 0); },
     eventWindows(item, info = this.itemInfo(item), mode = this.reel.content) {
+      if (mode !== 'match' && this.weaponSelectionEmpty) return [];
       const events = this.rawItemEvents(item,info,mode).slice().sort((a,b)=>a.time-b.time);
       const end = info?.recording_details?.rounds.find(r => r.number === item.round)?.end || 0;
       const [before,after] = (mode === 'kills' ? ({tight:[2,.8],long:[6,2.5]})[this.fx?.pace] : null) || [5,3];
@@ -1253,17 +1282,17 @@ document.addEventListener("alpine:init", () => {
       const selected=this.reel.weapons || [];
       return !selected.length ? windows : windows.filter(w => w.events.some(e =>
         (mode === 'duel' || e.attacker === item.steamid) && e.attacker !== e.victim && e.pov &&
-        selected.includes(this.weaponKey(e.weapon))));
+        (selected.includes(e.weapon_filter) || selected.includes(this.weaponKey(e.weapon)))));
     },
     itemEvents(item, info = this.itemInfo(item), mode = this.reel.content) {
-      if (mode === 'match' || !this.reel.weapons?.length) return this.rawItemEvents(item,info,mode);
+      if (mode === 'match' || this.allWeaponsSelected) return this.rawItemEvents(item,info,mode);
       return [...new Set(this.eventWindows(item,info,mode).flatMap(w => w.events))];
     },
     weaponSummary(item, info = this.itemInfo(item), mode = this.reel.content) {
       if (!info?.recording_details) return this.lang === 'zh' ? '武器详情暂不可用' : 'Weapon details unavailable';
       const kills = new Map(), deaths = new Map();
       for (const e of this.itemEvents(item, info, mode)) {
-        const map = e.victim === item.steamid ? deaths : kills, name = this.weaponName(e.weapon);
+        const map = e.victim === item.steamid ? deaths : kills, name = this.eventWeaponName(e);
         map.set(name, (map.get(name) || 0) + 1);
       }
       const text = map => [...map].map(([w,n]) => `${w} ×${n}`).join(' · ');
@@ -1273,7 +1302,7 @@ document.addEventListener("alpine:init", () => {
     },
     eventLabel(e, info) {
       const name = sid => this.playerIn(info, sid)?.name || sid || (this.lang === 'zh' ? '环境' : 'World');
-      return `${this.clock(e.time)} · ${name(e.attacker)} → ${name(e.victim)} · ${this.weaponName(e.weapon)}${e.headshot ? (this.lang === 'zh' ? ' · 爆头' : ' · HS') : ''}${e.posthumous ? (this.lang === 'zh' ? ' · 死亡后击杀' : ' · Posthumous') : ''}`;
+      return `${this.clock(e.time)} · ${name(e.attacker)} → ${name(e.victim)} · ${this.eventWeaponName(e)}${e.headshot ? (this.lang === 'zh' ? ' · 爆头' : ' · HS') : ''}${e.posthumous ? (this.lang === 'zh' ? ' · 死亡后击杀' : ' · Posthumous') : ''}`;
     },
     get matchEstimate() {
       const rs = this.customRounds ? this.chosenRounds : this.roundList, seconds = this.demo?.recording_details?.seconds?.[this.player?.steamid];
@@ -1318,12 +1347,14 @@ document.addEventListener("alpine:init", () => {
     },
     get reelWhyNot() {
       const w = this.whyNotSetup;
+      if (!w && this.weaponSelectionEmpty) return this.lang==='zh'?'请选择武器或道具。':'Select a weapon or utility.';
       if (!w && this.reel.content === 'coop' && !this.reel.items.length) return this.t(this.reel.autoDirector ? 'coopRounds' : 'coopNoRound');
       if (!w && this.reel.content === "duel" && this.reel.sources.some(x => !x.opponent))
         return this.lang === "zh" ? "请为每场 demo 选择有交手记录的敌方选手。" : "Choose an opponent with an encounter for each demo.";
       return w || (this.reel.items.length ? "" : this.t("reelNeedItems"));
     },
     async startReel(watch) {
+      if (this.weaponSelectionEmpty) return;
       const wasRunning = this.job.state === "running";
       const effects = this.chronologicalReel ? { ...this.fxDefaults(),
         ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "game_audio", "kill_counter"]

@@ -45,3 +45,45 @@ def test_queue_and_recovery_preserve_weapon_filter(tmp_path):
     queue.add_reel('AWP',[{'demo':'x.dem','steamid':'a','round':1,'weapons':['awp']}])
     restored=Queue(FakeJob(),{},store=tmp_path/'queue.json')
     assert restored.snapshot()['items'][0]['reel'][0]['weapons']==['awp']
+
+
+def test_grenade_impacts_and_effects_use_the_lethal_hit_and_thrower_clock():
+    import pandas as pd
+    from povforge.demo import _read_deaths
+    from povforge.recording_details import build
+
+    hits = [(100,'hegrenade'), (200,'hegrenade'), (300,'flashbang'), (400,'inferno'),
+            (500,'decoy'), (600,'decoy'), (700,'smokegrenade'), (800,'molotov'),
+            (900,'incgrenade'), (1000,'ak47'), (1100,'planted_c4'), (1200,'hegrenade')]
+    deaths = pd.DataFrame([dict(tick=t, attacker_steamid='a', user_steamid='b', weapon=w)
+                           for t,w in hits])
+    def events(rows, **extra):
+        return pd.DataFrame([dict(tick=t, user_steamid=sid, **extra) for t,sid in rows])
+
+    class Parser:
+        def parse_event(self, name):
+            assert name == 'player_death'
+            return deaths
+        def parse_events(self, names):
+            # At tick 100 another player's HE explodes while ours hits the victim.
+            return [('hegrenade_detonate',events([(100,'c'),(150,'a'),(200,'a')])),
+                    ('decoy_detonate',events([(540,'a'),(600,'a')])),
+                    ('grenade_thrown',pd.concat([events([(80,'a'),(170,'a')],weapon='hegrenade'),
+                                                  events([(470,'a'),(560,'a')],weapon='decoy')])),
+                    ('player_hurt',deaths.assign(health=0,dmg_health=1))]
+
+    data = demo()
+    data.deaths = _read_deaths(Parser())
+    data.rounds = [Round(1,0,1300)]
+    data.last_tick = 1300
+    expected = {'utility_impact': [100,300,500,700,800,900], 'utility_damage': [200,400,600]}
+    inspected = build(data)['events']
+    for group,ticks in expected.items():
+        assert [e['tick'] for e in inspected if e.get('weapon_filter') == group] == ticks
+        for mode in ('kill_events','kills_deaths','duel'):
+            item = ReelItem('x.dem','a',1,mode,'b',weapons=[group])
+            views = select_views([item],{'x.dem':(data,{1:{'a':2,'b':3}})},1,.5)
+            assert sorted({t for v in views for t in v.event_ticks}) == ticks
+    assert inspected[-1]['weapon_filter'] is None  # no telemetry for the final ambiguous HE
+    assert data.deaths[0].matches_weapons(('hegrenade',))  # previously saved exact weapon filter
+    assert data.deaths[1].matches_weapons(('hegrenade',))

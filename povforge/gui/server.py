@@ -691,10 +691,11 @@ def inspect_isolated(path: str, work_dir: Path, details: bool = False, *, coop: 
 
 
 def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool = False) -> dict:
+    from ..recording_details import VERSION as details_version
     src = Path(path)
     key = _inspection_key(src)
     def usable(info):
-        return ((not details or info.get('recording_details', {}).get('version') == 1)
+        return ((not details or info.get('recording_details', {}).get('version') == details_version)
                 and (not coop or info.get('coop_version') == 2 and isinstance(info.get('coop_rounds'), list)
                      and info.get('tickrate', 0) > 0))
     if key in _inspect_cache and usable(_inspect_cache[key]):

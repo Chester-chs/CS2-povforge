@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from test_workspace_browser import workspace_site
 
 
 @pytest.mark.skipif(not shutil.which('node'),reason='Node required')
@@ -38,9 +39,43 @@ async function main(){
  assert.strictEqual(app.reelEstimate.seconds,22.5);
  death.time=40.1;death.tick=401;assert.strictEqual(app.reelEstimate.seconds,19);
  app.reel.weapons=['awp'];app.reel.content='kills';app.recompute();assert.strictEqual(app.reelEstimate.seconds,33);
+ const previous=app.reel.items[0];
+ app.toggleWeapon('awp');
+ assert.strictEqual(app.itemEvents(previous).length,0);
+ assert.strictEqual(app.eventWindows(previous).length,0);
+ assert.strictEqual(app.itemEvents(previous,info,'match').length,4);
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
 '''
     result=subprocess.run(['node','-',str(Path(__file__).parents[1]/'povforge/gui/static/app.js')],
         input=script,text=True,encoding='utf-8',capture_output=True)
     assert result.returncode==0,result.stderr
+
+
+def test_weapon_filter_controls_switch_between_all_none_and_utility(workspace_site):
+    from povforge import cdp
+    if not cdp.find_browser():
+        pytest.skip('Browser required')
+    url, _ = workspace_site
+    with cdp.Browser() as browser:
+        page = browser.page()
+        page.call('Page.navigate', url=url)
+        assert page.wait_for("document.querySelectorAll('.demo-card').length===5",15)
+        page.evaluate("window.app=Alpine.$data(document.body);app.pickDemo('C:/Demos/match-0.dem')",await_promise=True)
+        page.evaluate("app.player=app.demo.teams[0].players[0];app.openReel(true,'kill_events')")
+        assert page.wait_for("document.querySelector('[data-weapon=all]')?.getAttribute('aria-pressed')==='true'",3)
+        page.evaluate("document.querySelector('[data-weapon=all]').click()")
+        assert page.wait_for("app.reel.items.length===0 && document.querySelector('[data-weapon=all]').getAttribute('aria-pressed')==='false'",3)
+        page.evaluate("document.querySelector('[data-weapon=ak47]').click()")
+        assert page.wait_for("app.reel.items.length===1 && app.reel.weapons.join()==='ak47'",3)
+        page.evaluate("document.querySelector('[data-weapon=all]').click()")
+        assert page.wait_for("document.querySelector('[data-weapon=all]').getAttribute('aria-pressed')==='true'",3)
+        assert page.evaluate("document.querySelector('[data-weapon=utility_impact]').textContent.trim()")=='道具砸死'
+        assert page.evaluate("document.querySelector('[data-weapon=utility_damage]').textContent.trim()")=='道具击杀'
+        page.evaluate("app.reel.sources[0].info.recording_details.events[0].weapon='hegrenade';app.reel.sources[0].info.recording_details.events[0].weapon_filter='utility_damage';document.querySelector('[data-weapon=utility_damage]').click()")
+        assert page.wait_for("app.reel.weapons.join()==='utility_damage' && app.reel.items.length===1",3)
+        assert '道具击杀（高爆手雷）' in page.evaluate("app.weaponSummary(app.reel.items[0])")
+        page.evaluate("document.querySelector('[data-weapon=utility_damage]').click()")
+        assert page.wait_for("app.reel.items.length===0",3)
+        page.evaluate("document.querySelector('[data-weapon=utility_impact]').focus();document.activeElement.click()")
+        assert page.evaluate("app.reel.items.length")==0

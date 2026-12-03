@@ -159,7 +159,7 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
             r=next((r for r in data.rounds if r.number==item.round),None)
             if r is None: return False
             deaths=[d for d in data.deaths if r.freeze_end_tick<=d.tick<event_round_end(data,r)]
-            return any(d.attacker_steamid==item.steamid and (d.weapon or '').lower().removeprefix('weapon_') in item.weapons
+            return any(d.attacker_steamid==item.steamid and d.matches_weapons(item.weapons)
                        for d in first_person_kills(deaths))
         items=[it for it in items if matches(it)]
         if not items: raise ValueError('No kills match the selected weapon filter.')

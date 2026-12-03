@@ -26,14 +26,16 @@ def test_details_cache_upgrade_is_opt_in_and_reused(tmp_path, monkeypatch):
     src = tmp_path / 'x.dem'; src.write_bytes(b'demo')
     saved = server._inspection_file(server._inspection_key(src))
     saved.parent.mkdir(parents=True)
-    saved.write_text(json.dumps({'rounds': 2}))
+    old = {'rounds': 2, 'recording_details': {'version': 1}}
+    saved.write_text(json.dumps(old))
     calls = []
-    fresh = {'rounds': 2, 'recording_details': {'version': 1, 'events': []}}
+    from povforge.recording_details import VERSION
+    fresh = {'rounds': 2, 'recording_details': {'version': VERSION, 'events': []}}
     def parse(*a, **kw):
         calls.append(a)
         return SimpleNamespace(returncode=0, stdout=json.dumps(fresh), stderr='')
     monkeypatch.setattr(server.subprocess, 'run', parse)
-    assert server.inspect_isolated(str(src), tmp_path) == {'rounds': 2}
+    assert server.inspect_isolated(str(src), tmp_path) == old
     assert not calls
     assert server.inspect_isolated(str(src), tmp_path, details=True) == fresh
     server._inspect_cache.clear()

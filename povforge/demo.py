@@ -7,7 +7,9 @@ a demo file.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 import json
 import os
@@ -180,6 +182,72 @@ def _event_ticks(parser, name: str) -> list[int]:
     return [int(t) for t in df["tick"].tolist()]
 
 
+def _read_deaths(parser) -> list[Death]:
+    try:
+        frame = parser.parse_event("player_death")
+    except Exception:
+        return []
+    deaths = []
+    if frame is None:
+        return deaths
+    for row in frame.to_dict("records"):
+        victim = _sid(row.get("user_steamid"))
+        if victim:
+            deaths.append(Death(int(row["tick"]), victim, _sid(row.get("attacker_steamid")),
+                                row.get("weapon") if isinstance(row.get("weapon"), str) else None,
+                                bool(row.get("headshot") or False)))
+
+    ambiguous = [i for i, death in enumerate(deaths) if death.weapon_filter is None]
+    if not ambiguous:
+        return deaths
+    try:
+        evidence = dict(parser.parse_events(["player_hurt", "grenade_thrown", "hegrenade_detonate", "decoy_detonate"]))
+    except Exception:
+        return deaths  # All weapons still includes deaths with missing supporting events.
+    throws, blasts = defaultdict(list), defaultdict(list)
+    lethal = set()
+    required = {"player_hurt": {"health", "weapon", "attacker_steamid"}, "grenade_thrown": {"weapon"}}
+    for event, rows in evidence.items():
+        if rows is None or not ({"tick", "user_steamid"} | required.get(event, set())).issubset(rows.columns):
+            continue
+        for row in rows.itertuples(index=False):
+            tick, owner = _int(row.tick), _sid(row.user_steamid)
+            if not owner:
+                continue
+            if event == "player_hurt":
+                if pd.notna(row.health) and row.health == 0:
+                    family = str(row.weapon).lower().removeprefix("weapon_").removesuffix("_projectile")
+                    lethal.add((tick, _sid(row.attacker_steamid), owner, family))
+            elif event == "grenade_thrown":
+                throws[owner, str(row.weapon).lower().removeprefix("weapon_")].append(tick)
+            else:
+                blasts[owner, event.removesuffix("_detonate")].append(tick)
+    for times in (*throws.values(), *blasts.values()):
+        times.sort()
+    for i in ambiguous:
+        death = deaths[i]
+        family = death.weapon_key.removesuffix("_projectile")
+        key = (death.attacker_steamid, family)
+        explosions, launches, tick = blasts[key], throws[key], death.tick
+        next_blast = bisect_left(explosions, tick)
+        next_throw = bisect_right(launches, tick)
+        if next_blast == len(explosions):
+            continue
+        if explosions[next_blast] == tick:
+            deaths[i] = replace(death, utility_kind="utility_damage")
+            continue
+        if not next_throw or (tick, death.attacker_steamid, death.victim_steamid, family) not in lethal:
+            continue
+        # Pair the flight with its own later explosion. One HP of damage alone
+        # cannot distinguish impact from a distant blast.
+        previous_throw = launches[next_throw - 1]
+        still_in_flight = next_blast == 0 or explosions[next_blast - 1] < previous_throw
+        no_intervening_throw = next_throw == len(launches) or explosions[next_blast] < launches[next_throw]
+        if still_in_flight and no_intervening_throw:
+            deaths[i] = replace(death, utility_kind="utility_impact")
+    return deaths
+
+
 def load_demo(path: str | Path, tickrate: float = DEFAULT_TICKRATE) -> DemoData:
     path = Path(path)
     parser = _parser(path)
@@ -212,22 +280,7 @@ def load_demo(path: str | Path, tickrate: float = DEFAULT_TICKRATE) -> DemoData:
         last_tick,
     )
 
-    deaths: list[Death] = []
-    try:
-        dd = parser.parse_event("player_death")
-    except Exception:
-        dd = None
-    if dd is not None and len(dd):
-        for _, row in dd.iterrows():
-            victim = _sid(row.get("user_steamid"))
-            if victim:
-                deaths.append(Death(
-                    tick=int(row["tick"]),
-                    victim_steamid=victim,
-                    attacker_steamid=_sid(row.get("attacker_steamid")),
-                    weapon=row.get("weapon"),
-                    headshot=bool(row.get("headshot") or False),
-                ))
+    deaths = _read_deaths(parser)
 
     winners: dict[int, int] = {}
     try:

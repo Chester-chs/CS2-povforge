@@ -29,6 +29,26 @@ class Death:
     attacker_steamid: str | None
     weapon: str | None
     headshot: bool = False
+    utility_kind: str | None = None
+
+    @property
+    def weapon_key(self) -> str:
+        return (self.weapon or "").lower().removeprefix("weapon_")
+
+    @property
+    def weapon_filter(self) -> str | None:
+        family = self.weapon_key.removesuffix("_projectile")
+        if family in ("hegrenade", "decoy"):
+            return self.utility_kind  # These can kill on contact or on detonation.
+        if family == "inferno":
+            return "utility_damage"
+        if family in ("flashbang", "smokegrenade", "molotov", "incgrenade"):
+            return "utility_impact"  # Fire damage is credited to inferno in CS2.
+        return self.weapon_key
+
+    def matches_weapons(self, selected) -> bool:
+        # Preserve existing exact-weapon presets, including HE-only and fire-only jobs.
+        return self.weapon_key in selected or self.weapon_filter in selected
 
 
 @dataclass(frozen=True)

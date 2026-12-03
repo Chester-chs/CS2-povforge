@@ -110,7 +110,7 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
             raise ValueError(f"Round {item.round} has no first-person events for the selected content mode.")
         solo = []
         for d in ds:
-            if item.mode=='duel' and item.weapons and (d.weapon or '').lower().removeprefix('weapon_') not in item.weapons:
+            if item.mode=='duel' and item.weapons and not d.matches_weapons(item.weapons):
                 continue
             players = [item.steamid, item.opponent] if item.mode == "duel" else [item.steamid]
             for sid in players:
@@ -130,8 +130,7 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
         if item.mode == "kill_events":
             _finish_kill_views(solo, death, round_stop, data.tickrate)
         if item.weapons:
-            matching={d.tick for d in ds if d.attacker_steamid==item.steamid and
-                      (d.weapon or '').lower().removeprefix('weapon_') in item.weapons}
+            matching={d.tick for d in ds if d.attacker_steamid==item.steamid and d.matches_weapons(item.weapons)}
             solo=[v for v in solo if matching.intersection(v.kill_ticks)]
         views.extend(solo)
     return views

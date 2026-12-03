@@ -12,7 +12,8 @@ def test_only_teamwork_upgrades_old_inspections(tmp_path, monkeypatch):
     demo.write_bytes(b'demo')
     cached = server._inspection_file(server._inspection_key(demo))
     cached.parent.mkdir(parents=True)
-    previous = {'recording_details': {'version': 1}, 'map': 'de_dust2'}
+    from povforge.recording_details import VERSION
+    previous = {'recording_details': {'version': VERSION}, 'map': 'de_dust2'}
     cached.write_text(json.dumps(previous))
     enriched = {**previous, 'coop_rounds': [], 'coop_version': 2, 'tickrate': 64}
     calls = []
