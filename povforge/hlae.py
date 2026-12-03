@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 from dataclasses import asdict, dataclass, field, replace
+from functools import cache
 from pathlib import Path
 
 from . import settings_guard, tools
@@ -449,7 +450,7 @@ def launch_command(hlae: Path, cs2: Path, s: RecordSettings, *, movie_dir: Path 
 
 # --- results --------------------------------------------------------------------
 
-_LOG = re.compile(r"\[povforge\] (START|END) ([A-Za-z][A-Za-z0-9_-]*) tick=([\d.]+)")
+_LOG = re.compile(r"\[povforge\] (START|END) ([A-Za-z][A-Za-z0-9_-]*) tick=([\d.]+)(?: why=(\w+))?")
 
 
 def read_console_log(log: Path) -> dict[str, dict[str, float]]:
@@ -460,7 +461,11 @@ def read_console_log(log: Path) -> dict[str, dict[str, float]]:
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
         m = _LOG.search(line)
         if m:
-            out.setdefault(m.group(2), {})[m.group(1)] = float(m.group(3))
+            event, cid, tick, reason = m.groups()
+            if event == "START":
+                out[cid] = {"START": float(tick)}
+            elif reason in {"end_tick", "demo_end", "after_death"}:
+                out.setdefault(cid, {})["END"] = float(tick)
     return out
 
 
@@ -643,6 +648,19 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                 manifest[cid] = {"signature": signature, "complete": False}
         manifest_file.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
+    @cache
+    def main_deaths() -> dict[str, int]:
+        # Older jobs rebuild this index from the demo. Reusing a complete clip
+        # or collecting a normal end_tick take does not require the index.
+        from .pipeline import victim_rounds
+        rounds = victim_rounds(job_dir, plan)
+        deaths = {}
+        for seg in plan.segments:
+            tick = rounds.get(str(seg.round_number), {}).get("deaths", {}).get(plan.player.steamid)
+            if type(tick) is int and seg.start_tick <= tick <= seg.end_tick:
+                deaths[clip_id(seg)] = tick
+        return deaths
+
     def collect() -> None:
         saved_console = job_dir / "cs2_console.log"
         console_text = saved_console.read_text(encoding="utf-8", errors="replace") if saved_console.exists() else ""
@@ -668,16 +686,22 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                 continue  # never turn a failed camera take into a resumable ordinary clip
             take = latest_take(raw_dir, cid)
             if take is not None and not out.exists():
+                ev = events.get(cid, {})
+                completed = re.search(
+                    rf"\[povforge\] END {re.escape(cid)} tick=[\d.]+ why=(end_tick|demo_end|after_death)\b",
+                    console_text,
+                )
+                start, end = ev.get("START"), ev.get("END")
+                after_death = completed is not None and completed[1] == "after_death"
+                # If an old job's demo/index is temporarily unavailable, keep
+                # its raw take. Only a verified mismatch invalidates footage.
+                required_end = main_deaths().get(cid) if after_death else seg.end_tick
                 try:
                     from .media import probe
-                    ev = events.get(cid, {})
-                    completed = re.search(
-                        rf"\[povforge\] END {re.escape(cid)} tick=[\d.]+ why=(?:end_tick|demo_end)\b",
-                        console_text,
-                    )
-                    start, end = ev.get("START"), ev.get("END")
+                    if required_end is None or (after_death and start is not None and start > required_end):
+                        raise ValueError("no matching player death in the recorded interval")
                     if (not completed or start is None or end is None
-                            or not seg.start_tick <= start < seg.end_tick or end < seg.end_tick):
+                            or not seg.start_tick <= start < seg.end_tick or end < required_end):
                         raise ValueError("no complete START/END for the planned interval")
                     video = next(v for v in take.rglob("video.*") if v.stat().st_size > 0)
                     info = probe(video, ffmpeg)
@@ -741,6 +765,10 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         cfg_captured = True
         ensure_ffmpeg_ini(hlae, ffmpeg)
         spec = build_job(plan, todo, raw_dir, s, extra_shots=shot_todo)
+        for clip in spec["clips"][:len(todo)]:
+            death = main_deaths().get(clip["id"])
+            if death is not None:
+                clip["death"] = death
         if movie:
             spec["linearWarmup"] = {"pickups": movie.pickups, "speed": movie.speed,
                                     "tailTicks": max(1, round(.35 * plan.tickrate)), "refreshTick": movie.refresh_tick}

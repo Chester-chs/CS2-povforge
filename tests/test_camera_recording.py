@@ -60,6 +60,25 @@ def test_camera_failure_does_not_count_as_recorded(tmp_path):
     assert "END" not in hlae.read_console_log(log)["r04"]
 
 
+def test_unavailable_death_index_preserves_a_take_for_resume(tmp_path, monkeypatch):
+    plan = plan_at(tmp_path)
+    fake_game(tmp_path, monkeypatch)
+    job = tmp_path / "job"
+    take = job / "raw/r01/take0000/video.mp4"
+    take.parent.mkdir(parents=True)
+    take.write_bytes(b"recorded frames")
+    (job / "cs2_console.log").write_text(
+        "[povforge] START r01 tick=1000.5\n[povforge] END r01 tick=1190.0 why=after_death\n")
+
+    def unavailable(*_):
+        raise RuntimeError("Cannot read demo")
+
+    monkeypatch.setattr(pipeline, "victim_rounds", unavailable)
+    with pytest.raises(RuntimeError, match="Cannot read demo"):
+        hlae.record(plan, job, hlae.RecordSettings())
+    assert take.read_bytes() == b"recorded frames"
+
+
 def test_job_includes_extra_camera_clips_in_one_session(tmp_path):
     plan = plan_at(tmp_path)
     job = hlae.build_job(plan, plan.segments, tmp_path / "raw", hlae.RecordSettings(),
@@ -123,6 +142,7 @@ def test_invalid_shots_are_rejected_before_recording(tmp_path, changes):
 
 def fake_game(tmp_path, monkeypatch, *, fail_setup=False, cancel=False, end_reason="end_tick"):
     """Only replace the external HLAE/game boundary; retain files and settings guard."""
+    monkeypatch.setattr(pipeline, "load_demo", lambda _: SimpleNamespace(rounds=[], deaths=[]))
     steam = tmp_path / "steam"
     user = steam / "userdata" / "123" / "730" / "local" / "cfg"
     user.mkdir(parents=True)
