@@ -76,6 +76,25 @@ def test_switch_off_never_triggers_extra_recording(tmp_path, monkeypatch):
     assert order == [windows[(it.demo,it.steamid,it.round)][0] for it in items]
 
 
+def test_kill_pov_final_inline_replay_waits_for_the_main_ending(tmp_path, monkeypatch):
+    from dataclasses import replace
+    from povforge import hlae
+    cfg, items, windows, contexts = _sources(tmp_path)
+    item = replace(items[0], mode='kill_events')
+    key = (item.demo, item.steamid, item.round)
+    clip = windows[key][0][0]
+    windows[key] = [(clip, 1., 8., [1.5, 2.5])]
+    job, _ = contexts[key]
+    (job/'victims.json').write_text('[[1192,"33"],[1256,"44"]]')
+    (job/'victim-rounds.json').write_text('{"1":{"start":640,"end":2048,"deaths":{"33":1192,"44":1256}}}')
+    monkeypatch.setattr(hlae,'record',lambda *a,extra_shots,**kw: [job/s['id'] for s in extra_shots])
+    monkeypatch.setattr(camera,'render_replay',lambda **kw: (kw['out'],0.,1.,[]))
+    order = reel._camera_order(cfg,'Kill POV',[item],windows,contexts,{'camera':{'victim':True}})
+    assert [s[0] == clip for s in order] == [True,False,True,False]
+    assert order[0][2] == order[2][1] == pytest.approx(2.5 + 1/cfg.record.fps,abs=1/cfg.record.fps)
+    assert order[2][2] == 8.
+
+
 def test_event_modes_strip_hidden_styles_but_keep_audio_and_victim_choices():
     fx = effects.for_event_reel({'transition': 'flash', 'intro': 'title', 'pace': 'tight',
                                 'kill_slowmo': True, 'music': 'song.mp3', 'game_audio': 'low',

@@ -8,15 +8,15 @@ from povforge.reel import ReelItem, _cut_points
 from povforge.reel_events import select_views
 
 
-@pytest.mark.parametrize('mode', ['kill_events', 'kills_deaths'])
-def test_five_seconds_before_three_after_and_continuous_multikill(mode):
+@pytest.mark.parametrize('mode,tail', [('kill_events', 20), ('kills_deaths', 30)])
+def test_tail_is_applied_after_grouping_continuous_multikills(mode, tail):
     h = Config().highlights
     data = SimpleNamespace(tickrate=10, players=[Player('a','A'),Player('b','B')],
         rounds=[Round(1,0,500)], deaths=[Death(100,'b','a','ak47'),
         Death(175,'c','a','ak47'),Death(300,'d','a','awp')])
     views = select_views([ReelItem('x.dem','a',1,mode)],{'x.dem':(data,{})},h.before,h.after)
     assert [(v.start_tick,v.end_tick,v.event_ticks) for v in views] == [
-        (50,205,(100,175)),(250,330,(300,))]
+        (50,175+tail,(100,175)),(250,300+tail,(300,))]
 
 
 def test_highlight_round_preserves_all_time_between_kills(tmp_path, monkeypatch):
@@ -35,4 +35,45 @@ def test_event_padding_clips_at_round_boundaries():
     data = SimpleNamespace(tickrate=10,players=[Player('a','A'),Player('b','B')],
         rounds=[Round(1,20,200)],deaths=[Death(30,'b','a','ak47'),Death(195,'c','a','awp')])
     views = select_views([ReelItem('x.dem','a',1,'kill_events')],{'x.dem':(data,{})},h.before,h.after)
-    assert [(v.start_tick,v.end_tick) for v in views] == [(20,60),(145,201)]
+    assert [(v.start_tick,v.end_tick) for v in views] == [(20,50),(145,201)]
+
+
+@pytest.mark.parametrize('gap,tail,show_death', [
+    (0, 32, True), (227, 259, True), (320, 352, True),
+    (321, 128, False), (None, 128, False),
+])
+def test_kill_pov_finishes_the_nearby_death_or_cuts_two_seconds_after_last_kill(gap, tail, show_death):
+    last = 106295  # Mirage 3–8: death at 106522, over half a second past the old cut.
+    deaths = [Death(last-100, 'c', 'a', 'ak47'), Death(last, 'b', 'a', 'awp')]
+    if gap is not None:
+        deaths.append(Death(last+gap, 'a', None, 'world'))
+    data = SimpleNamespace(tickrate=64, players=[Player('a','A')], rounds=[Round(12,105000,107000)], deaths=deaths)
+    view, = select_views([ReelItem('x','a',12,'kill_events',weapons=['awp'])], {'x':(data,{})}, 5, 3)
+    assert view.end_tick == last + tail
+    assert view.kill_ticks == (last-100,last)
+    expected = tuple(sorted({last-100,last,last+gap})) if show_death else view.kill_ticks
+    assert view.event_ticks == expected
+    if show_death and gap:
+        from povforge.reel_events import cut_view
+        plan = Plan('x','de_mirage',64,data.players[0],[Segment(12,105000,107000,'death')])
+        with pytest.raises(ValueError,match='event'):
+            cut_view(view,plan,None,105000,(last+gap-105000)/64)
+
+
+def test_nearby_death_stops_at_round_boundary_and_next_round_cannot_extend_a_kill():
+    data = SimpleNamespace(tickrate=10,players=[Player('a','A')],last_tick=300,
+        rounds=[Round(1,10,190),Round(2,230,280)],round_starts=[0,200],
+        deaths=[Death(180,'b','a','awp'),Death(199,'a','c','ak47')])
+    item = ReelItem('x','a',1,'kill_events')
+    view, = select_views([item],{'x':(data,{})},5,3)
+    assert (view.end_tick,view.event_ticks) == (200,(180,199))
+    data.deaths[-1] = Death(235,'a','c','ak47')
+    view, = select_views([item],{'x':(data,{})},5,3)
+    assert (view.end_tick,view.event_ticks) == (200,(180,))
+
+
+def test_simultaneous_victims_are_two_kills_for_the_counter():
+    data = SimpleNamespace(tickrate=64,players=[Player('a','A')],rounds=[Round(1,0,640)],
+        deaths=[Death(200,'b','a','hegrenade'),Death(200,'c','a','hegrenade')])
+    view, = select_views([ReelItem('x','a',1,'kill_events')],{'x':(data,{})},5,3)
+    assert view.kill_ticks == (200,200)

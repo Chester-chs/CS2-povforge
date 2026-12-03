@@ -24,7 +24,7 @@ def test_solo_events_keep_selected_first_person_merge_overlap_and_sort():
     assert [(v.round, v.steamid, v.start_tick, v.end_tick, v.kill_ticks) for v in views] == [
         (1, 'a', 50, 110, (80, 100)), (1, 'a', 120, 160, ()), (2, 'a', 270, 310, ())]
     kills = select_views([reel.ReelItem('test.dem', 'a', 1, 'kill_events')], {'test.dem': (sample(), {})}, 3, 1)
-    assert [(v.steamid, v.event_ticks, v.kill_ticks) for v in kills] == [('a', (80, 100), (80, 100))]
+    assert [(v.steamid, v.event_ticks, v.kill_ticks) for v in kills] == [('a', (80, 100, 150), (80, 100))]
 
 
 def test_deaths_only_mode_is_no_longer_accepted():
@@ -231,3 +231,38 @@ def test_fallback_cannot_mix_old_clip_with_new_tick_context(tmp_path, monkeypatc
     monkeypatch.setattr(reel,'_camera_order',lambda *a:pytest.fail('mixed tick contexts must not reach replay planning'))
     with pytest.raises(RuntimeError,match='missing'):
         reel.run(cfg,'Test',[reel.ReelItem('test.dem','a',1,'kills_deaths')],fx={'camera':{'victim':True}})
+
+
+def test_old_kill_pov_clips_only_recapture_round_missing_death(tmp_path, monkeypatch):
+    from dataclasses import asdict
+    from povforge import reel_events
+    demo=tmp_path/'test.dem'
+    demo.write_bytes(b'demo')
+    cfg=Config(output_dir=tmp_path/'output')
+    data=sample()
+    data.deaths=[Death(70,'b','a','awp'),Death(118,'a','c','ak47'),Death(300,'b','a','awp')]
+    def job(name,segments):
+        path=pipeline.work_root(cfg)/name
+        (path/'clips').mkdir(parents=True)
+        plan=Plan(str(demo),'de_test',10,Player('a','A'),segments)
+        (path/'plan.json').write_text(json.dumps(plan.to_dict()))
+        for i in range(len(segments)):
+            (path/'clips'/f'clip_{i:03d}.mp4').write_bytes(b'fixture')
+        return path,plan
+    old,_=job('old',[Segment(1,0,110,'death'),Segment(2,210,345,'round_end')])
+    stat=demo.stat()
+    (old/'source.json').write_text(json.dumps(dict(demo=str(demo),size=stat.st_size,mtime=stat.st_mtime,
+        player='a',suffix='events',plan_options=asdict(cfg.plan))))
+    new,plan=job('new',[Segment(1,0,140,'death')])
+    monkeypatch.setattr(reel_events,'load_sources',lambda *a:{str(demo):(data,{})})
+    monkeypatch.setattr(reel_events,'probe',lambda *a:SimpleNamespace(duration=20,frames=1200,fps=60))
+    calls=[]
+    def make(cfg_,demo_,sid,rounds,**kw):
+        calls.append((rounds,kw['event_ticks']))
+        return plan,new
+    monkeypatch.setattr(pipeline,'make_plan',make)
+    monkeypatch.setattr(pipeline,'make_recording',lambda *a:[new/'clips/clip_000.mp4'])
+    monkeypatch.setattr(reel,'_plain_join',lambda cfg,title,order:order)
+    out=reel.run(cfg,'Retry',[reel.ReelItem(str(demo),'a',r,'kill_events') for r in (1,2)])
+    assert calls == [({1},[70,118])]
+    assert [span[0].parent.parent for span in out] == [new,old]
