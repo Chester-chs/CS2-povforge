@@ -316,9 +316,11 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
                 if mode in ('duel','coop'):
                     assert page.wait_for("document.querySelector('.camera-options') === null", 3)
                 else:
-                    assert page.wait_for("document.querySelector('.camera-options input.switch') !== null", 3)
-                    assert page.evaluate("!document.querySelector('.camera-options input.switch').disabled")
-                    assert page.evaluate("document.querySelector('.camera-options .row-main b').textContent") == '受害者视角'
+                    assert page.wait_for("document.querySelector('.camera-options input[aria-label=\"受害者视角\"]')?.getBoundingClientRect().height > 0", 3)
+                    assert page.evaluate("!document.querySelector('.camera-options input[aria-label=\"受害者视角\"]').disabled")
+                    assert page.evaluate("document.querySelector('.camera-options input[aria-label=\"显示击杀数\"]').getBoundingClientRect().height > 0")
+                    visible_radar = page.evaluate("document.querySelector('#reel-minimap').getBoundingClientRect().height > 0")
+                    assert visible_radar == (mode in ('kill_events', 'kills_deaths'))
             page.call('Emulation.setDeviceMetricsOverride', width=1264, height=812, deviceScaleFactor=1, mobile=False)
             page.evaluate("document.querySelector('.reel .back-library').click()")
             assert page.wait_for("visible('.library') && document.querySelector('.demo-card.selected')", 3)

@@ -27,7 +27,7 @@ app.customRounds=true;app.chosenRounds=[];assert.strictEqual(app.matchEstimate.s
 app.reel.sources=[{path:'x.dem',info,steamid:'a',opponent:'b'}];
 app.reel.items=[{path:'x.dem',steamid:'a',opponent:'b',round:1}];
 app.reel.content='kill_events';
-assert.strictEqual(app.reelEstimate.seconds,10,'merged 5s/3s windows span 3s through 13s');
+assert.strictEqual(app.reelEstimate.seconds,9,'the last kill at 10s ends the merged 3s to 12s window');
 assert.strictEqual(app.reelEstimate.segments,1);
 assert.match(app.weaponSummary(app.reel.items[0]),/AK-47/);
 assert.match(app.weaponSummary(app.reel.items[0]),/M4A4/);
@@ -44,7 +44,7 @@ app.reel.content='kills_deaths';
 info.recording_details.events.push({round:1,tick:180,time:18,attacker:'a',victim:'a',weapon:'world',pov:false});
 assert.doesNotMatch(app.weaponSummary(app.reel.items[0]),/Kills：[^；]*World/,'suicide is a death, not a kill');
 app.libraryVideos=Array.from({length:3},()=>({missing:false,duration:20,elapsed:80,size:20000000,
- profile:{mode:'kill_events',fps:60}}));
+ profile:{mode:'kill_events',fps:60,minimap:false}}));
 assert.match(app.estimateResources({seconds:20},'kill_events'),/1:04–1:36/);
 app.prefs.record_fps=144;assert.match(app.estimateResources({seconds:20},'kill_events'),/after 3/);
 '''
