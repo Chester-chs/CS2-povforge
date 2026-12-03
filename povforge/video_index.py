@@ -1,6 +1,7 @@
 """Event times in finished videos. Indexes are optional and bound to file identity."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import secrets
@@ -36,42 +37,90 @@ def clean(rows):
     return sorted(result,key=lambda e:e['at'])
 
 
-def write(video,events):
-    path=sidecar(video); temp=path.with_name(path.name+'.'+secrets.token_hex(8)+'.tmp')
+def _store(path, data):
+    temp = path.with_name(path.name + '.' + secrets.token_hex(8) + '.tmp')
     try:
-        st=Path(video).stat()
-        data={'version':1,'size':st.st_size,'mtime_ns':st.st_mtime_ns,'events':clean(events)}
-        body=json.dumps(data,ensure_ascii=False,allow_nan=False)
-        if len(body.encode('utf-8'))>MAX_BYTES: return
-        temp.write_text(body,encoding='utf-8')
+        body = json.dumps(data, ensure_ascii=False, allow_nan=False)
+        if len(body.encode('utf-8')) > MAX_BYTES:
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp.write_text(body, encoding='utf-8')
         temp.replace(path)
-    except (OSError,ValueError,TypeError):
-        pass  # A missing index must never discard a valid video.
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
     finally:
         try: temp.unlink(missing_ok=True)
         except OSError: pass
 
 
-def read(video):
-    data=_read_json(sidecar(video),{})
+def write(video, events):
+    """Stage an index with its working video until the final MP4 is published."""
     try:
-        st=Path(video).stat()
-        if not isinstance(data,dict) or data.get('version')!=1 or data.get('size')!=st.st_size or data.get('mtime_ns')!=st.st_mtime_ns:
-            return []
-        return clean(data.get('events'))
+        st = Path(video).stat()
     except OSError:
-        return []
+        return False
+    return _store(sidecar(video), {'version': 1, 'size': st.st_size, 'mtime_ns': st.st_mtime_ns,
+                                   'events': clean(events)})
 
 
-def relocate(old,new):
-    data=_read_json(sidecar(old),{})
+def _matches(data, st):
+    return (isinstance(data, dict) and data.get('version') == 1 and data.get('size') == st.st_size
+            and data.get('mtime_ns') == st.st_mtime_ns)
+
+
+def _index_name(video, st):
+    # Independent from the title and folder. Sample the video to separate unrelated
+    # exports with equal file size and timestamp without hashing gigabytes on open.
+    digest = hashlib.sha256(f'{st.st_size}:{st.st_mtime_ns}:'.encode())
+    with Path(video).open('rb') as stream:
+        digest.update(stream.read(4096))
+        stream.seek(max(0, st.st_size - 4096))
+        digest.update(stream.read(4096))
+    return digest.hexdigest() + '.json'
+
+
+def relocate(old, new, work=None):
+    """Archive a staged or legacy sidecar, removing it only after the index is stored."""
+    source = sidecar(old)
+    data = _read_json(source, None)
     try:
-        st=Path(new).stat()
-        if isinstance(data,dict) and data.get('version')==1 and data.get('size')==st.st_size and data.get('mtime_ns')==st.st_mtime_ns:
-            write(new,data.get('events',[]))
-        sidecar(old).unlink(missing_ok=True)
+        st = Path(new).stat()
+        if not _matches(data, st):
+            return False
+        work = Path(work) if work is not None else Path(new).parent / '工作文件'
+        target = work / '成片索引' / _index_name(new, st)
+        if not _store(target, data):
+            return False
+        source.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def read(video, work=None):
+    video = Path(video)
+    roots = [video.parent / '工作文件', video.parent.parent / '工作文件']
+    if work is not None:
+        roots.insert(0, Path(work))
+    try:
+        st = video.stat()
+        name = None
+        for root in dict.fromkeys(roots):
+            directory = root / '成片索引'
+            if directory.is_dir():
+                name = name or _index_name(video, st)
+                data = _read_json(directory / name, None)
+                if _matches(data, st):
+                    return clean(data.get('events'))
+        data = _read_json(sidecar(video), None)
+        if _matches(data, st):
+            if work is not None:
+                relocate(video, video, work)
+            return clean(data.get('events'))
     except OSError:
         pass
+    return []
 
 
 def record_events(job,demo,steamid):

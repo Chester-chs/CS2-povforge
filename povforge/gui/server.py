@@ -277,16 +277,14 @@ def _move_into(src: Path, folder: Path) -> Path:
     return dest
 
 
-def _move_video(video: Path, folder: Path) -> None:
-    """A video and the cover and description that share its name."""
-    extras = [video.with_suffix(x) for x in (".jpg", ".txt") if video.with_suffix(x).exists()]
-    dest = _move_into(video, folder)
+def _archive_video_files(video: Path, dest: Path, work: Path) -> None:
+    """Retain older upload materials and the time index when organizing finished videos."""
     from ..video_index import relocate
-    relocate(video,dest)
-    for e in extras:
-        target = dest.with_suffix(e.suffix)
-        if not target.exists():
-            e.replace(target)
+    relocate(video, dest, work)
+    for suffix in (".jpg", ".txt"):
+        extra = video.with_suffix(suffix)
+        if extra.is_file():
+            _move_into(extra, work / "投稿素材" / dest.stem)
 
 
 def rename_player_folder(prefs: dict, steamid: str, new: str) -> None:
@@ -373,13 +371,16 @@ def organize_existing(prefs: dict) -> str:
             parent = base.parent
             if (base / WORK_DIR_NAME).is_dir():
                 _move_into(base / WORK_DIR_NAME, parent)
+            for video in videos:
+                _archive_video_files(video, video, parent / WORK_DIR_NAME)
             prefs.setdefault("player_folders", {})[sid] = {"folder": base.name, "name": name}
             prefs["output"] = str(parent)
             print(f"Sorted by player: {base} is now {name}'s folder in {parent}", flush=True)
             return str(parent)
     moved = 0
     for v, (sid, name) in whose.items():
-        _move_video(v, base / player_folder(prefs, sid, name))
+        dest = _move_into(v, base / player_folder(prefs, sid, name))
+        _archive_video_files(v, dest, base / WORK_DIR_NAME)
         moved += 1
     if moved:
         print(f"Sorted by player: {moved} video(s) moved into player folders in {base}", flush=True)
@@ -1879,7 +1880,8 @@ def make_handler(app: App):
                     return self._json({'accepted':accepted})
                 if url.path == '/api/library/play':
                     from ..recordings import list_videos
-                    data=player.open(b.get('path'),list_videos(app_dir(),app.prefs)['items'])
+                    work = Path(app.prefs['output']) / WORK_DIR_NAME if app.prefs.get('output') else None
+                    data=player.open(b.get('path'),list_videos(app_dir(),app.prefs)['items'],work)
                     return self._json(data) if data else self._json({'error':'Video is unavailable.'},404)
                 if url.path == "/api/bye":
                     app.bye_at = time.time()

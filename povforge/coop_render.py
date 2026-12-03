@@ -185,7 +185,7 @@ def _publish(cfg, title, pieces, parts, work):
     destination = pipeline.videos_dir(cfg)
     destination.mkdir(parents=True, exist_ok=True)
     final = free_name(destination, safe_filename(title))
-    with reel._reel_destination(final) as staged:
+    with reel._reel_destination(final, pipeline.work_root(cfg)) as staged:
         subprocess.run([cfg.compose.ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
                         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(staged)],
                        check=True)

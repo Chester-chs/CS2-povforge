@@ -27,7 +27,7 @@ extra_setup = ""                 # extra console commands, e.g. "cl_hud_color 3;
 timeout_factor = 3.0
 
 [overlay]
-minimap = true
+minimap = true                    # native CS2 radar in Kill POV / Kills + deaths, rendered map in whole-match POV
 minimap_size = 360               # pixels at 1080p (scaled for other heights)
 show_enemies = false             # true = enemies on the minimap too
 keyboard = true

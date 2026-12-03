@@ -152,6 +152,11 @@ def cut_view(view: View, plan, clip: Path, actual: float, duration: float) -> tu
 
 def run_events(cfg, title, items, placeholder=False, fx=None):
     from . import reel
+    if items and items[0].mode in ("kill_events", "kills_deaths"):
+        cfg = replace(cfg, record=replace(cfg.record, native_radar=cfg.overlay.minimap))
+    job_suffix = "events-native" if cfg.record.native_radar else "events"
+    if placeholder:
+        job_suffix += "-preview"  # A grey preview must not satisfy a subsequent real capture.
     fx = effects.for_event_reel(fx)
     effects.check_music(fx)
     if items and items[0].mode == "duel":
@@ -185,7 +190,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None):
                     first = max(seg.start_tick, actual)
                     stop = min(seg.end_tick, actual + duration * plan.tickrate)
                     if any(first > v.start_tick + edge or
-                           (v.event_ticks[-1] == v.kill_ticks[-1] and stop < v.end_tick - edge)
+                           (v.event_ticks[-1] in v.kill_ticks and stop < v.end_tick - edge)
                            for v in group):
                         continue
                 try:
@@ -201,8 +206,8 @@ def run_events(cfg, title, items, placeholder=False, fx=None):
         if full is not None:
             plan = pipeline.load_plan(full)
             collect(full, plan, [full / 'clips' / f'clip_{i:03d}.mp4' for i in range(len(plan.segments))])
-        if remaining and items[0].mode == "kill_events":
-            for job in pipeline.recording_jobs(cfg, demo, sid, suffix='events'):
+        if remaining and items[0].mode in ("kill_events", "kills_deaths"):
+            for job in pipeline.recording_jobs(cfg, demo, sid, suffix=job_suffix):
                 plan = pipeline.load_plan(job)
                 collect(job, plan, [job / 'clips' / f'clip_{i:03d}.mp4' for i in range(len(plan.segments))],
                         cached_events=True)
@@ -210,7 +215,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None):
                     break
         if remaining:
             ticks = sorted({t for v in wanted if v.round in remaining for t in v.event_ticks})
-            plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix='events',
+            plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix=job_suffix,
                                            trim_to_kills=pace, event_ticks=ticks)
             collect(job, plan, pipeline.make_recording(cfg, job, placeholder))
     if any(v not in spans for v in views):

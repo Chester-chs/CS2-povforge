@@ -440,7 +440,8 @@ def test_existing_videos_sorted_by_player(tmp_path):
     prefs = {"output": str(out), "player_folders": {}}
     server.organize_existing(prefs)
     assert prefs["output"] == str(out) and prefs["organized"]
-    assert sorted(p.name for p in (out / "donk666").iterdir()) == ["donk666 高光集锦.mp4", "donk666_mirage.jpg", "donk666_mirage.mp4"]
+    assert sorted(p.name for p in (out / "donk666").iterdir()) == ["donk666 高光集锦.mp4", "donk666_mirage.mp4"]
+    assert (work / "投稿素材" / "donk666_mirage" / "donk666_mirage.jpg").read_text() == "x"
     assert [p.name for p in (out / "m0NESY").iterdir()] == ["m0NESY_dust2.mp4"]
 
 

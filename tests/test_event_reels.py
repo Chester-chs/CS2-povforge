@@ -239,6 +239,7 @@ def test_old_kill_pov_clips_only_recapture_round_missing_death(tmp_path, monkeyp
     demo=tmp_path/'test.dem'
     demo.write_bytes(b'demo')
     cfg=Config(output_dir=tmp_path/'output')
+    cfg.overlay.minimap=False  # Legacy fixtures were captured with the native radar hidden.
     data=sample()
     data.deaths=[Death(70,'b','a','awp'),Death(118,'a','c','ak47'),Death(300,'b','a','awp')]
     def job(name,segments):

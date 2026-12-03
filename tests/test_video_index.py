@@ -56,3 +56,40 @@ def test_recorded_event_metadata_and_publish_keep_index(tmp_path):
     video=job/'a.mp4';video.write_bytes(b'video');vi.write(video,[{'at':2,'kind':'kill'}])
     result=pipeline.publish(Config(output_dir=tmp_path/'out'),job,video)
     assert vi.read(result)==[{'at':2.0,'kind':'kill'}]
+    assert [p.name for p in result.parent.iterdir() if p.is_file()] == [result.name]
+    assert list(pipeline.work_root(Config(output_dir=result.parent)).rglob('*.json'))
+
+
+def test_legacy_index_moves_to_work_and_follows_the_video_across_renames(tmp_path):
+    from povforge import video_index as vi
+    player = tmp_path / 'player'
+    player.mkdir()
+    work = tmp_path / 'separate' / '工作文件'
+    video = player / 'match.mp4'
+    video.write_bytes(b'video')
+    events = [{'at':3.0, 'kind':'kill'}]
+    vi.write(video, events)
+    assert vi.relocate(video, video, work)
+    assert list(player.iterdir()) == [video]
+    renamed = video.rename(player / 'new title.mp4')
+    assert vi.read(renamed, work) == events
+    renamed.write_bytes(b'replaced video')
+    assert vi.read(renamed, work) == []
+
+
+def test_upload_materials_stay_in_the_job_folder(tmp_path, monkeypatch):
+    from povforge import extras, pipeline
+    from povforge.config import Config
+    cfg = Config(output_dir=tmp_path / 'output')
+    cfg.intro.date = '2026-01-01'
+    job = pipeline.work_root(cfg) / 'match'
+    job.mkdir(parents=True)
+    video = cfg.output_dir / 'match.mp4'
+    video.write_bytes(b'mp4')
+    cover, desc = job / 'cover.jpg', job / 'description.txt'
+    cover.write_bytes(b'jpg')
+    desc.write_text('upload description')
+    monkeypatch.setattr(extras, 'make_upload_kit', lambda *a: (cover, desc))
+    pipeline.make_extras(cfg, job, None, [], video, None)
+    assert [p for p in cfg.output_dir.iterdir() if p.is_file()] == [video]
+    assert cover.is_file() and desc.is_file()

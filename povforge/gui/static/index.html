@@ -662,6 +662,10 @@
         <div class="group-title"><h3 x-text="t('fxCamera')"></h3></div>
         <p class="hint below" x-text="t('cameraHelp')"></p>
         <div class="group">
+          <label class="row" x-show="['kill_events','kills_deaths'].includes(reel.content)">
+            <span class="row-main"><b x-text="t('nativeRadar')"></b><small x-text="t('nativeRadarHelp')"></small></span>
+            <input id="reel-minimap" class="switch" type="checkbox" x-model="prefs.minimap" @change="savePrefs()" :aria-label="t('nativeRadar')">
+          </label>
           <label class="row">
             <span class="row-main"><b x-text="t('showKillCounter')"></b><small x-text="t('killCounterHelp')"></small></span>
             <input class="switch" type="checkbox" x-model="fx.kill_counter" @change="fxChanged()" :aria-label="t('showKillCounter')">

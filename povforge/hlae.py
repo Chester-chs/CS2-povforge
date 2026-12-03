@@ -61,6 +61,7 @@ class RecordSettings:
     game_height: int = 0
     fit: str = "stretch"          # stretch | pad
     look_commands: list = field(default_factory=list)
+    native_radar: bool | None = None  # solo event reels explicitly select CS2's radar during capture
 
     def limit_output(self) -> None:
         from .media import bounded_size, bounded_fps
@@ -112,6 +113,8 @@ def for_player(s: RecordSettings, steamid: str, crosshair_code: str = "") -> Rec
 def quality_key(settings: RecordSettings) -> dict:
     """What a take's picture depends on. Plain takes keep the legacy keys."""
     key = {"width": settings.width, "height": settings.height, "fps": settings.fps}
+    if settings.native_radar:
+        key["native_radar"] = True
     if settings.game_width or settings.look_commands or settings.player_look:
         key["look"] = {"game": list(game_size(settings)), "fit": settings.fit,
                        "commands": list(settings.look_commands), "player_look": settings.player_look}
@@ -294,7 +297,7 @@ def setup_commands(s: RecordSettings) -> list[str]:
         "demo_timescale 1",
         "demo_ui_mode 0",                       # no demo playback bar
         f"cl_draw_only_deathnotices {1 if s.game_hud == 'killfeed' else 0}",
-        "cl_drawhud_force_radar -1",            # our minimap replaces the game radar
+        *(["cl_drawhud_force_radar -1"] if s.native_radar is None else []),
         "spec_show_xray 0",
         "mp_display_kill_assists 1",
         "cl_demo_predict 1",
@@ -316,6 +319,8 @@ def setup_commands(s: RecordSettings) -> list[str]:
     ]
     cmds += [c.strip() for c in s.extra_setup.split(";") if c.strip()]
     cmds += [c for c in s.look_commands if LOOK_COMMAND.fullmatch(c)]
+    if s.native_radar is not None:
+        cmds.append(f"cl_drawhud_force_radar {1 if s.native_radar else -1}")
     return cmds
 
 
@@ -612,8 +617,11 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         manifest_file.parent.mkdir(parents=True, exist_ok=True)
         demo = Path(plan.demo_path)
         stat = demo.stat()
+        capture_settings = asdict(s)
+        if not s.native_radar:
+            capture_settings.pop("native_radar")  # Keep existing hidden-radar and clutch shot signatures.
         identity = {"demo": str(demo.resolve()), "size": stat.st_size, "mtime": stat.st_mtime_ns,
-                    "tickrate": plan.tickrate, "settings": asdict(s), "mux_version": _MUX_VERSION,
+                    "tickrate": plan.tickrate, "settings": capture_settings, "mux_version": _MUX_VERSION,
                     "director": hashlib.sha256(Path(__file__).with_name("director.js").read_bytes()).hexdigest()}
         if movie:
             identity["movie"] = {"video": movie.video, "pickups": movie.pickups, "speed": movie.speed,

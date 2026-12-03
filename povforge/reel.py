@@ -2,8 +2,8 @@
 players, joined in the order the user picked.
 
 Each chosen round becomes one continuous piece, from a few seconds before
-its first kill to just after its last. Only the game picture is used (the game's own HUD stays; no minimap, keys,
-intro or captions). Each demo/player pair is planned and recorded on its own
+its first kill to just after its last. The game HUD is captured with the video.
+Each demo/player pair is planned and recorded on its own
 (one CS2 session per demo), only around the kills of the chosen rounds; the
 kill moments are then cut out and joined, with the effects chosen for the reel
 (see effects.py), or plainly when none were chosen.
@@ -304,7 +304,7 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
 
 
 @contextmanager
-def _reel_destination(final: Path):
+def _reel_destination(final: Path, work: Path):
     # Stage beside the destination: atomic publication also works across drives.
     fd, name = tempfile.mkstemp(dir=final.parent, prefix=".reel-", suffix=".tmp.mp4")
     os.close(fd)
@@ -313,7 +313,7 @@ def _reel_destination(final: Path):
         yield staged
         staged.replace(final)
         from .video_index import relocate
-        relocate(staged,final)
+        relocate(staged, final, work)
     finally:
         staged.unlink(missing_ok=True)
         from .video_index import sidecar
@@ -338,7 +338,7 @@ def _plain_join(cfg: Config, title: str, order: list) -> Path:
     pipeline.videos_dir(cfg).mkdir(parents=True, exist_ok=True)
     final = free_name(pipeline.videos_dir(cfg), safe_filename(title))
     _log("Joining the reel ...")
-    with _reel_destination(final) as staged:
+    with _reel_destination(final, pipeline.work_root(cfg)) as staged:
         subprocess.run([cfg.compose.ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
                         "-i", str(listing), "-c", "copy", "-movflags", "+faststart", str(staged)], check=True)
         if hasattr(order,'markers'):
@@ -373,7 +373,7 @@ def _with_effects(cfg: Config, title: str, order: list, fx: dict) -> Path:
     pipeline.videos_dir(cfg).mkdir(parents=True, exist_ok=True)
     final = free_name(pipeline.videos_dir(cfg), safe_filename(title))
     _log("Joining the reel ...")
-    with _reel_destination(final) as staged:
+    with _reel_destination(final, pipeline.work_root(cfg)) as staged:
         effects.build(moments, fx, staged, work, (cfg.record.width, cfg.record.height), cfg.record.fps,
                       cfg.compose, title=title, source_stats=stats)
     shutil.rmtree(work, ignore_errors=True)

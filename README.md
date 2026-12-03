@@ -85,7 +85,7 @@ In **Clutch teamwork**, the recorder opens a private configuration for each play
 - **Weapons per round:** round summaries show counts such as `AK-47 ×2 · M4A4 ×1`. Expand a round for event times, players, weapons and headshots. Head-to-head shows only the selected pair's encounters. Previously cached demos need one additional read for the new timing/weapon index, which is then reused.
 - **Video library:** open it from the sidebar to search by player, map or title, filter by mode, play videos and show their folders. Expand the arrow beside **Video library** to see player folders and video counts; select a folder to browse its contents, or click **Video library** for all videos. New results persist across restarts and queue clearing. Existing videos are discovered in configured output/player folders; their mode, map or duration may be unknown. Moved/deleted files are marked, without rerecording or changing the originals.
 
-Click **Play video** in the library, then jump to rounds, kills, deaths or replays using the event list and Previous/Next controls. Times follow the finished video, including cards, slow motion, transitions and victim replays. Keep the `.mp4.povforge.json` index beside the video when moving it. Older videos remain playable without an index; older source recordings may have incomplete event data. Use the system player if the format is unsupported.
+Click **Play video** in the library, then jump to rounds, kills, deaths or replays using the event list and Previous/Next controls. Times follow the finished video, including cards, slow motion, transitions and victim replays. The output folder contains the finished videos. Event indexes live under **工作文件/成片索引**. You can share just the MP4. Opening a video with a valid legacy sidecar moves the index into the work folder. Use the system player if the format is unsupported.
 
 **Check finished videos** is on by default. It checks video metadata/audio and samples 15 seconds each at the start, middle and end; videos up to 45 seconds are checked throughout. Open the library player and click reported timestamps to review possible black or frozen frames. Intentional still shots may be flagged; sampling cannot guarantee the entire movie is fault-free. Disable automatic checks or use **Check video** manually in the library. Checks run before the next recording, never delete movies or reparse Demos, and stay local. Changing the file invalidates its old report.
 
@@ -104,7 +104,9 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 
 **Kill POV** starts 5 seconds before a kill and keeps overlapping multikills continuous. Each sequence ends about 2 seconds after its last kill. If the player dies within 5 seconds of that kill, including exactly 5 seconds, the camera stays through the death and briefly holds. **Kills + deaths** keeps 3 seconds after an event by default. Highlights preserve the full time between the first and last kills and offer an adjustable pace.
 
-Enable **Show kill count** in the camera settings of these three modes to display **1K** below the radar on the first kill. The total increases on each main-view kill across rounds and maps. Opponent replays retain the current count.
+In **Kill POV** and **Kills + deaths**, turn on **Perspective replays → CS2 radar** to record the game's own radar in the main POV and opponent replays. Older recordings hid the radar. PovForge records the missing footage from the demo and retains the old cache.
+
+Enable **Show kill count** in the camera settings of these three modes to display **1K** on the first kill. The total increases on each main-view kill across rounds and maps. Opponent replays retain the current count. With the top-left minimap enabled, the count appears beneath it.
 
 Solo event reels always use the selected player's own first-person view. Posthumous grenade or fire kills are excluded because the attacker's living POV is no longer available; their death can still appear in **Kills + deaths**. A round with no supported events is rejected before recording. Across multiple demos, source-list order is preserved, with events ordered within each demo.
 
@@ -118,10 +120,10 @@ Opponent replays soften the white flash when a player is blinded. The timing of 
 
 - **Fixed 1080P output, with 24, 30, 60, 120, 144 or 240 FPS selectable from a menu.** Higher frame rates require more processing time and disk space. The game's HUD is kept and demo playback controls are hidden. Choose where finished videos are saved; by default a folder named after the player's in-game ID is created on first use and reused later.
 - **Whole-match overlays:** optional synchronized minimap, keyboard/mouse display, intro and round chapters. Keyboard information depends on the demo's data. FACEIT demos with a recognizable match ID can use a match-room intro; other demos can use a scoreboard.
-- **Highlight editing:** transitions, grading, slow motion, kill effects, titles and background music. Reels use the game picture and HUD without the whole-match minimap or keyboard overlay.
+- **Highlight editing:** transitions, grading, slow motion, kill effects, titles and background music. Kill POV and Kills + deaths can record the native CS2 radar.
 - **Reference effects:** import a local video or supported Bilibili/YouTube link, preview it, select up to 60 seconds and describe one effect. Review the proposal before applying it. Supported effects are template approximations; object-tracked effects such as a ring around a moving knife are not supported. Use a local file if a site blocks downloading.
 - **Music sync:** provide a song and optionally align a continuous excerpt with the final kill timeline. Beat/energy analysis does not guarantee every kill lands on a beat. Reference-video audio is not copied.
-- **Upload materials:** whole-match output can include a cover image, description and `chapters.txt` alongside the video.
+- **Upload materials:** the cover image, description and `chapters.txt` for a whole match are kept in its job folder under **工作文件**.
 
 ## How long does it take?
 

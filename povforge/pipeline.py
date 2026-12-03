@@ -65,7 +65,7 @@ def publish(cfg: Config, job: Path, made: Path) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     made.replace(dest)
     from .video_index import relocate
-    relocate(made,dest)
+    relocate(made, dest, work_root(cfg))
     rec.write_text(json.dumps({"video": dest.name}, ensure_ascii=False), encoding="utf-8")
     return dest
 
@@ -404,7 +404,7 @@ def _renderers(cfg: Config, plan: Plan):
     scale = cfg.record.height / 1080
     o = cfg.overlay
     minimap = keyboard = hud = None
-    if o.minimap:
+    if o.minimap and not cfg.record.native_radar:
         try:
             assets = get_map(plan.map_name)
             minimap = MinimapRenderer(assets.info, assets.radar, assets.radar_lower,
@@ -603,10 +603,6 @@ def make_extras(cfg: Config, job: Path, plan: Plan, clips: list[Path], final: Pa
             _log("Making the cover and description ...")
             cover, desc = extras.make_upload_kit(cfg, job, plan, clips, final,
                                                  cfg.intro.date or intro_date(cfg, job, load_meta(job)))
-            # next to the video, with the same name: video.mp4, video.jpg, video.txt
-            import shutil
-            cover = Path(shutil.copyfile(cover, final.with_suffix(".jpg")))
-            desc = Path(shutil.copyfile(desc, final.with_suffix(".txt")))
             _log(f"Cover: {cover.resolve()}")
             _log(f"Description: {desc.resolve()}")
         except Exception as e:

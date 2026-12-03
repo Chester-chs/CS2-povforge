@@ -10,7 +10,7 @@ class LibraryPlayer:
         self.lock=threading.Lock()
         self.sessions={}
 
-    def open(self,path,library):
+    def open(self,path,library,work=None):
         try:
             target=Path(path).resolve()
             row=next((v for v in library if Path(v['path']).resolve()==target and not v.get('missing')),None)
@@ -21,7 +21,7 @@ class LibraryPlayer:
                 while len(self.sessions)>=16: self.sessions.pop(next(iter(self.sessions)))
                 self.sessions[key]=(target,st.st_size,st.st_mtime_ns,time.monotonic())
             from .video_index import read
-            return {'src':'/api/library/video?id='+key,'events':read(target),'name':row.get('name',target.stem)}
+            return {'src':'/api/library/video?id='+key,'events':read(target,row.get('index_work') or work),'name':row.get('name',target.stem)}
         except (OSError,ValueError,TypeError):
             return None
 

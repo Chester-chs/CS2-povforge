@@ -56,7 +56,7 @@ def _read(root):
 
 def signature(prefs, mode):
     return {'fps': prefs.get('record_fps', 60), 'mode': mode,
-            'minimap': bool(prefs.get('minimap')) if mode == 'match' else False,
+            'minimap': bool(prefs.get('minimap')) if mode in ('match', 'kill_events', 'kills_deaths') else False,
             'keyboard': bool(prefs.get('keyboard')) if mode == 'match' else False}
 
 
@@ -81,6 +81,8 @@ def remember(root, item, prefs, elapsed):
             'maps': item.get('maps', [item.get('map') or '']), 'mode': mode, 'mtime': st.st_mtime, 'size': st.st_size,
             'duration': read_duration(video), 'elapsed': max(0, elapsed), 'profile': item.get('_record_profile') or signature(prefs, mode),
             'created': time.time()}
+        if prefs.get('output'):
+            row['index_work'] = str(Path(prefs['output']).resolve() / '工作文件')
         with _lock:
             data = [row] + [r for r in _read(root) if os.path.normcase(r['path']) != os.path.normcase(str(video))]
             root = Path(root); root.mkdir(parents=True, exist_ok=True)

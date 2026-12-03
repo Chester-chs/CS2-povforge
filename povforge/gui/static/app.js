@@ -44,6 +44,7 @@ const TEXT = {
     stylePlain: "不加效果", styleUnsaved: "{name}（未命名）", styleMix: "混搭", mixHelp: "也可以按项挑：每一项都来自你导入过的成片。",
     fromList: "来自 {list}",
     fxCamera: "视角重放",
+    nativeRadar: "游戏原版雷达", nativeRadarHelp: "录下 CS2 自带的小地图。切换后，缺少对应素材的回合会重新录制。",
     cameraHelp: "主画面始终使用所选玩家的第一人称视角。",
     cameraVictimAppend: "受害者视角", cameraVictimHelp: "为每次击杀额外录制对手阵亡前 5 秒和倒地后最多 3 秒的画面。观战镜头离开对手时直接接下一段。可在对应击杀后回放，也可统一放在片尾。",
     presetNameLabel: "给这组效果起个名字，存成你的预设", presetSaveRef: "存成预设", presetSaved: "已存为预设「{name}」，以后在上面的预设里直接选。",
@@ -182,6 +183,7 @@ const TEXT = {
     stylePlain: "No effects", styleUnsaved: "{name} (unnamed)", styleMix: "Mixed", mixHelp: "Or pick item by item; every choice comes from a video you imported.",
     fromList: "from {list}",
     fxCamera: "Perspective replays",
+    nativeRadar: "CS2 radar", nativeRadarHelp: "Capture the in-game radar. Rounds without matching footage are recorded again.",
     cameraHelp: "The main footage always uses the selected player's first-person view.",
     cameraVictimAppend: "Victim perspective", cameraVictimHelp: "Record each opponent from 5 seconds before death through up to 3 seconds afterward. When the spectator camera leaves the opponent, the next clip starts. Play each replay after its kill or collect them at the end.",
     presetNameLabel: "Name these effects to keep them as your preset", presetSaveRef: "Save preset", presetSaved: "Saved as \u201c{name}\u201d; pick it from the presets above any time.",
@@ -1304,9 +1306,10 @@ document.addEventListener("alpine:init", () => {
     },
     estimateResources(estimate, mode) {
       if (!estimate.seconds) return '';
+      const usesMinimap = ['match', 'kill_events', 'kills_deaths'].includes(mode);
       const samples = this.libraryVideos.filter(v => !v.missing && v.duration > 0 && v.elapsed > 0 && v.profile?.mode === mode &&
-        v.profile.fps === (this.prefs.record_fps || 60) && (mode !== 'match' ||
-          (v.profile.minimap === !!this.prefs.minimap && v.profile.keyboard === !!this.prefs.keyboard))).slice(0,10);
+        v.profile.fps === (this.prefs.record_fps || 60) && (!usesMinimap || v.profile.minimap === !!this.prefs.minimap) &&
+        (mode !== 'match' || v.profile.keyboard === !!this.prefs.keyboard)).slice(0,10);
       if (samples.length < 3) return this.lang === 'zh' ? '本机完成 3 次同类录制后，可估算制作耗时和成片大小。' : 'Time and output-size estimates become available after 3 similar recordings on this PC.';
       const rates = samples.map(v => v.elapsed/v.duration).sort((a,b)=>a-b), sizes = samples.map(v=>v.size/v.duration).sort((a,b)=>a-b);
       const low = estimate.seconds*rates[0]*.8, high = estimate.seconds*rates[rates.length-1]*1.2;
