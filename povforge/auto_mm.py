@@ -361,10 +361,7 @@ class Watcher:
                   "mode": mode, "opponent": "", "weapons": []} for r in rounds]
         from . import effects
         saved = effects.normalize(self.prefs.get("reel_fx"))
-        # Event reels keep only audio/camera choices, like the editor does.
-        fx = saved if mode == "kills" else {**effects.normalize(None),
-                                             **{k: saved[k] for k in ("camera", "music", "music_volume",
-                                                                      "music_start", "music_sync", "game_audio")}}
+        fx = saved if mode == "kills" else effects.for_event_reel(saved)
         if fx.get("music") and not Path(fx["music"]).is_file():
             # Unattended: record without the vanished track rather than failing the match.
             fx = {**fx, "music": "", "music_sync": False}

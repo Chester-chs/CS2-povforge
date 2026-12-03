@@ -30,6 +30,18 @@ class Death:
     weapon: str | None
     headshot: bool = False
     utility_kind: str | None = None
+    teamkill: bool | None = None
+
+    def is_frag(self, sides: dict[str, int] | None = None) -> bool:
+        if not self.attacker_steamid or self.attacker_steamid == self.victim_steamid:
+            return False
+        if self.teamkill is not None:
+            return not self.teamkill
+        if sides:
+            attacker = sides.get(self.attacker_steamid)
+            if attacker in (2, 3) and attacker == sides.get(self.victim_steamid):
+                return False
+        return True
 
     @property
     def weapon_key(self) -> str:

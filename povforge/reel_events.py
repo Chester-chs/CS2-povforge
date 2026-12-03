@@ -22,12 +22,12 @@ class View:
     kill_ticks: tuple[int, ...]
 
 
-def first_person_kills(deaths) -> list:
+def first_person_kills(deaths, sides=None) -> list:
     """Kills in one round for which the attacker still has their own POV."""
     died = {}
     for d in deaths:
         died[d.victim_steamid] = min(d.tick, died.get(d.victim_steamid, d.tick))
-    return [d for d in deaths if d.attacker_steamid and d.attacker_steamid != d.victim_steamid
+    return [d for d in deaths if d.is_frag(sides)
             and d.tick <= died.get(d.attacker_steamid, float('inf'))]
 
 
@@ -88,9 +88,12 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
         round_stop = event_round_end(data, r)
         ds = sorted((d for d in data.deaths if r.freeze_end_tick <= d.tick < round_stop), key=lambda d: d.tick)
         death = next((d.tick for d in ds if d.victim_steamid == item.steamid), None)
-        own_kills = first_person_kills(ds)
+        side = sides.get(item.round, {})
+        own_kills = first_person_kills(ds, side)
+        # A saved queue from an older version may include a round solely for a team kill.
+        friendly_only = any(d.attacker_steamid == item.steamid and d.victim_steamid != item.steamid
+                            and not d.is_frag(side) for d in ds)
         if item.mode == "duel":
-            side = sides.get(item.round, {})
             if (item.opponent not in ids or item.opponent == item.steamid
                     or side.get(item.steamid) not in (2, 3) or side.get(item.opponent) not in (2, 3)
                     or side[item.steamid] == side[item.opponent]):
@@ -99,7 +102,7 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
             supported = [d for d in ds if d in own_kills]
         else:
             ds = [d for d in ds if (item.mode == "kills_deaths" and d.victim_steamid == item.steamid)
-                  or (d.attacker_steamid == item.steamid and d.victim_steamid != item.steamid)]
+                  or (d.attacker_steamid == item.steamid and d.is_frag(side))]
             supported = [d for d in ds if d.victim_steamid == item.steamid or d in own_kills]
         if len(supported) != len(ds):
             from .reel import _log
@@ -107,6 +110,8 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
                  "the attacker's own first-person view is unavailable.")
         ds = supported
         if not ds:
+            if friendly_only and item.mode in ("kill_events", "kills_deaths"):
+                continue
             raise ValueError(f"Round {item.round} has no first-person events for the selected content mode.")
         solo = []
         for d in ds:
@@ -197,6 +202,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None):
                 except ValueError:
                     continue
                 # Accept a complete round from a single tick clock, including on retry.
+                pipeline.refresh_frag_index(job, plan, sources[demo][0])
                 spans.update(cuts)
                 contexts[(demo, sid, seg.round_number)] = job, plan
                 remaining.remove(seg.round_number)

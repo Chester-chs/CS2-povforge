@@ -7,7 +7,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .demo import DemoData
+from .demo import DemoData, event_round_end
 from .timeline import Track
 
 
@@ -28,14 +28,17 @@ def analyse(demo: DemoData, steamid: str, track: Track) -> list[RoundHighlight]:
     out = []
     deaths = sorted(demo.deaths, key=lambda d: d.tick)
     for r in demo.rounds:
-        in_round = [d for d in deaths if r.freeze_end_tick <= d.tick <= r.end_tick]
-        mine = [d for d in in_round if d.attacker_steamid == steamid and d.victim_steamid != steamid]
+        stop = event_round_end(demo, r)
+        in_round = [d for d in deaths if r.freeze_end_tick <= d.tick < stop]
+        mine = [d for d in in_round if d.attacker_steamid == steamid and d.is_frag()]
         h = RoundHighlight(r.number, len(mine), sum(1 for d in mine if d.headshot))
         me = track.player(steamid, r.freeze_end_tick)
         winner = demo.winners.get(r.end_tick)
         if me is not None and me.team in (2, 3):
             h.won = None if winner is None else winner == me.team
-            h.clutch = _clutch(in_round, steamid, me.team, track, r.freeze_end_tick) if h.won else 0
+            if h.won:
+                h.clutch = _clutch([d for d in in_round if d.tick <= r.end_tick],
+                                   steamid, me.team, track, r.freeze_end_tick)
         out.append(h)
     return out
 
@@ -51,14 +54,16 @@ def is_highlight(kills: int, clutch: int) -> bool:
 
 
 def round_table(rounds, deaths, winners: dict[int, int],
-                sides: dict[int, dict[str, int]]) -> dict[str, list[RoundHighlight]]:
+                sides: dict[int, dict[str, int]], *, event_ends=None) -> dict[str, list[RoundHighlight]]:
     """Kills, headshots and won clutches of every player in every round, from
     the deaths and who was alive on which side when the round started."""
     deaths = sorted(deaths, key=lambda d: d.tick)
     everyone = {sid for side in sides.values() for sid in side}
     table = {sid: [] for sid in everyone}
     for r in rounds:
-        alive = dict(sides.get(r.number, {}))
+        side = sides.get(r.number, {})
+        alive = dict(side)
+        stop = event_ends[r.number] if event_ends is not None else r.end_tick + 1
         winner = winners.get(r.end_tick)
         rows = {sid: RoundHighlight(r.number, 0, 0) for sid in everyone}
         last_alone: dict[str, int] = {}        # player -> enemies alive when they became the last one
@@ -73,14 +78,15 @@ def round_table(rounds, deaths, winners: dict[int, int],
 
         check_last()
         for d in deaths:
-            if not (r.freeze_end_tick <= d.tick <= r.end_tick):
+            if not (r.freeze_end_tick <= d.tick < stop):
                 continue
             a = d.attacker_steamid
-            if a in rows and a != d.victim_steamid and alive.get(a) != alive.get(d.victim_steamid, -1):
+            if a in rows and d.is_frag(side):
                 rows[a].kills += 1
                 rows[a].headshots += int(d.headshot)
-            alive.pop(d.victim_steamid, None)
-            check_last()
+            if d.tick <= r.end_tick:
+                alive.pop(d.victim_steamid, None)
+                check_last()
         for sid, row in rows.items():
             team = sides.get(r.number, {}).get(sid)
             if team is not None and winner is not None:

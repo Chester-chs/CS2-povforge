@@ -500,9 +500,11 @@ def task_looks(prefs: dict, item: dict, lookup=None) -> dict:
     return looks
 
 
-def folder_size(path: Path) -> int:
+def folder_size(path: Path, *, exclude: str | None = None) -> int:
     total = 0
-    for root, _dirs, files in os.walk(path):
+    for root, dirs, files in os.walk(path):
+        if Path(root) == path and exclude in dirs:
+            dirs.remove(exclude)
         for f in files:
             try:
                 total += os.path.getsize(os.path.join(root, f))
@@ -512,12 +514,23 @@ def folder_size(path: Path) -> int:
 
 
 def clean_work(prefs: dict) -> int:
-    """Delete the work folder (recordings kept for retries). Returns bytes freed."""
+    """Remove disposable recording data while keeping the published video indexes."""
+    from ..video_index import INDEX_DIR
     d = work_dir(prefs)
     if not d.is_dir() or d.name != WORK_DIR_NAME:
         return 0
-    size = folder_size(d)
-    shutil.rmtree(d, ignore_errors=True)
+    if d.is_symlink() or getattr(d, "is_junction", lambda: False)():
+        raise ValueError("The work folder is a link. Check the chosen output folder.")
+    size = folder_size(d, exclude=INDEX_DIR)
+    for child in d.iterdir():
+        if child.name == INDEX_DIR:
+            continue
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    if not any(d.iterdir()):
+        d.rmdir()
     return size
 
 
@@ -528,6 +541,7 @@ def is_demo(p: Path) -> bool:
 
 
 def find_demos(folders: list[str], limit: int = 40) -> list[dict]:
+    from ..demo import is_unpacked_copy
     seen, out = set(), []
     for folder in folders:
         d = Path(folder).expanduser()
@@ -537,7 +551,8 @@ def find_demos(folders: list[str], limit: int = 40) -> list[dict]:
             if not is_demo(p):
                 continue
             # a .dem unpacked next to its .dem.zst is the same demo
-            if p.suffix.lower() == ".dem" and any(p.with_name(p.name + s).exists() for s in (".zst", ".gz", ".bz2")):
+            if p.suffix.lower() == ".dem" and any(is_unpacked_copy(p, p.with_name(p.name + s))
+                                                   for s in (".zst", ".gz", ".bz2")):
                 continue
             key = str(p.resolve()).lower()
             if key in seen:
@@ -615,7 +630,7 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
         if death.victim_steamid in died:
             died[death.victim_steamid][i] = True
         a = death.attacker_steamid
-        if a in kills and a != death.victim_steamid:
+        if a in kills and death.is_frag():
             kills[a][i] += 1
     # kills, headshots and won clutches per round (for the highlight reel)
     table = {}
@@ -625,7 +640,8 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
         from ..demo import round_sides
         from ..highlights import round_table
         sides = round_sides(dem, d.rounds)
-        table = round_table(d.rounds, d.deaths, d.winners, sides)
+        table = round_table(d.rounds, d.deaths, d.winners, sides,
+                            event_ends={r.number: end for r, end in zip(d.rounds, ends)})
     except Exception as exc:
         # Keep the demo usable, but say so: without sides there are no duels,
         # victim replays, headshot or clutch counts.
@@ -1654,7 +1670,7 @@ class App:
     def _auto_inspect(self, path: str) -> dict:
         self.inspecting += 1
         try:
-            return inspect_isolated(path, Path(self.prefs["output"]), details=True)
+            return inspect_isolated(path, work_dir(self.prefs), details=True)
         finally:
             self.inspecting -= 1
 
@@ -1768,8 +1784,9 @@ def make_handler(app: App):
                 if url.path == "/api/job":
                     return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
                 if url.path == "/api/workfiles":
+                    from ..video_index import INDEX_DIR
                     d = work_dir(app.prefs)
-                    return self._json({"path": str(d), "bytes": folder_size(d) if d.is_dir() else 0})
+                    return self._json({"path": str(d), "bytes": folder_size(d, exclude=INDEX_DIR)})
                 if url.path == "/api/update":
                     return self._json(app.updater.status())
                 if url.path == "/api/setup":
@@ -1931,7 +1948,7 @@ def make_handler(app: App):
                         return self._json({"error": "not_a_demo"}, 400)
                     app.inspecting += 1
                     try:
-                        return self._json(inspect_isolated(path, Path(app.prefs["output"]), details=True,
+                        return self._json(inspect_isolated(path, work_dir(app.prefs), details=True,
                                                            coop=b.get("coop") is True))
                     finally:
                         app.inspecting -= 1
@@ -2077,7 +2094,7 @@ def make_handler(app: App):
                         app.job.reset()
                     return self._json(app.job.snapshot())
                 if url.path == "/api/workfiles/clean":
-                    if app.job.busy or any(i["state"] in ("queued", "running") for i in app.queue.snapshot()["items"]):
+                    if app.inspecting or app.job.busy or any(i["state"] in ("queued", "running") for i in app.queue.snapshot()["items"]):
                         return self._json({"error": "busy"}, 409)
                     freed = clean_work(app.prefs)
                     return self._json({"freed": freed, "bytes": 0, "path": str(work_dir(app.prefs))})

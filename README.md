@@ -142,7 +142,7 @@ POVForge temporarily applies recording settings. Before starting CS2, it backs u
 - **Interrupted recording:** close CS2 and wait for recording cleanup. If the app reports pending recovery, use **Restore now**. Restoration is blocked while CS2 or a recording job is active. Then retry the same job: completed compatible clips are reused and incomplete raw recordings are recorded again.
 - **CS2/HLAE cannot start:** check that Steam is open, CS2 and anti-cheat clients are closed, and the recording add-on is up to date. A CS2 update can require a newer HLAE.
 - **Reference link fails:** save the video yourself if permitted, then select the local file.
-- **Low disk space:** use work-file cleanup after finishing jobs. Saved match-list analysis survives, but recording plans, detailed position/key data and raw takes are deleted. Recording again requires rebuilding that data and recording the footage; preparation time varies by demo and PC. Normally saved finished videos are kept. Do not place original demos or files you want to keep inside the work-files directory.
+- **Low disk space** can be reclaimed by cleaning recording plans, positions, inputs and raw takes. Saved match-list analysis and published videos' round, kill, death and replay markers remain available. Recording again rebuilds the footage. Store your original demos outside the work-files directory.
 - **Updates:** use **Check for updates**, or install a newer `PovForge-Setup.exe` over the existing installation. Uninstall through Windows Settings → Apps.
 
 ## Optional: source installation and command line

@@ -83,9 +83,9 @@ const TEXT = {
     foldersTitle: "文件夹", demoFolderLabel: "从这里读取 demo", outputFolderLabel: "成片保存到", useFolders: "就用这两个",
     foldersHelp: "PovForge 会列出 demo 文件夹里的 demo，做好的视频放进保存文件夹。之后可以随时在这里或设置里更改。",
     hintFolders: "先选择 demo 和成片的文件夹",
-    workFiles: "工作文件", workUsed: "占用 {size}", workNone: "没有", open: "打开", clean: "清理", cleanSure: "确定删除？", cleaning: "正在清理…",
-    workHelp: "清理会删除录制计划、位置与按键等详细数据，以及原始录制片段。比赛列表的解析记录和正常保存的成片会保留；再次录制需要重新准备详细数据并录制画面。请勿把原始 Demo 或需要保留的文件放进「工作文件」目录。",
-    cleaned: "已清理 {size}", workBusy: "队列里还有录制任务，录完再清理。",
+    workFiles: "工作文件", workUsed: "可清理 {size}", workNone: "没有可清理的文件", open: "打开", clean: "清理", cleanSure: "确定删除？", cleaning: "正在清理…",
+    workHelp: "清理录制计划、位置与按键数据及原始片段。已发布视频的回合和击杀跳转标记会保留。再次录制需要重新准备素材。请把自己的 Demo 存在工作目录以外。",
+    cleaned: "已清理 {size}", workBusy: "请等比赛解析和录制任务完成后再清理。",
     settings: "设置", appearance: "外观", appAuto: "自动", appLight: "浅色", appDark: "深色", accent: "强调色", language: "语言",
     acc_blue: "蓝色", acc_purple: "紫色", acc_pink: "粉色", acc_red: "红色", acc_orange: "橙色", acc_yellow: "黄色", acc_green: "绿色", acc_graphite: "石墨色",
     checkUpdate: "检查更新", upChecking: "正在检查更新…", upCurrent: "已是最新版本", upCurrentBody: "PovForge {v} 是目前最新的版本。",
@@ -222,9 +222,9 @@ const TEXT = {
     foldersTitle: "Folders", demoFolderLabel: "Read demos from", outputFolderLabel: "Save videos to", useFolders: "Use these",
     foldersHelp: "PovForge lists the demos in the demo folder and puts finished videos in the save folder. You can change them here or in Settings any time.",
     hintFolders: "Choose your demo and video folders",
-    workFiles: "Work files", workUsed: "{size} used", workNone: "None", open: "Open", clean: "Clean up", cleanSure: "Delete them?", cleaning: "Cleaning…",
-    workHelp: "Cleaning removes recording plans, detailed positions and inputs, and raw clips. Match-list analysis and normally saved final videos remain. Recording again rebuilds the detailed data and captures new footage. Do not store original demos or files you want to keep inside the work folder.",
-    cleaned: "{size} freed", workBusy: "Recordings are still queued; clean up when they're done.",
+    workFiles: "Work files", workUsed: "{size} available to clean", workNone: "Nothing to clean", open: "Open", clean: "Clean up", cleanSure: "Delete them?", cleaning: "Cleaning…",
+    workHelp: "Cleanup removes recording plans, positions, inputs and raw clips. Published videos keep their round and kill markers. Recording again rebuilds the footage. Keep your own demos outside the work folder.",
+    cleaned: "{size} freed", workBusy: "Wait until demo analysis and queued recordings finish before cleaning up.",
     settings: "Settings", appearance: "Appearance", appAuto: "Auto", appLight: "Light", appDark: "Dark", accent: "Accent colour", language: "Language",
     acc_blue: "Blue", acc_purple: "Purple", acc_pink: "Pink", acc_red: "Red", acc_orange: "Orange", acc_yellow: "Yellow", acc_green: "Green", acc_graphite: "Graphite",
     checkUpdate: "Check for updates", upChecking: "Checking for updates…", upCurrent: "You're up to date", upCurrentBody: "PovForge {v} is the latest version.",
@@ -1246,7 +1246,7 @@ document.addEventListener("alpine:init", () => {
       return (info?.recording_details?.events || []).filter(e => e.round === item.round &&
         (mode === 'duel' ? (info.duels || []).some(d => d.tick === e.tick && d.attacker === e.attacker && d.victim === e.victim &&
           ((d.attacker === item.steamid && d.victim === item.opponent) || (d.victim === item.steamid && d.attacker === item.opponent)))
-          : (e.attacker === item.steamid && e.victim !== item.steamid && (mode === 'match' || mode === 'kills' || e.pov)) ||
+          : (e.attacker === item.steamid && e.victim !== item.steamid && !e.teamkill && (mode === 'match' || mode === 'kills' || e.pov)) ||
             ((mode === 'match' || mode === 'kills_deaths') && e.victim === item.steamid)));
     },
     get reelWeaponOptions() {

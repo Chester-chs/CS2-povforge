@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import json
 import hashlib
+import os
 import secrets
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pandas as pd
@@ -51,22 +54,63 @@ def job_dir_for(cfg: Config, demo: Path, player_name: str, suffix: str = "") -> 
     return work_root(cfg) / f"{demo.stem}__{safe_filename(player_name)}{'__' + suffix if suffix else ''}"
 
 
+def _write_json(path: Path, value) -> None:
+    temporary = path.with_name(f"{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        temporary.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def publish(cfg: Config, job: Path, made: Path) -> Path:
-    """Move a finished video out of the job folder into the output folder. A job
-    keeps the same name on later runs; a new job never overwrites another's video."""
+    """Publish a completed movie, replacing only a verified export of this job."""
+    from . import video_index
+    folder = videos_dir(cfg)
+    folder.mkdir(parents=True, exist_ok=True)
     rec = job / "published.json"
-    name = ""
-    if rec.exists():
+    try:
+        previous = json.loads(rec.read_text(encoding="utf-8"))
+        previous = previous if isinstance(previous, dict) else {}
+    except (OSError, ValueError):
+        previous = {}
+    # Stage on the destination's volume. Keep the source available throughout a failed copy.
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".povforge-") as temp:
+        staged = Path(temp) / made.name
         try:
-            name = json.loads(rec.read_text(encoding="utf-8")).get("video", "")
-        except Exception:
-            name = ""
-    dest = videos_dir(cfg) / name if name else free_name(videos_dir(cfg), made.stem)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    made.replace(dest)
-    from .video_index import relocate
-    relocate(made, dest, work_root(cfg))
-    rec.write_text(json.dumps({"video": dest.name}, ensure_ascii=False), encoding="utf-8")
+            os.link(made, staged)
+        except OSError:
+            shutil.copy2(made, staged)
+        name = previous.get("video")
+        owned = False
+        if isinstance(name, str) and Path(name).name == name and Path(name).suffix.lower() == ".mp4":
+            dest = folder / name
+            if not dest.is_symlink() and str(dest.resolve()) == previous.get("path"):
+                try:
+                    stamp = dest.stat()
+                    owned = (previous.get("inode") == stamp.st_ino
+                             and previous.get("key") == video_index.file_key(dest, stamp))
+                except OSError:
+                    pass
+        if owned:
+            staged.replace(dest)
+        else:
+            while True:
+                dest = free_name(folder, made.stem)
+                try:
+                    if os.name == "nt":
+                        staged.rename(dest)  # Windows rename fails if another export won this name.
+                    else:
+                        os.link(staged, dest)
+                    break
+                except FileExistsError:
+                    continue
+    video_index.relocate(made, dest, work_root(cfg), copied=True)
+    stamp = dest.stat()
+    publication = {"video": dest.name, "path": str(dest.resolve()), "inode": stamp.st_ino,
+                   "key": video_index.file_key(dest, stamp)}
+    _write_json(rec, publication)
+    made.unlink()
     return dest
 
 
@@ -77,6 +121,35 @@ def _log(msg: str) -> None:
 # --- plan ---------------------------------------------------------------------
 
 PLAN_VERSION = 1      # bump when make_plan's output changes, so saved plans are made again
+FRAG_INDEX_VERSION = "frag-index-v2"
+
+
+def _write_frag_index(job, demo, steamid, highlight_rows=None):
+    """Rebuild event metadata independently of the reusable game recordings."""
+    from .video_index import record_events
+    frags = [death for death in demo.deaths if death.attacker_steamid == steamid and death.is_frag()]
+    _write_json(job / "kills.json", [(d.tick, d.headshot) for d in frags])
+    _write_json(job / "victims.json", [(d.tick, d.victim_steamid) for d in frags])
+    events = record_events(job, demo, steamid)
+    if highlight_rows is None:
+        highlight_rows = list(highlights.load(job / "highlights.json").values())
+        for row in highlight_rows:
+            kills = [e for e in events if e["round"] == row.number and e["kind"] == "kill"]
+            row.kills = len(kills)
+            row.headshots = sum(e["headshot"] for e in kills)
+    _write_json(job / "highlights.json", [asdict(row) for row in highlight_rows])
+    (job / FRAG_INDEX_VERSION).touch()
+    return [d.tick for d in frags]
+
+
+def refresh_frag_index(job: Path, plan: Plan, demo=None) -> None:
+    if (job / FRAG_INDEX_VERSION).is_file():
+        return
+    if demo is None:
+        if not Path(plan.demo_path).is_file():
+            return  # Offline composition can still use its saved markers.
+        demo = load_demo(plan.demo_path)
+    _write_frag_index(job, demo, plan.player.steamid)
 
 
 def demo_stem(path: str | Path) -> str:
@@ -138,6 +211,14 @@ def _cache_job(cfg: Config, demo: Path, player, suffix: str, record: dict) -> Pa
     return job_dir_for(cfg, demo, f"{player.name}__{digest}", suffix)
 
 
+def _refresh_archive_path(cfg: Config, job: Path, plan: Plan, source: Path) -> None:
+    if source.suffix.lower() in (".bz2", ".gz", ".zst"):
+        current = str(prepare_demo(source, work_root(cfg) / "demos").resolve())
+        if current != plan.demo_path:
+            plan.demo_path = current
+            _write_json(job / "plan.json", plan.to_dict())
+
+
 def recording_jobs(cfg: Config, demo: str | Path, steamid: str, suffix: str):
     """Recordings of the same source revision, POV, recording mode and picture settings."""
     source = Path(demo).resolve()
@@ -167,6 +248,7 @@ def recording_jobs(cfg: Config, demo: str | Path, steamid: str, suffix: str):
                 # Older plans have no fingerprint: never match by filename alone.
                 matches = not suffix and Path(plan.demo_path).resolve() == source
             if matches:
+                _refresh_archive_path(cfg, f.parent, plan, source)
                 if settings is None:
                     code = hlae.demo_crosshair(plan.demo_path, steamid) if cfg.record.player_look else ""
                     settings = hlae.for_player(cfg.record, steamid, code)
@@ -208,6 +290,8 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     known = saved_plan(cfg, record)
     if known is not None:                      # read before: skip reading the demo again
         plan = load_plan(known)
+        _refresh_archive_path(cfg, known, plan, source)
+        refresh_frag_index(known, plan)
         _log(f"Using the earlier reading of {source.name} ({len(plan.segments)} clips)")
         return plan, known
     demo_path = prepare_demo(demo_path, work_root(cfg) / "demos")
@@ -225,15 +309,7 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     with open(job / "utility.pkl", "wb") as f:
         pickle.dump(load_utility(demo_path), f)
     track = Track(pos, keys)
-    kills = [[d.tick, d.headshot] for d in demo.deaths
-             if d.attacker_steamid == player.steamid and d.victim_steamid != player.steamid]
-    (job / "kills.json").write_text(json.dumps(kills), encoding="utf-8")
-    victims = [[d.tick, d.victim_steamid] for d in demo.deaths
-               if d.attacker_steamid == player.steamid and d.victim_steamid != player.steamid]
-    (job / "victims.json").write_text(json.dumps(victims), encoding="utf-8")
-    from .video_index import record_events
-    record_events(job,demo,player.steamid)
-    highlights.save(job / "highlights.json", highlights.analyse(demo, player.steamid, track))
+    kills = _write_frag_index(job, demo, player.steamid, highlights.analyse(demo, player.steamid, track))
     try:
         teams = load_scoreboard(demo_path, len(demo.rounds))
     except Exception as e:  # scoreboard is only for the intro card
@@ -273,7 +349,7 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
             expanded.append(seg)
         segments = expanded
     if trim_to_kills:
-        segments = trim_segments(segments, event_ticks if event_ticks is not None else [t for t, _ in kills],
+        segments = trim_segments(segments, event_ticks if event_ticks is not None else kills,
                                  demo.tickrate, *trim_to_kills)
     plan = Plan(str(demo_path.resolve()), demo.map_name, demo.tickrate, player, segments)
     victim_rounds(job, plan, demo)
@@ -335,7 +411,9 @@ def load_plan(job: Path) -> Plan:
     if not Path(plan.demo_path).exists():
         # the work folder was moved (e.g. when videos were sorted by player): the
         # unpacked demo is in the "demos" folder next to this job
-        moved = job.parent / "demos" / Path(plan.demo_path).name
+        old = Path(plan.demo_path)
+        relative = Path(old.parent.name) / old.name if old.parent.parent.name == "demos" else Path(old.name)
+        moved = job.parent / "demos" / relative
         if moved.exists():
             plan.demo_path = str(moved.resolve())
     return plan
@@ -351,7 +429,7 @@ def load_victims(job: Path, demo=None) -> list[tuple[int, str]]:
         demo = load_demo(plan.demo_path)
     victim_rounds(job, plan, demo)
     victims = [(d.tick, d.victim_steamid) for d in demo.deaths
-               if d.attacker_steamid == plan.player.steamid and d.victim_steamid != plan.player.steamid]
+               if d.attacker_steamid == plan.player.steamid and d.is_frag()]
     path.write_text(json.dumps(victims), encoding="utf-8")
     return victims
 
@@ -568,9 +646,10 @@ def resolve_intro_image(spec: str) -> Path | None:
 
 def make_video(cfg: Config, job: Path, clips: list[Path]) -> Path:
     cfg.record.limit_output()
+    plan = load_plan(job)
+    refresh_frag_index(job, plan)
     layers = make_overlays(cfg, job, clips)
     intro = make_intro_clip(cfg, job, clips)
-    plan = load_plan(job)
     hl = highlights.load(job / "highlights.json")
     titles = {sg.round_number: highlights.chapter_title(sg.round_number, hl.get(sg.round_number),
                                                          cfg.compose.chapter_lang)

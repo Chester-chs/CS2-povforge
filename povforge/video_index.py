@@ -8,6 +8,7 @@ import secrets
 from pathlib import Path
 
 MAX_BYTES=4*1024*1024
+INDEX_DIR = '成片索引'
 
 
 def sidecar(video):
@@ -69,7 +70,7 @@ def _matches(data, st):
             and data.get('mtime_ns') == st.st_mtime_ns)
 
 
-def _index_name(video, st):
+def file_key(video, st):
     # Independent from the title and folder. Sample the video to separate unrelated
     # exports with equal file size and timestamp without hashing gigabytes on open.
     digest = hashlib.sha256(f'{st.st_size}:{st.st_mtime_ns}:'.encode())
@@ -80,16 +81,19 @@ def _index_name(video, st):
     return digest.hexdigest() + '.json'
 
 
-def relocate(old, new, work=None):
+def relocate(old, new, work=None, *, copied=False):
     """Archive a staged or legacy sidecar, removing it only after the index is stored."""
     source = sidecar(old)
     data = _read_json(source, None)
     try:
         st = Path(new).stat()
         if not _matches(data, st):
-            return False
+            # A successful cross-volume copy may round the timestamp on the new filesystem.
+            if not copied or not _matches(data, Path(old).stat()) or data['size'] != st.st_size:
+                return False
+            data = {**data, 'mtime_ns': st.st_mtime_ns}
         work = Path(work) if work is not None else Path(new).parent / '工作文件'
-        target = work / '成片索引' / _index_name(new, st)
+        target = work / INDEX_DIR / file_key(new, st)
         if not _store(target, data):
             return False
         source.unlink(missing_ok=True)
@@ -107,9 +111,9 @@ def read(video, work=None):
         st = video.stat()
         name = None
         for root in dict.fromkeys(roots):
-            directory = root / '成片索引'
+            directory = root / INDEX_DIR
             if directory.is_dir():
-                name = name or _index_name(video, st)
+                name = name or file_key(video, st)
                 data = _read_json(directory / name, None)
                 if _matches(data, st):
                     return clean(data.get('events'))
@@ -128,16 +132,18 @@ def record_events(job,demo,steamid):
     names={p.steamid:p.name for p in demo.players}
     rows=[]
     for r in demo.rounds:
+        stop = event_round_end(demo,r)
         for d in demo.deaths:
-            if not r.freeze_end_tick<=d.tick<event_round_end(demo,r): continue
-            if d.attacker_steamid==steamid and d.victim_steamid!=steamid: kind='kill'
+            if not r.freeze_end_tick<=d.tick<stop: continue
+            if d.attacker_steamid==steamid and d.is_frag(): kind='kill'
             elif d.victim_steamid==steamid: kind='death'
             else: continue
             rows.append({'tick':d.tick,'round':r.number,'kind':kind,'player':names.get(steamid,steamid),
                          'victim':names.get(d.victim_steamid,d.victim_steamid or ''),
                          'weapon':d.weapon or '', 'headshot':bool(d.headshot)})
-    try: (Path(job)/'event-index.json').write_text(json.dumps(rows,ensure_ascii=False),encoding='utf-8')
-    except OSError: pass
+    if not _store(Path(job)/'event-index.json', rows):
+        raise OSError('Could not save the recording event index.')
+    return rows
 
 
 def source_markers(job,plan,round_number):

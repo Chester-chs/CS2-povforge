@@ -11,15 +11,16 @@ from .config import load_config
 
 
 def _cmd_inspect(args, cfg) -> None:
+    from .pipeline import work_root
+    work = Path(args.work) if args.work else work_root(cfg)
     if args.json:                       # what the app reads (it runs this in a child process)
         import json
         from .gui.server import inspect_demo
-        print(json.dumps(inspect_demo(args.demo, Path(args.work or cfg.output_dir)), ensure_ascii=False), flush=True)
+        print(json.dumps(inspect_demo(args.demo, work), ensure_ascii=False), flush=True)
         return
     from .demo import load_demo, prepare_demo
 
-    from .pipeline import work_root
-    d = load_demo(prepare_demo(args.demo, work_root(cfg) / "demos"))
+    d = load_demo(prepare_demo(args.demo, work / "demos"))
     print(f"Map: {d.map_name}   Rounds: {len(d.rounds)}   Length: {d.last_tick / d.tickrate / 60:.1f} min")
     print("Players:")
     for p in d.players:

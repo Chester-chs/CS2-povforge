@@ -239,6 +239,7 @@ def test_reel_run_records_extra_shots_and_publishes_real_composite(tmp_path, mon
                 [Segment(1, 640, 1024, "round_end")])
     (job / "plan.json").write_text(json.dumps(plan.to_dict()), encoding="utf-8")
     (job / "kills.json").write_text('[[896, false]]', encoding="utf-8")
+    (job / pipeline.FRAG_INDEX_VERSION).touch()  # This media fixture already has current game events.
     (job / "victims.json").write_text('[[896, "33"]]', encoding="utf-8")
     (job / "victim-rounds.json").write_text('{"1":{"start":256,"end":1200,"deaths":{"33":896}}}')
     (job / "recorded.json").write_text('{"r01": 640.0}', encoding="utf-8")

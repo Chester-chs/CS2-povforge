@@ -118,6 +118,7 @@ def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
     keep = [i for i, seg in enumerate(plan.segments) if seg.round_number in rounds and clips[i].exists()]
     if not keep:
         return {}
+    pipeline.refresh_frag_index(job, plan)
     sub = Plan(plan.demo_path, plan.map_name, plan.tickrate, plan.player, [plan.segments[i] for i in keep])
     sub_clips = [clips[i] for i in keep]
     kf = job / "kills.json"

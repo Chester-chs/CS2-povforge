@@ -11,8 +11,12 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+import gzip
+import bz2
+import hashlib
+from itertools import count
 import json
-import os
+import shutil
 import tempfile
 
 import numpy as np
@@ -100,12 +104,42 @@ def _flag(v) -> bool:
         return False
 
 
-def prepare_demo(path: str | Path, work_dir: Path | None = None) -> Path:
-    """Accept .dem, or compressed .dem.zst (FACEIT) / .dem.gz / .dem.bz2.
+def _archive_signature(path: Path) -> dict:
+    stat = path.stat()
+    return {"path": str(path.resolve()), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
 
-    Compressed demos are unpacked once, next to the original (or into
-    ``work_dir`` if that folder isn't writable); later runs reuse the file.
-    """
+
+def _matches_archive(out: Path, source: dict) -> bool:
+    try:
+        saved = json.loads(out.with_name(out.name + ".source.json").read_text(encoding="utf-8"))
+        stat = out.stat()
+        return (saved["source"] == source and stat.st_size > 0
+                and saved["output"] == [stat.st_size, stat.st_mtime_ns])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def is_unpacked_copy(raw: Path, archive: Path) -> bool:
+    """Only hide an adjacent raw demo when its provenance matches both files."""
+    try:
+        return _matches_archive(raw, _archive_signature(archive))
+    except OSError:
+        return False
+
+
+def _unpack_archive(path: Path, target: Path) -> None:
+    with path.open("rb") as src, target.open("wb") as dst:
+        if path.suffix.lower() == ".zst":
+            import zstandard
+            zstandard.ZstdDecompressor().copy_stream(src, dst)
+        else:
+            opener = gzip.open if path.suffix.lower() == ".gz" else bz2.open
+            with opener(src) as stream:
+                shutil.copyfileobj(stream, dst, 1 << 20)
+
+
+def prepare_demo(path: str | Path, work_dir: Path | None = None) -> Path:
+    """Reuse verified old extractions, and unpack new revisions into private cache folders."""
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix not in (".zst", ".gz", ".bz2"):
@@ -113,52 +147,44 @@ def prepare_demo(path: str | Path, work_dir: Path | None = None) -> Path:
     name = path.name[: -len(suffix)]
     if not name.lower().endswith(".dem"):
         name += ".dem"
-    stat = path.stat()
-    source = {"path": str(path.resolve()), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
-    for folder in (path.parent, work_dir):
-        if folder is None:
-            continue
-        out = folder / name
-        provenance = out.with_name(out.name + ".source.json")
+    source = _archive_signature(path)
+    for legacy in (path.with_name(name), Path(work_dir) / name if work_dir else None):
+        if legacy is not None and _matches_archive(legacy, source):
+            return legacy
+    key = hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()[:24]
+    local = path.parent / ".povforge-demos"
+    roots = (Path(work_dir), local) if work_dir else (local,)
+    for root in roots:
         try:
-            saved = json.loads(provenance.read_text(encoding="utf-8"))
-            stat = out.stat()
-            if (saved["source"] == source and stat.st_size > 0
-                    and saved["output"] == [stat.st_size, stat.st_mtime_ns]):
-                return out
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-        tmp = metadata_tmp = None
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            fd, temporary = tempfile.mkstemp(dir=folder, prefix=out.name + ".", suffix=".part")
-            os.close(fd)
-            tmp = Path(temporary)
-            with open(path, "rb") as src, open(tmp, "wb") as dst:
-                if suffix == ".zst":
-                    import zstandard
-                    zstandard.ZstdDecompressor().copy_stream(src, dst)
-                else:
-                    import bz2
-                    import gzip
-                    import shutil
-                    opener = gzip.open if suffix == ".gz" else bz2.open
-                    with opener(src) as z:
-                        shutil.copyfileobj(z, dst, 1 << 20)
-            tmp.replace(out)
-            stat = out.stat()
-            metadata_tmp = tmp.with_suffix(".json")
-            metadata_tmp.write_text(json.dumps({"source": source,
-                                                "output": [stat.st_size, stat.st_mtime_ns]}), encoding="utf-8")
-            metadata_tmp.replace(provenance)
-            return out
+            root.mkdir(parents=True, exist_ok=True)
+            for n in count():
+                folder = root / (key if not n else f"{key}-{n}")
+                out = folder / name
+                if folder.exists() or folder.is_symlink():
+                    if _matches_archive(out, source):
+                        return out
+                    continue
+                with tempfile.TemporaryDirectory(dir=root) as temp:
+                    stage = Path(temp) / "unpacked"
+                    stage.mkdir()
+                    extracted = stage / name
+                    _unpack_archive(path, extracted)
+                    if _archive_signature(path) != source:
+                        raise RuntimeError(f"The archive changed during extraction: {path.name}")
+                    stat = extracted.stat()
+                    (stage / (name + ".source.json")).write_text(json.dumps({
+                        "source": source, "output": [stat.st_size, stat.st_mtime_ns]}), encoding="utf-8")
+                    try:
+                        stage.rename(folder)
+                    except OSError:
+                        if _matches_archive(out, source):  # Another reader finished first.
+                            return out
+                        if folder.exists():
+                            continue
+                        raise
+                    return out
         except OSError:
             continue
-        finally:
-            if tmp is not None:
-                tmp.unlink(missing_ok=True)
-            if metadata_tmp is not None:
-                metadata_tmp.unlink(missing_ok=True)
     raise RuntimeError(f"Could not unpack {path}")
 
 
@@ -184,18 +210,24 @@ def _event_ticks(parser, name: str) -> list[int]:
 
 def _read_deaths(parser) -> list[Death]:
     try:
-        frame = parser.parse_event("player_death")
+        frame = parser.parse_event("player_death", player=["team_num"])
     except Exception:
-        return []
+        try:
+            frame = parser.parse_event("player_death")
+        except Exception:
+            return []
     deaths = []
     if frame is None:
         return deaths
     for row in frame.to_dict("records"):
         victim = _sid(row.get("user_steamid"))
         if victim:
-            deaths.append(Death(int(row["tick"]), victim, _sid(row.get("attacker_steamid")),
+            attacker = _sid(row.get("attacker_steamid"))
+            a, b = _int(row.get("attacker_team_num")), _int(row.get("user_team_num"))
+            friendly = (a == b and attacker != victim) if a in (2, 3) and b in (2, 3) else None
+            deaths.append(Death(int(row["tick"]), victim, attacker,
                                 row.get("weapon") if isinstance(row.get("weapon"), str) else None,
-                                bool(row.get("headshot") or False)))
+                                _flag(row.get("headshot")), teamkill=friendly))
 
     ambiguous = [i for i, death in enumerate(deaths) if death.weapon_filter is None]
     if not ambiguous:
@@ -292,8 +324,24 @@ def load_demo(path: str | Path, tickrate: float = DEFAULT_TICKRATE) -> DemoData:
     except Exception:
         pass
 
-    return DemoData(path, map_name, tickrate, last_tick, players, rounds, deaths, winners,
+    demo = DemoData(path, map_name, tickrate, last_tick, players, rounds, deaths, winners,
                     _event_ticks(parser, "round_start"))
+    if any(d.teamkill is None and d.is_frag() for d in deaths):
+        try:
+            sides = round_sides(path, rounds)
+        except Exception:
+            sides = {}
+        for r in rounds:
+            roster = sides.get(r.number, {})
+            if not roster:
+                continue
+            stop = event_round_end(demo, r)
+            for i, death in enumerate(deaths):
+                if (death.teamkill is None and r.freeze_end_tick <= death.tick < stop
+                        and death.attacker_steamid in roster and death.victim_steamid in roster):
+                    deaths[i] = replace(death, teamkill=death.attacker_steamid != death.victim_steamid
+                                       and roster[death.attacker_steamid] == roster[death.victim_steamid])
+    return demo
 
 
 MIN_PRESS_TICKS = 4  # show even the shortest tap for ~60 ms so it's visible

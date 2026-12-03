@@ -3,7 +3,7 @@ from .demo import event_round_end
 from .planner import plan_segments
 from .reel_events import first_person_kills
 
-VERSION = 2
+VERSION = 3
 
 
 def build(demo):
@@ -18,8 +18,8 @@ def build(demo):
             events.append({'round': r.number, 'tick': d.tick, 'time': (d.tick-r.freeze_end_tick)/demo.tickrate,
                 'attacker': d.attacker_steamid, 'victim': d.victim_steamid,
                 'weapon': d.weapon or '', 'weapon_filter': d.weapon_filter,
-                'headshot': bool(d.headshot), 'pov': d in supported,
-                'posthumous': bool(d.attacker_steamid and d.attacker_steamid != d.victim_steamid and d not in supported)})
+                'headshot': bool(d.headshot), 'teamkill': bool(d.teamkill), 'pov': d in supported,
+                'posthumous': d.is_frag() and d not in supported})
     seconds = {}
     for p in demo.players:
         segments = plan_segments(demo.rounds, demo.deaths, p.steamid, demo.tickrate, demo.last_tick)

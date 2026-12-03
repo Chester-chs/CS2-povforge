@@ -12,8 +12,14 @@ def test_rounds_spec():
 
 
 def test_unpacked_dem_next_to_zst_is_listed_once(tmp_path):
-    (tmp_path / "1-abcdef12-x.dem.zst").write_bytes(b"x")
-    (tmp_path / "1-abcdef12-x.dem").write_bytes(b"x")
+    import json
+    archive = tmp_path / "1-abcdef12-x.dem.zst"
+    raw = tmp_path / "1-abcdef12-x.dem"
+    archive.write_bytes(b"x")
+    raw.write_bytes(b"x")
+    (tmp_path / (raw.name + ".source.json")).write_text(json.dumps({
+        "source": {"path": str(archive.resolve()), "size": 1, "mtime_ns": archive.stat().st_mtime_ns},
+        "output": [1, raw.stat().st_mtime_ns]}))
     (tmp_path / "other.dem").write_bytes(b"x")
     (tmp_path / "notes.txt").write_text("x")
     names = sorted(d["name"] for d in server.find_demos([str(tmp_path)]))

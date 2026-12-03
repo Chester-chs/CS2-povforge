@@ -148,7 +148,7 @@ def write_chapter_files(plan: Plan, chs: list[tuple[float, float, str]], job_dir
 def free_name(folder: Path, stem: str, ext: str = ".mp4") -> Path:
     """folder/stem.ext, or 'stem (2).ext', ... if that is taken."""
     out, n = folder / f"{stem}{ext}", 2
-    while out.exists():
+    while out.exists() or out.is_symlink():
         out, n = folder / f"{stem} ({n}){ext}", n + 1
     return out
 
