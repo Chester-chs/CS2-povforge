@@ -31,6 +31,19 @@ def first_person_kills(deaths) -> list:
             and d.tick <= died.get(d.attacker_steamid, float('inf'))]
 
 
+def _finish_kill_views(views, death, round_stop, rate):
+    """Trim only after merging kills so the middle of a multikill stays continuous."""
+    for i, view in enumerate(views):
+        last = view.kill_ticks[-1]
+        end = min(view.end_tick, last + max(1, round(2 * rate)))
+        anchors = view.event_ticks
+        if i == len(views) - 1 and death is not None and 0 <= death - last <= 5 * rate:
+            # Include the death as a required recording anchor, including for old caches.
+            anchors = tuple(sorted(set((*anchors, death))))
+            end = min(round_stop, death + max(1, round(0.5 * rate)))
+        views[i] = replace(view, end_tick=end, event_ticks=anchors)
+
+
 def duel_events(demo, sides: dict) -> list[dict]:
     """Only opposing-team kills; halftime CT/T changes are resolved per round."""
     out = []
@@ -74,6 +87,7 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
             raise ValueError("The selected player or round is absent from this demo.")
         round_stop = event_round_end(data, r)
         ds = sorted((d for d in data.deaths if r.freeze_end_tick <= d.tick < round_stop), key=lambda d: d.tick)
+        death = next((d.tick for d in ds if d.victim_steamid == item.steamid), None)
         own_kills = first_person_kills(ds)
         if item.mode == "duel":
             side = sides.get(item.round, {})
@@ -110,9 +124,11 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
                     prev = solo[-1]
                     solo[-1] = replace(prev, end_tick=max(b, prev.end_tick),
                                        event_ticks=tuple(sorted(set(prev.event_ticks + view.event_ticks))),
-                                       kill_ticks=tuple(sorted(set(prev.kill_ticks + kills))))
+                                       kill_ticks=prev.kill_ticks + kills)
                 else:
                     solo.append(view)
+        if item.mode == "kill_events":
+            _finish_kill_views(solo, death, round_stop, data.tickrate)
         if item.weapons:
             matching={d.tick for d in ds if d.attacker_steamid==item.steamid and
                       (d.weapon or '').lower().removeprefix('weapon_') in item.weapons}
@@ -151,36 +167,50 @@ def run_events(cfg, title, items, placeholder=False, fx=None):
     spans, contexts = {}, {}
     for n, ((demo, sid), wanted) in enumerate(grouped.items(), 1):
         reel._log(f"Reel source {n}/{len(grouped)}: {Path(demo).name}")
-        rounds = {v.round for v in wanted}
+        remaining = {v.round for v in wanted}
 
-        def collect(job, plan, clips):
+        def collect(job, plan, clips, *, cached_events=False):
             starts = actual_starts(job)
             for i, seg in enumerate(plan.segments):
-                if seg.round_number not in rounds or i >= len(clips) or not clips[i].exists():
+                if seg.round_number not in remaining or i >= len(clips) or not clips[i].exists():
                     continue
                 actual = starts.get(clip_id(seg), float(seg.start_tick))
-                duration = probe(clips[i], cfg.compose.ffmpeg).duration
-                for v in (v for v in wanted if v.round == seg.round_number):
-                    try:
-                        span = cut_view(v, plan, clips[i], actual, duration)
-                    except ValueError:
+                info = probe(clips[i], cfg.compose.ffmpeg)
+                duration = info.frames / info.fps if getattr(info, 'fps', 0) else info.duration
+                group = [v for v in wanted if v.round == seg.round_number]
+                if cached_events:
+                    # Other event selections may start late or end mid-action. Allow
+                    # a shorter death hold only if the actual death is on screen.
+                    edge = 2 * plan.tickrate / cfg.record.fps
+                    first = max(seg.start_tick, actual)
+                    stop = min(seg.end_tick, actual + duration * plan.tickrate)
+                    if any(first > v.start_tick + edge or
+                           (v.event_ticks[-1] == v.kill_ticks[-1] and stop < v.end_tick - edge)
+                           for v in group):
                         continue
-                    spans[v] = span
-                    contexts[(demo, sid, v.round)] = job, plan
+                try:
+                    cuts = {v: cut_view(v, plan, clips[i], actual, duration) for v in group}
+                except ValueError:
+                    continue
+                # Accept a complete round from a single tick clock, including on retry.
+                spans.update(cuts)
+                contexts[(demo, sid, seg.round_number)] = job, plan
+                remaining.remove(seg.round_number)
 
         full = pipeline.whole_match_job(cfg, demo, sid)
         if full is not None:
             plan = pipeline.load_plan(full)
             collect(full, plan, [full / 'clips' / f'clip_{i:03d}.mp4' for i in range(len(plan.segments))])
-        missing = [v for v in wanted if v not in spans]
-        if missing:
-            missing_rounds = {v.round for v in missing}
-            # Keep each round from one recording so victim-replay tick mapping stays consistent.
-            for view in wanted:
-                if view.round in missing_rounds:
-                    spans.pop(view, None)
-            ticks = sorted({t for v in wanted if v.round in missing_rounds for t in v.event_ticks})
-            plan, job = pipeline.make_plan(cfg, demo, sid, missing_rounds, job_suffix='events',
+        if remaining and items[0].mode == "kill_events":
+            for job in pipeline.recording_jobs(cfg, demo, sid, suffix='events'):
+                plan = pipeline.load_plan(job)
+                collect(job, plan, [job / 'clips' / f'clip_{i:03d}.mp4' for i in range(len(plan.segments))],
+                        cached_events=True)
+                if not remaining:
+                    break
+        if remaining:
+            ticks = sorted({t for v in wanted if v.round in remaining for t in v.event_ticks})
+            plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix='events',
                                            trim_to_kills=pace, event_ticks=ticks)
             collect(job, plan, pipeline.make_recording(cfg, job, placeholder))
     if any(v not in spans for v in views):

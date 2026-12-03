@@ -295,7 +295,10 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                 if choice["placement"] == "end":
                     replays.append(replay)
                 else:
-                    insertions.append(((shot["focus"] - actual) / tickrate + 1 / cfg.record.fps, replay))
+                    at = (shot["focus"] - actual) / tickrate + 1 / cfg.record.fps
+                    if items[0].mode == "kill_events" and kills and shot["focus"] == round(actual + (a + kills[-1]) * tickrate):
+                        at = b  # Finish the last frag, including a close death, before replaying it.
+                    insertions.append((at, replay))
         result.extend(camera.interleave_replays(span, insertions, cfg.record.fps))
     return index_order(result+replays,windows,contexts)
 

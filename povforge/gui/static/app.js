@@ -19,7 +19,8 @@ const TEXT = {
     popupRadius: "弹出窗口圆角", popupRadiusHelp: "调整软件内的对话框，不改变 Windows 系统窗口。", appearancePreview: "弹窗预览", appearanceExample: "比赛已准备好，可以开始选择选手。",
     aboutDescription: "开源的 CS2 Demo 视频制作工具。将比赛回放制作成第一人称 POV、事件片段或高光集锦。",
     aboutResources: "项目资源", sourceCode: "源代码", userGuide: "使用指南", thirdParty: "开源组件", releaseNotes: "版本记录", updatesLabel: "软件更新", aboutUpdateHelp: "从 GitHub 官方项目发布页检查和安装更新。", aboutVersion: "当前版本 {v}",
-    modeKillsHelp: "只收录所选选手的击杀，始终使用本人第一人称，按回合和时间排列，相邻片段自动合并。",
+    modeKillsHelp: "相邻击杀连续播放，末杀后约 2 秒切走。如果选手在 5 秒内阵亡，保持本人视角直到倒地。",
+    showKillCounter: "显示击杀数", killCounterHelp: "每次击杀时在雷达下方加 1，跨回合和地图累计。",
     modeKillsDeathsHelp: "收录所选选手的击杀与死亡，始终使用本人第一人称，按回合和时间排列，相邻片段自动合并。",
     modeDuelHelp: "选择两名对手，收录双方互相击杀的交手；每次先播放 A 的第一人称，再播放 B 的第一人称。",
     oneDemoFolder: "建议把所有 Demo 统一保存在一个固定文件夹，例如「CS2 Demo」。以后下载的新比赛也放进去，方便集中查找。",
@@ -156,7 +157,8 @@ const TEXT = {
     popupRadius: "Dialog corner radius", popupRadiusHelp: "Changes in-app dialogs, not Windows system windows.", appearancePreview: "Dialog preview", appearanceExample: "Your match is ready. Choose a player to continue.",
     aboutDescription: "An open-source CS2 Demo video tool. Turn match replays into first-person POVs, event clips and highlight reels.",
     aboutResources: "Project resources", sourceCode: "Source code", userGuide: "User guide", thirdParty: "Open-source components", releaseNotes: "Release history", updatesLabel: "Software updates", aboutUpdateHelp: "Check and install releases from the official GitHub project.", aboutVersion: "Current version {v}",
-    modeKillsHelp: "Only the selected player's kills, in their own first person. Ordered by round and time, with adjacent moments merged.",
+    modeKillsHelp: "Nearby kills play continuously. Cut about 2 seconds after the last kill, or follow the player through their death if it comes within 5 seconds.",
+    showKillCounter: "Show kill count", killCounterHelp: "Count each kill below the radar, continuing across rounds and maps.",
     modeKillsDeathsHelp: "The selected player's kills and deaths, in their own first person. Ordered by round and time, with adjacent moments merged.",
     modeDuelHelp: "Choose two opponents and their mutual-kill encounters. Each encounter shows A's first-person view, then B's.",
     oneDemoFolder: "We recommend keeping all demos in one dedicated folder, such as CS2 Demo. Save future downloads there too, so every match is easy to find.",
@@ -1238,6 +1240,14 @@ document.addEventListener("alpine:init", () => {
         if (mode !== 'duel' && prev && a <= prev.end) { prev.end=Math.max(b,prev.end);prev.events.push(e); }
         else windows.push({start:a,end:b,events:[e]});
       }
+      if (mode === 'kill_events' && windows.length) {
+        const death = info.recording_details.events.find(e => e.round === item.round && e.victim === item.steamid);
+        for (const w of windows) {
+          const kill = w.events.at(-1).time;
+          const close = w === windows.at(-1) && death && death.time >= kill && death.time-kill <= 5;
+          w.end = Math.min(end, close ? death.time + 0.5 : kill + 2);
+        }
+      }
       const selected=this.reel.weapons || [];
       return !selected.length ? windows : windows.filter(w => w.events.some(e =>
         (mode === 'duel' || e.attacker === item.steamid) && e.attacker !== e.victim && e.pov &&
@@ -1313,9 +1323,10 @@ document.addEventListener("alpine:init", () => {
     async startReel(watch) {
       const wasRunning = this.job.state === "running";
       const effects = this.chronologicalReel ? { ...this.fxDefaults(),
-        ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "game_audio"]
+        ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "game_audio", "kill_counter"]
           .filter(k => this.fx?.[k] !== undefined).map(k => [k, this.fx[k]])) } : { ...this.fx };
       effects.camera = this.cameraSettings(effects.camera);
+      effects.kill_counter = ['kills','kill_events','kills_deaths'].includes(this.reel.content) && effects.kill_counter === true;
       if (this.reel.content === "duel") effects.camera.victim = false;
       if (this.reel.content === 'coop') {
         effects.camera.placement = 'end';
@@ -1344,7 +1355,7 @@ document.addEventListener("alpine:init", () => {
     },
     // the parts of the effects that make a look (not the music file or the texts)
     fxLook(fx) {
-      const skip = new Set(["music", "music_volume", "music_start", "music_sync", "game_audio", "intro_text", "intro_sub", "outro_text", "grade_match", "camera"]);
+      const skip = new Set(["music", "music_volume", "music_start", "music_sync", "game_audio", "intro_text", "intro_sub", "outro_text", "grade_match", "camera", "kill_counter"]);
       const full = { ...this.fxDefaults(), ...fx };
       return JSON.stringify(Object.keys(full).filter(k => !skip.has(k)).sort().map(k => [k, full[k]]));
     },
@@ -1357,7 +1368,7 @@ document.addEventListener("alpine:init", () => {
     },
     keepOwn() {
       const f = this.fx || {};
-      return { music: f.music || "", music_volume: f.music_volume ?? 0.8, music_start: f.music_start || 0, music_sync: f.music_sync === true, game_audio: f.game_audio || "keep",
+      return { music: f.music || "", music_volume: f.music_volume ?? 0.8, music_start: f.music_start || 0, music_sync: f.music_sync === true, game_audio: f.game_audio || "keep", kill_counter: f.kill_counter === true,
                intro_text: f.intro_text || "", intro_sub: f.intro_sub || "", outro_text: f.outro_text || "" };
     },
     applyPreset(key) {
@@ -1365,7 +1376,7 @@ document.addEventListener("alpine:init", () => {
       const mine = (this.prefs.fx_presets || []).find(p => "my:" + p.name === key);
       const own = this.keepOwn();
       const texts = { intro_text: own.intro_text, intro_sub: own.intro_sub, outro_text: own.outro_text,
-                      music: own.music, music_volume: own.music_volume, music_start: own.music_start, music_sync: own.music_sync, game_audio: own.game_audio };
+                      music: own.music, music_volume: own.music_volume, music_start: own.music_start, music_sync: own.music_sync, game_audio: own.game_audio, kill_counter: own.kill_counter };
       this.fx = mine ? { ...this.fxDefaults(), ...mine.fx, ...texts } : { ...this.fxDefaults(), ...texts };
       this.fx.camera = camera;
       this.fxPreset = mine ? key : "plain"; this.saveFx();

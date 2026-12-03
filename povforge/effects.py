@@ -68,6 +68,7 @@ DEFAULTS: dict = {
     "transition": "cut", "transition_seconds": 0.4, "transitions": {},
     "kill_slowmo": False, "slowmo_speed": 0.5, "kill_zoom": False, "kill_flash": False,
     "kill_shake": False, "kill_scope": "all",
+    "kill_counter": False,
     "grade": "none", "grade_match": None, "letterbox": False,
     "outro": "none", "outro_text": "", "outro_seconds": 2.0,
     "music": "", "music_volume": 0.8, "music_start": 0.0, "music_sync": False, "game_audio": "keep",
@@ -106,6 +107,7 @@ def normalize(fx: dict | None) -> dict:
                           if str(k).lstrip("-").isdigit() and v in TRANSITIONS}
     for k in ("kill_slowmo", "kill_zoom", "kill_flash", "kill_shake", "letterbox", "music_sync"):
         out[k] = bool(out[k])
+    out["kill_counter"] = out["kill_counter"] is True
     out["intro_seconds"] = _num(out["intro_seconds"], 1.0, 6.0, 2.5)
     out["outro_seconds"] = _num(out["outro_seconds"], 1.0, 6.0, 2.0)
     out["transition_seconds"] = _num(out["transition_seconds"], 0.1, 1.5, 0.4)
@@ -126,7 +128,7 @@ def for_event_reel(fx: dict | None) -> dict:
     """Event modes expose audio and victim replays, without hidden highlight styles."""
     source = normalize(fx)
     return normalize({k: source[k] for k in (
-        "camera", "music", "music_volume", "music_start", "music_sync", "game_audio")})
+        "camera", "music", "music_volume", "music_start", "music_sync", "game_audio", "kill_counter")})
 
 
 class MissingMusic(ValueError, FileNotFoundError):
@@ -397,9 +399,40 @@ def _seconds(path: Path | None, fps: int, ffmpeg: str) -> float:
     return probe(path, ffmpeg).frames / fps if path else 0.0
 
 
+def _counter_filters(initial: int, times: list[float], fps: float, height: int) -> list[str]:
+    """Show the new total on the first output frame at or after each kill."""
+    states = {0: initial}
+    for count, at in enumerate(sorted(times), start=initial + 1):
+        states[math.ceil(at * fps - 1e-8)] = count
+    if not any(states.values()):
+        return []
+    from .overlay import font
+    size = max(10, round(height * 0.083))
+    path = Path("C:/Windows/Fonts/arialbd.ttf")
+    font_path = path if path.is_file() else getattr(font(size), "path", None)
+    face = "font='Sans Bold'"
+    if font_path:
+        escaped = Path(font_path).as_posix().replace(":", r"\:")
+        face = f"fontfile='{escaped}'"
+    shadow = max(1, round(height / 480))
+    style = (f"drawtext={face}:fontsize={size}:fontcolor=white@0.96:"
+             f"borderw={max(1, round(height/900))}:bordercolor=black@0.45:"
+             f"shadowx={shadow}:shadowy={shadow}:shadowcolor=black@0.55:"
+             "x=w*0.112-text_w/2:y=h*0.34")
+    filters = []
+    frames = list(states)
+    for i, start in enumerate(frames):
+        if states[start]:
+            enable = f"gte(n,{start})"
+            if i + 1 < len(frames):
+                enable += f"*lt(n,{frames[i + 1]})"
+            filters.append(f"{style}:text='{states[start]}K':enable='{enable}'")
+    return filters
+
+
 def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tuple[int, int], fps: int,
                   s: ComposeSettings, head: float, tail: float, first: bool, last: bool,
-                  grade: str) -> Rendered:
+                  grade: str, initial_kills: int = 0) -> Rendered:
     """One moment with its effects; ``head``/``tail`` = seconds taking part in transitions."""
     parts = time_map(m.length, kills, fx["slowmo_speed"] if fx["kill_slowmo"] else None)
     length = mapped_length(parts)
@@ -419,6 +452,9 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
             vf.append(f)
     if freeze:
         vf.append(f"tpad=stop_mode=clone:stop_duration={_f(freeze)}")
+    if fx["kill_counter"]:
+        times = [mapped(k, parts) for k in m.kills if 0 <= k < m.length]
+        vf.extend(_counter_filters(initial_kills, times, fps, h))
     if first and fx["intro"] == "fade":
         vf.append("fade=t=in:st=0:d=0.6")
     if last and fx["outro"] in ("fade", "freeze"):
@@ -579,6 +615,7 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
         joins.append((kind, secs if kind != "cut" else 0.0))
 
     rendered: list[Rendered] = []
+    kill_total = 0
     for j, (kind, v) in enumerate(seq):
         head = joins[j - 1][1] if j > 0 else 0.0
         tail = joins[j][1] if j < len(joins) else 0.0
@@ -591,7 +628,8 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
             _log(f"Effects: moment {v + 1}/{len(moments)}")
             rendered.append(render_moment(moments[v], kills[v], fx, base, size, fps, s, head, tail,
                                           first=v == 0 and j == 0, last=v == len(moments) - 1 and j == len(seq) - 1,
-                                          grade=grade))
+                                          grade=grade, initial_kills=kill_total))
+            kill_total += sum(0 <= k < moments[v].length for k in moments[v].kills)
 
     # transitions
     files: list[Path] = []
@@ -704,6 +742,8 @@ def describe(fx: dict) -> list[str]:
         out.append(f"colour {fx['grade']}")
     if fx["letterbox"]:
         out.append("cinema bars")
+    if fx["kill_counter"]:
+        out.append("cumulative kill counter")
     if fx["outro"] != "none":
         out.append(f"ending {fx['outro']}")
     if fx["music"]:

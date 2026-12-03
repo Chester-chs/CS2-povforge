@@ -253,13 +253,14 @@ def test_old_kill_pov_clips_only_recapture_round_missing_death(tmp_path, monkeyp
     stat=demo.stat()
     (old/'source.json').write_text(json.dumps(dict(demo=str(demo),size=stat.st_size,mtime=stat.st_mtime,
         player='a',suffix='events',plan_options=asdict(cfg.plan))))
-    new,plan=job('new',[Segment(1,0,140,'death')])
+    new=pipeline.work_root(cfg)/'new'
     monkeypatch.setattr(reel_events,'load_sources',lambda *a:{str(demo):(data,{})})
     monkeypatch.setattr(reel_events,'probe',lambda *a:SimpleNamespace(duration=20,frames=1200,fps=60))
     calls=[]
     def make(cfg_,demo_,sid,rounds,**kw):
         calls.append((rounds,kw['event_ticks']))
-        return plan,new
+        path,plan=job('new',[Segment(1,0,140,'death')])
+        return plan,path
     monkeypatch.setattr(pipeline,'make_plan',make)
     monkeypatch.setattr(pipeline,'make_recording',lambda *a:[new/'clips/clip_000.mp4'])
     monkeypatch.setattr(reel,'_plain_join',lambda cfg,title,order:order)

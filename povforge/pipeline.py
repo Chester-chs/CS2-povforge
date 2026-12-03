@@ -138,16 +138,15 @@ def _cache_job(cfg: Config, demo: Path, player, suffix: str, record: dict) -> Pa
     return job_dir_for(cfg, demo, f"{player.name}__{digest}", suffix)
 
 
-def whole_match_job(cfg: Config, demo: str | Path, steamid: str) -> Path | None:
-    """The whole-match job (not a reel) of this demo and player, if one was planned."""
+def recording_jobs(cfg: Config, demo: str | Path, steamid: str, suffix: str):
+    """Recordings of the same source revision, POV, recording mode and picture settings."""
     source = Path(demo).resolve()
+    settings = None
     for root in job_roots(cfg):
         if not root.is_dir():
             continue
         for f in root.glob("*/plan.json"):
             if f.parent.name.endswith("__reel"):
-                continue
-            if not hlae.quality_matches(f.parent, cfg.record):
                 continue
             try:
                 plan = load_plan(f.parent)
@@ -160,16 +159,24 @@ def whole_match_job(cfg: Config, demo: str | Path, steamid: str) -> Path | None:
                 try:
                     record = json.loads(source_file.read_text(encoding="utf-8"))
                     stat = source.stat()
-                    matches = (not record.get("suffix") and Path(record["demo"]).resolve() == source
+                    matches = ((record.get("suffix") or "") == suffix and Path(record["demo"]).resolve() == source
                                and record["size"] == stat.st_size and record["mtime"] == stat.st_mtime)
                 except (OSError, ValueError, KeyError, TypeError):
                     matches = False
             else:
                 # Older plans have no fingerprint: never match by filename alone.
-                matches = Path(plan.demo_path).resolve() == source
+                matches = not suffix and Path(plan.demo_path).resolve() == source
             if matches:
-                return f.parent
-    return None
+                if settings is None:
+                    code = hlae.demo_crosshair(plan.demo_path, steamid) if cfg.record.player_look else ""
+                    settings = hlae.for_player(cfg.record, steamid, code)
+                if hlae.quality_matches(f.parent, settings):
+                    yield f.parent
+
+
+def whole_match_job(cfg: Config, demo: str | Path, steamid: str) -> Path | None:
+    """The whole-match job (not a reel) of this demo and player, if one was planned."""
+    return next(recording_jobs(cfg, demo, steamid, suffix=""), None)
 
 
 def parse_rounds(spec: str | None) -> set[int] | None:

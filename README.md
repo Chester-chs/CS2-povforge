@@ -102,7 +102,9 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 
 **To record a clutch**, open **Clutch teamwork**, choose a demo and click **Continue**. Leave **Camera direction** on **Automatic** and select the round and players from the list. Each row previews the main POV, lead-in and result hold. A solo recording starts when freeze time ends. A pair starts up to ten seconds before the two players are left alone. Teammate kills replay after they happen, then coverage returns to the main action. Choose which victims to include after the round result. To save separate MP4s, queue one round per job. **Manual cuts** lets you direct a pair yourself.
 
-By default, kill-based reels keep **5 seconds before** each kill and **3 seconds after**. Overlapping solo event windows merge into a continuous clip; highlight rounds preserve everything between the first and last kill. The Highlight pace options can explicitly choose a different window. Round/demo boundaries may shorten the padding.
+**Kill POV** starts 5 seconds before a kill and keeps overlapping multikills continuous. Each sequence ends about 2 seconds after its last kill. If the player dies within 5 seconds of that kill, including exactly 5 seconds, the camera stays through the death and briefly holds. **Kills + deaths** keeps 3 seconds after an event by default. Highlights preserve the full time between the first and last kills and offer an adjustable pace.
+
+Enable **Show kill count** in the camera settings of these three modes to display **1K** below the radar on the first kill. The total increases on each main-view kill across rounds and maps. Opponent replays retain the current count.
 
 Solo event reels always use the selected player's own first-person view. Posthumous grenade or fire kills are excluded because the attacker's living POV is no longer available; their death can still appear in **Kills + deaths**. A round with no supported events is rejected before recording. Across multiple demos, source-list order is preserved, with events ordered within each demo.
 
