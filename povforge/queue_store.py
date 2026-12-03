@@ -30,6 +30,8 @@ def load(path):
             ids.add(item['id'])
             if item.get('kind') not in ('match','reel') or item.get('state') not in ('queued','running','done','error','cancelled'):
                 raise ValueError('Invalid task type or state.')
+            if 'trial' in item and type(item['trial']) is not bool:
+                raise ValueError('Invalid trial flag.')
             for key in ('name','path','steamid','map','result','error'):
                 if not isinstance(item.get(key,''),str) or len(item.get(key,''))>8192:
                     raise ValueError('Invalid task text.')

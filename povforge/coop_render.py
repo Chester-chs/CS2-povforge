@@ -189,15 +189,24 @@ def _publish(cfg, title, pieces, parts, work):
         subprocess.run([cfg.compose.ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
                         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(staged)],
                        check=True)
-        video_index.write(staged, video_index.flatten([p.markers for p in pieces], [p.duration for p in pieces]))
+        from . import cut_review
+        markers, durations = [p.markers for p in pieces], [p.duration for p in pieces]
+        video_index.write(staged, video_index.flatten(markers, durations), cuts=cut_review.joins(durations, markers))
     reel._log(f"Done: {final.resolve()}")
     return final
 
 
-def run_coop(cfg, title, items, placeholder, fx):
+def run_coop(cfg, title, items, placeholder, fx, *, trial=False):
     sources = reel_events.load_sources(cfg, items)
     choice = coop.normalize_camera((fx or {}).get("camera"), automatic=any(i.auto_director for i in items))
     pieces = _layout(items, sources, choice, cfg.record.fps)
+    if trial:
+        from .trial import announce, clutch_pieces
+        pieces = clutch_pieces(pieces, sources, cfg.record.fps)
+        shot = next((p for p in pieces if any(m['kind'] == 'kill' for m in p.markers)), pieces[0])
+        data = sources[shot.demo][0]
+        player = next((p.name for p in data.players if p.steamid == shot.player), shot.player)
+        announce(data.map_name, shot.round, player, 'clutch')
     # Validate every range, side and target before touching the recording process.
     batches = {}
     for piece in pieces:

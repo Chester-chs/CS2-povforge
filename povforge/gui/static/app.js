@@ -85,7 +85,7 @@ const TEXT = {
     hintFolders: "先选择 demo 和成片的文件夹",
     workFiles: "工作文件", workUsed: "可清理 {size}", workNone: "没有可清理的文件", open: "打开", clean: "清理", cleanSure: "确定删除？", cleaning: "正在清理…",
     workHelp: "清理录制计划、位置与按键数据及原始片段。已发布视频的回合和击杀跳转标记会保留。再次录制需要重新准备素材。请把自己的 Demo 存在工作目录以外。",
-    cleaned: "已清理 {size}", workBusy: "请等比赛解析和录制任务完成后再清理。",
+    cleaned: "已清理 {size}", workBusy: "请等解析和录制完成，并关闭成片剪辑后再清理。",
     settings: "设置", appearance: "外观", appAuto: "自动", appLight: "浅色", appDark: "深色", accent: "强调色", language: "语言",
     acc_blue: "蓝色", acc_purple: "紫色", acc_pink: "粉色", acc_red: "红色", acc_orange: "橙色", acc_yellow: "黄色", acc_green: "绿色", acc_graphite: "石墨色",
     checkUpdate: "检查更新", upChecking: "正在检查更新…", upCurrent: "已是最新版本", upCurrentBody: "PovForge {v} 是目前最新的版本。",
@@ -224,7 +224,7 @@ const TEXT = {
     hintFolders: "Choose your demo and video folders",
     workFiles: "Work files", workUsed: "{size} available to clean", workNone: "Nothing to clean", open: "Open", clean: "Clean up", cleanSure: "Delete them?", cleaning: "Cleaning…",
     workHelp: "Cleanup removes recording plans, positions, inputs and raw clips. Published videos keep their round and kill markers. Recording again rebuilds the footage. Keep your own demos outside the work folder.",
-    cleaned: "{size} freed", workBusy: "Wait until demo analysis and queued recordings finish before cleaning up.",
+    cleaned: "{size} freed", workBusy: "Finish demo analysis and recording, and close the movie editor before cleaning up.",
     settings: "Settings", appearance: "Appearance", appAuto: "Auto", appLight: "Light", appDark: "Dark", accent: "Accent colour", language: "Language",
     acc_blue: "Blue", acc_purple: "Purple", acc_pink: "Pink", acc_red: "Red", acc_orange: "Orange", acc_yellow: "Yellow", acc_green: "Green", acc_graphite: "Graphite",
     checkUpdate: "Check for updates", upChecking: "Checking for updates…", upCurrent: "You're up to date", upCurrentBody: "PovForge {v} is the latest version.",
@@ -283,6 +283,7 @@ const TEXT = {
 
 document.addEventListener("alpine:init", () => {
   Alpine.data("povforge", () => ({
+    ...(typeof movieEditorState === 'function' ? movieEditorState() : {}),
     videosOpen: false, libraryVideos: [], videosBusy: false, videosError: '', videoQuery: '', videoMode: 'all',
     videoFreeBytes: null, videoFolder: '', videoFoldersOpen: false,
     playingVideo: null, playerSrc: '', playerEvents: [], playerCurrent: 0, playerDuration: 0,
@@ -1175,6 +1176,7 @@ document.addEventListener("alpine:init", () => {
       finally { if(request===this.playerRequest)this.playerBusy=false; }
     },
     closeVideo() {
+      this.closeEditor?.();
       this.playerRequest++;
       const video=this.$refs?.libraryVideo;
       if (video) { video.pause();video.removeAttribute('src');video.load(); }
@@ -1353,7 +1355,7 @@ document.addEventListener("alpine:init", () => {
         return this.lang === "zh" ? "请为每场 demo 选择有交手记录的敌方选手。" : "Choose an opponent with an encounter for each demo.";
       return w || (this.reel.items.length ? "" : this.t("reelNeedItems"));
     },
-    async startReel(watch) {
+    async startReel(watch, trial=false) {
       if (this.weaponSelectionEmpty) return;
       const wasRunning = this.job.state === "running";
       const effects = this.chronologicalReel ? { ...this.fxDefaults(),
@@ -1374,7 +1376,8 @@ document.addEventListener("alpine:init", () => {
                        mode: c.mode || "kills", opponent: c.opponent || "", weapons: this.reel.weapons || [],
                        ...(c.mode === 'coop' ? {teammate:c.teammate, teammate_name:c.teammate_name, switches:c.switches,
                          auto_director:!!c.auto_director} : {}) })), effects };
-      if(!await this.checkRecording({kind:'reel',items:body.items}))return;
+      if (trial) body.trial = true;
+      if(!await this.checkRecording({kind:'reel',items:body.items,trial}))return;
       const j = await this.post("/api/queue/add-reel", body);
       this.queue = j.queue; this.job = j;
       if (watch && !wasRunning && !j.queue?.paused) { this.viewId = null; this.reelOpen = false; this.showRun = true; }
@@ -1794,11 +1797,12 @@ document.addEventListener("alpine:init", () => {
     get whyNot() { return this.whyNotSetup || (this.chosenRounds.length ? "" : this.t("needRounds")); },
     get canStart() { return !!this.player && !this.whyNot; },
 
-    async start(watch) {
+    async start(watch, trial=false) {
       const all = this.chosenRounds.length === this.demo.rounds;
       const wasRunning = this.job.state === "running";
       const body = { path: this.demo.path, steamid: this.player.steamid, name: this.player.name,
                      rounds: all ? [] : this.chosenRounds.slice().sort((a, b) => a - b), map: this.demo.map_pretty };
+      if (trial) body.trial = true;
       if(!await this.checkRecording({kind:'match',...body}))return;
       const j = await this.post("/api/queue/add", body);
       this.queue = j.queue; this.job = j;
@@ -1808,6 +1812,28 @@ document.addEventListener("alpine:init", () => {
     async retry() {
       const id = this.viewId || this.job.item;
       if (id) { this.queue = await this.post("/api/queue/retry", { id }); this.viewId = null; this.showRun = true; }
+    },
+    async playTrial(video, id) {
+      try {
+        const data=await this.post('/api/trial/play',{id});
+        if (!video?.isConnected || id !== (this.viewingItem ? this.viewId : this.job.item)) return;
+        video.src=data.src;
+        await video.play();
+      } catch(e) { this.toast(e.message); }
+    },
+    async recordTrialSelection() {
+      const original=this.res;
+      const id=this.viewingItem ? this.viewId : this.job.item;
+      const task=this.queue.items.find(i=>i.id===id);
+      if (!task || !original.trial) return;
+      if (!await this.checkRecording({kind:task.kind,items:task.reel,steamid:task.steamid,name:task.name,
+                                       trial_source:id})) return;
+      try {
+        const j=await this.post('/api/trial/record',{id});
+        this.queue=j.queue; this.job=j; this.showRun=true;
+        if(j.item===j.queued && !j.queue.paused) this.viewId=null;
+        else { this.viewId=id; this.toast(this.t('queuedNote',{name:task.name})); }
+      } catch(e) { this.toast(e.message); }
     },
     async retryItem(id) { this.queue = await this.post("/api/queue/retry", { id }); },
     async removeItem(id) { this.queue = await this.post("/api/queue/remove", { id }); if (this.viewId === id) { this.viewId = null; this.showRun = false; } },
@@ -1853,6 +1879,7 @@ document.addEventListener("alpine:init", () => {
     },
     // rough overall progress; recording rounds is most of the time
     get stages() {
+      if (this.job.trial && this.job.kind === 'match') return ['read','record','overlays','compose'];
       const base = this.job.kind === "reel" ? ["read", "record", "cut"] : ["read", "record", "overlays", "intro", "compose", "extras"];
       return base;
     },
@@ -1897,11 +1924,21 @@ document.addEventListener("alpine:init", () => {
     get runRounds() { return this.job.planned.length ? this.job.planned : this.roundList; },
     get runTitle() {
       const r = this.res, n = r.player || "";
+      if (r.trial) return (this.lang==='zh'
+        ? {running:'正在试录',done:'试录完成',error:'试录未完成',cancelled:'已停止试录',queued:'试录已排队'}
+        : {running:'Recording sample',done:'Sample ready',error:'Sample failed',cancelled:'Sample stopped',queued:'Sample queued'})[r.state] || '';
       if (r.kind === "reel") return { running: this.t("making", { name: n }), done: this.t("reelDone"), error: this.t("failed"), cancelled: this.t("stopped") }[r.state] || "";
       return { running: this.t("recording", { name: n }), done: this.t("recorded"), error: this.t("failed"), cancelled: this.t("stopped") }[r.state] || "";
     },
     get runSub() {
       const r = this.res;
+      if (r.trial) {
+        const s=r.sample || {};
+        const reasons=this.lang==='zh' ? {kill:'击杀',death:'死亡',round:'回合片段',duel:'双人对位',clutch:'残局'}
+          : {kill:'Kill',death:'Death',round:'Gameplay',duel:'Duel',clutch:'Clutch'};
+        return [s.map,s.round ? this.t('roundN',{r:s.round}) : '',s.player,reasons[s.reason]].filter(Boolean).join(' · ')
+          || (this.lang==='zh'?'从所选回合取约 10 秒实战画面':'About 10 seconds of gameplay from your selection');
+      }
       const item = this.queue.items.find(i => i.id === (this.viewingItem ? this.viewId : this.job.item));
       const map = item?.map || "";
       if (r.kind === "reel") return r.state === "done" ? (r.player || "") : map;

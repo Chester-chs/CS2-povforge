@@ -241,6 +241,9 @@ def player_folder(prefs: dict, steamid: str, name: str = "") -> str:
 def videos_folder(prefs: dict, item: dict) -> Path | None:
     """Where a queue item's video goes: the player's folder, or the multi-player folder
     for a reel of several players (None = the output folder itself)."""
+    if item.get('trial') is True:
+        from ..trial import FOLDER
+        return work_dir(prefs) / FOLDER
     if not prefs.get("by_player", True):
         return None
     base = Path(prefs["output"])
@@ -928,6 +931,8 @@ class Job:
         self.demo = ""
         self.item = 0                # queue item being recorded
         self.kind = "match"          # match | reel
+        self.trial = False
+        self.sample = {}
         self.source = (0, 0)         # reel: which demo of how many
         self.started = 0.0
 
@@ -951,6 +956,7 @@ class Job:
                     "result": self.result, "highlights": self.highlights, "cover": self.cover,
                     "description": self.description, "title": self.title, "error": self.error,
                     "player": self.player, "demo": self.demo, "item": self.item, "kind": self.kind,
+                    "trial": self.trial, "sample": self.sample,
                     "source": list(self.source),
                     "elapsed": time.time() - self.started if self.started else 0}
 
@@ -963,6 +969,7 @@ class Job:
             self.reset()
             self.state, self.stage, self.started = "running", "read", time.time()
             self.player, self.demo, self.item, self.kind = item["name"], item.get("path", ""), item.get("id", 0), kind
+            self.trial = item.get("trial") is True
             self.planned = sorted(item.get("rounds") or [])
         try:
             self._launch(item, prefs, kind)
@@ -996,6 +1003,8 @@ class Job:
             args = ["--config", str(cfg), "run", item["path"], item["steamid"]]
             if item.get("rounds"):
                 args += ["--rounds", rounds_spec(item["rounds"])]
+        if item.get("trial") is True:
+            args.append("--trial")
         if os.environ.get("POVFORGE_PLACEHOLDER"):  # testing without CS2
             args.append("--placeholder")
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -1038,7 +1047,15 @@ class Job:
             if proc is not None and self.proc is not proc:
                 return
             self.lines.append(line)
-            if m := re.match(r"Starting CS2 .* record (\d+) clips", line):
+            if self.trial and line.startswith("Trial sample: "):
+                try:
+                    sample = json.loads(line[len("Trial sample: "):])
+                    if isinstance(sample, dict) and type(sample.get('round')) is int:
+                        self.sample = sample
+                        self.planned = [sample['round']]
+                except ValueError:
+                    pass
+            elif m := re.match(r"Starting CS2 .* record (\d+) clips", line):
                 self.stage, self.step = "record", (0, int(m.group(1)))
             elif m := re.match(r"Camera recording \d+/\d+: (\d+) extra shots", line):
                 self.stage, self.step = "record", (0, int(m.group(1)))
@@ -1165,11 +1182,11 @@ class Queue:
             return {"items": [dict(i) for i in self.items], "paused": self.paused,
                     "recovered": self.recovered, "save_error": self.save_error}
 
-    def add(self, path: str, steamid: str, name: str, rounds: list[int], map_pretty: str) -> dict:
+    def add(self, path: str, steamid: str, name: str, rounds: list[int], map_pretty: str, *, trial=False) -> dict:
         return self._add({"kind": "match", "path": path, "steamid": steamid, "name": name, "rounds": rounds,
-                          "map": map_pretty})
+                          "map": map_pretty, "trial": trial is True})
 
-    def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None) -> dict:
+    def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False) -> dict:
         """A highlight reel: items are {demo, steamid, round} in the order they appear;
         ``fx`` the effects chosen for it (see effects.py)."""
         from .. import effects
@@ -1200,14 +1217,26 @@ class Queue:
             options["camera"] = normalize_camera((fx or {}).get("camera"),
                                                  automatic=any(row["auto_director"] for row in reel))
         return self._add({"kind": "reel", "name": title or "Highlights", "reel": reel, "rounds": [],
-                          "path": "", "steamid": "", "map": summary, "effects": options})
+                          "path": "", "steamid": "", "map": summary, "effects": options, "trial": trial is True})
 
-    def _add(self, fields: dict) -> dict:
+    def record_trial_selection(self, item_id: int) -> dict:
+        """Queue the original selection and the exact options used for its trial."""
+        from copy import deepcopy
+        with self.lock:
+            source = next((i for i in self.items if i["id"] == item_id), None)
+            if not source or source.get("trial") is not True or source["state"] != "done":
+                raise ValueError("The sample is unavailable.")
+            fields = {k: deepcopy(source[k]) for k in ("kind", "path", "steamid", "name", "rounds", "map", "reel", "effects")
+                      if k in source}
+            saved = deepcopy(source.get("settings") or {})
+        return self._add(fields, saved_settings=saved)
+
+    def _add(self, fields: dict, *, saved_settings=None) -> dict:
         from ..queue_store import settings
         with self.lock:
             item = {"id": self.next_id, **fields, "state": "queued", "result": "", "highlights": "",
                     "cover": "", "description": "", "title": "", "error": "",
-                    "settings": settings(self.prefs)}
+                    "settings": settings(self.prefs if saved_settings is None else saved_settings)}
             self.next_id += 1
             self.items.append(item)
             if not self.recovered:
@@ -1248,9 +1277,11 @@ class Queue:
                 item["state"] = snap["state"]
                 for k in ("result", "highlights", "cover", "description", "title", "error"):
                     item[k] = snap[k]
+                if item.get('trial'):
+                    item['sample'] = snap.get('sample', {})
             if snap["state"] == "cancelled":
                 self.paused = True       # stopping one recording pauses the rest
-            completed = dict(item) if item is not None and snap['state'] == 'done' else None
+            completed = dict(item) if item is not None and not item.get('trial') and snap['state'] == 'done' else None
             self._save()
             if (completed and completed.get('result') and self.checker is not None
                     and completed.get('settings', {}).get('check_video', True)):
@@ -1586,7 +1617,9 @@ def open_path(path: str, select: bool = False) -> None:
 FILE_KINDS = {
     "demo": ("CS2 demo", "*.dem *.zst *.gz *.bz2"),
     "video": ("Video", "*.mp4 *.mov *.mkv *.webm *.avi *.flv *.m4v"),
-    "audio": ("Music", "*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus *.mp4"),
+    "audio": ("Music / game audio", "*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus *.mp4 *.mov *.mkv *.webm"),
+    "movie": ("MP4 / MOV / MKV", "*.mp4 *.mov *.mkv"),
+    "image": ("Image", "*.png *.jpg *.jpeg *.webp *.bmp"),
 }
 
 
@@ -1713,7 +1746,9 @@ class App:
 
 def make_handler(app: App):
     from ..library_player import LibraryPlayer
+    from .movie_editor import MovieEditor, IMAGE_LIMIT
     player=LibraryPlayer()
+    editor = MovieEditor()
     class Handler(BaseHTTPRequestHandler):
         csrf_token = secrets.token_urlsafe(32)
 
@@ -1779,6 +1814,12 @@ def make_handler(app: App):
                     path=player.get((q.get('id') or [''])[0])
                     if path is None: return self._send(404,b'not found','text/plain')
                     return self._video(path)
+                if url.path == '/api/editor/media':
+                    try:
+                        media, kind = editor.media((q.get('id') or [''])[0])
+                    except (KeyError, ValueError):
+                        return self._send(404, b'not found', 'text/plain')
+                    return self._file(media) if kind == 'image' else self._video(media)
                 if url.path == "/api/style/video":
                     return self._video(Path(app.references.get((q.get("id") or [""])[0])["preview"]))
                 if url.path == "/api/job":
@@ -1833,6 +1874,8 @@ def make_handler(app: App):
                 return self._json({"error": "Request rejected. Reopen PovForge and try again."}, 403)
             url = urlparse(self.path)
             try:
+                if url.path.startswith('/api/editor/'):
+                    return self._edit(url)
                 b = self._body()
                 if url.path == '/api/preflight':
                     from ..preflight import environment
@@ -1844,12 +1887,21 @@ def make_handler(app: App):
                         return self._json({'error':'Invalid preflight selections.'},400)
                     item = {'kind': 'reel', 'reel': sources} if b.get('kind') == 'reel' else {
                         'kind':'match','steamid':str(b.get('steamid') or ''),'name':str(b.get('name') or '')[:80]}
+                    item['trial'] = b.get('trial') is True
+                    preflight_prefs = app.prefs
+                    if 'trial_source' in b:
+                        source = next((i for i in app.queue.snapshot()['items'] if i['id'] == b['trial_source']
+                                       and i.get('trial') is True and i['state'] == 'done'), None)
+                        if not source:
+                            return self._json({'error':'The sample is unavailable.'},400)
+                        item = {**source, 'trial':False}
+                        preflight_prefs = {**app.prefs, **source.get('settings', {})}
                     status = dict(app.setup.status())
                     # These conditions belong to the app's current recording;
                     # queued work begins after its normal cleanup finishes.
                     if getattr(getattr(app, 'job', None), 'busy', False):
                         status.update(cs2_running=False, settings_pending=False)
-                    checks = recording_storage(app.prefs, item) + environment(status)
+                    checks = recording_storage(preflight_prefs, item) + environment(status)
                     return self._json({'checks':checks,'ok':not any(r['state']=='error' for r in checks)})
                 if url.path.startswith('/api/profiles/'):
                     from .. import record_profiles
@@ -2063,12 +2115,31 @@ def make_handler(app: App):
                     return self._json(app.prefs)
                 if url.path in ("/api/run", "/api/queue/add"):
                     app.queue.add(b["path"], b["steamid"], b.get("name", ""),
-                                  [int(r) for r in b.get("rounds") or []], b.get("map", ""))
+                                  [int(r) for r in b.get("rounds") or []], b.get("map", ""),
+                                  trial=b.get('trial') is True)
                     return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
                 if url.path == "/api/queue/add-reel":
                     app.queue.add_reel(b.get("title", ""), b.get("items") or [], b.get("summary", ""),
-                                       b.get("effects"))
+                                       b.get("effects"), trial=b.get('trial') is True)
                     return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
+                if url.path == "/api/trial/play":
+                    from ..trial import FOLDER
+                    it = next((i for i in app.queue.snapshot()['items'] if i['id'] == b.get('id') and
+                               i.get('trial') is True and i['state'] == 'done'), None)
+                    if it:
+                        work = work_dir({**app.prefs, **it.get('settings', {})}).resolve()
+                        path = Path(it['result']).resolve()
+                        if path.suffix.lower() == '.mp4' and path.is_relative_to(work / FOLDER):
+                            opened = player.open(path, [{'path':str(path),'name':it['name']}], work)
+                            if opened:
+                                return self._json({'src':opened['src']})
+                    return self._json({'error':'试录样片已清理或移动。 Sample unavailable.'},404)
+                if url.path == "/api/trial/record":
+                    try:
+                        queued = app.queue.record_trial_selection(b.get('id'))
+                    except ValueError as e:
+                        return self._json({'error':str(e)},400)
+                    return self._json({**app.job.snapshot(), "queue": app.queue.snapshot(), "queued":queued["id"]})
                 if url.path == "/api/queue/remove":
                     app.queue.remove(int(b.get("id", 0)))
                     return self._json(app.queue.snapshot())
@@ -2094,7 +2165,7 @@ def make_handler(app: App):
                         app.job.reset()
                     return self._json(app.job.snapshot())
                 if url.path == "/api/workfiles/clean":
-                    if app.inspecting or app.job.busy or any(i["state"] in ("queued", "running") for i in app.queue.snapshot()["items"]):
+                    if editor.has_session() or app.inspecting or app.job.busy or any(i["state"] in ("queued", "running") for i in app.queue.snapshot()["items"]):
                         return self._json({"error": "busy"}, 409)
                     freed = clean_work(app.prefs)
                     return self._json({"freed": freed, "bytes": 0, "path": str(work_dir(app.prefs))})
@@ -2127,6 +2198,72 @@ def make_handler(app: App):
                 self._send(404, b"not found", "text/plain")
             except Exception as e:
                 self._json({"error": str(e)}, 500)
+
+        def _edit(self, url) -> None:
+            from ..recordings import list_videos
+            from ..tools import find_ffmpeg
+            action = url.path.removeprefix('/api/editor/')
+            app.inspecting = getattr(app, 'inspecting', 0) + 1
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+                if action == 'image':
+                    if not 0 < length <= IMAGE_LIMIT:
+                        return self._json({'error':'Image must be 24 MB or smaller.'}, 413)
+                    sid = (parse_qs(url.query).get('session') or [''])[0]
+                    return self._json(editor.add_image(sid, self.rfile.read(length)))
+                if not 0 <= length <= 1024 * 1024:
+                    return self._json({'error':'Edit request is too large.'}, 413)
+                data = self._body()
+                if not isinstance(data, dict):
+                    raise ValueError('Invalid edit request.')
+                sid = data.get('session', '')
+                if not isinstance(sid, str):
+                    raise ValueError('Invalid editing session.')
+                if action in ('open', 'pick'):
+                    if action == 'pick':
+                        if 'path' in data:
+                            raise ValueError('Select the video in the file dialog.')
+                        path = pick_file(app.prefs['output'], 'movie')
+                        if not path:
+                            return self._json({'cancelled':True})
+                        row = {}
+                    else:
+                        path = Path(data['path']).resolve()
+                        rows = list_videos(app_dir(), app.prefs)['items']
+                        row = next((r for r in rows if not r.get('missing') and Path(r['path']).resolve() == path), None)
+                        if row is None:
+                            return self._json({'error':'Video unavailable.'}, 404)
+                    ffmpeg = find_ffmpeg()
+                    if not ffmpeg:
+                        return self._json({'error':'FFmpeg unavailable.'}, 409)
+                    return self._json(editor.open(path, row, row.get('index_work') or work_dir(app.prefs), ffmpeg))
+                if action == 'asset':
+                    kind = data.get('kind')
+                    if kind not in ('image', 'audio', 'game') or 'path' in data:
+                        raise ValueError('Select the media in the file dialog.')
+                    if not editor.has_session(sid):
+                        return self._json({'error':'Editing session unavailable.'}, 404)
+                    start = Path.home() / ('Pictures' if kind == 'image' else 'Music')
+                    path = pick_file(str(start if start.is_dir() else Path.home()), 'image' if kind == 'image' else 'audio')
+                    return self._json(editor.add_file(sid, kind, path) if path else {'cancelled':True})
+                if action == 'detect':
+                    return self._json(editor.detect(sid))
+                if action == 'render':
+                    return self._json(editor.render(sid, data.get('action'), data.get('options'), app_dir(),
+                                                    app.prefs.get('lang', 'zh')))
+                if action == 'close':
+                    editor.close(sid)
+                    return self._json({'closed':True})
+                return self._json({'error':'Unknown editing action.'}, 404)
+            except (KeyError, FileNotFoundError):
+                return self._json({'error':'File or editing session unavailable.'}, 404)
+            except RuntimeError as exc:
+                return self._json({'error':str(exc)}, 409)
+            except (ValueError, TypeError, IndexError, subprocess.CalledProcessError) as exc:
+                return self._json({'error':str(exc)}, 400)
+            finally:
+                app.inspecting -= 1
+                app.last_seen = time.time()
 
         def _file(self, f: Path) -> None:
             self._send(200, Path(f).read_bytes(), CONTENT_TYPES.get(Path(f).suffix.lower(), "application/octet-stream"))

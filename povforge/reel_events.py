@@ -60,14 +60,14 @@ def duel_events(demo, sides: dict) -> list[dict]:
     return out
 
 
-def load_sources(cfg, items) -> dict:
+def load_sources(cfg, items, *, include_sides=False) -> dict:
     sources = {}
     for item in items:
         if item.demo in sources:
             continue
         path = prepare_demo(item.demo, pipeline.work_root(cfg) / "demos")
         data = load_demo(path)
-        needs_sides = any(i.demo == item.demo and i.mode in ("duel", "coop") for i in items)
+        needs_sides = include_sides or any(i.demo == item.demo and i.mode in ("duel", "coop") for i in items)
         sides = round_sides(path, data.rounds) if needs_sides else {}
         sources[item.demo] = data, sides
     return sources
@@ -154,20 +154,23 @@ def cut_view(view: View, plan, clip: Path, actual: float, duration: float) -> tu
     return clip, a, b, [k for k in kills if 0 <= k <= b - a]
 
 
-def run_events(cfg, title, items, placeholder=False, fx=None):
+def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=None):
     from . import reel
     if items and items[0].mode in ("kill_events", "kills_deaths"):
         cfg = replace(cfg, record=replace(cfg.record, native_radar=cfg.overlay.minimap))
     job_suffix = "events-native" if cfg.record.native_radar else "events"
     if placeholder:
         job_suffix += "-preview"  # A grey preview must not satisfy a subsequent real capture.
-    fx = effects.for_event_reel(fx)
+    fx = effects.normalize(fx) if trial_views and items[0].mode == "kills" else effects.for_event_reel(fx)
     effects.check_music(fx)
     if items and items[0].mode == "duel":
         fx["camera"]["victim"] = False
     pace = effects.pace_seconds(fx, cfg.highlights.before, cfg.highlights.after)
-    sources = load_sources(cfg, items)
-    views = select_views(items, sources, *pace)  # Validate every source before launching CS2.
+    if trial_views is None:
+        sources = load_sources(cfg, items)
+        views = select_views(items, sources, *pace)  # Validate every source before launching CS2.
+    else:
+        sources, views = trial_views
     if not views:
         raise ValueError('No first-person events match the selected weapon filter.')
     grouped = {}
@@ -211,8 +214,9 @@ def run_events(cfg, title, items, placeholder=False, fx=None):
         if full is not None:
             plan = pipeline.load_plan(full)
             collect(full, plan, [full / 'clips' / f'clip_{i:03d}.mp4' for i in range(len(plan.segments))])
-        if remaining and items[0].mode in ("kill_events", "kills_deaths"):
-            for job in pipeline.recording_jobs(cfg, demo, sid, suffix=job_suffix):
+        if remaining and (trial_views or items[0].mode in ("kill_events", "kills_deaths")):
+            cache_suffix = "reel" if items[0].mode == "kills" else job_suffix
+            for job in pipeline.recording_jobs(cfg, demo, sid, suffix=cache_suffix):
                 plan = pipeline.load_plan(job)
                 collect(job, plan, [job / 'clips' / f'clip_{i:03d}.mp4' for i in range(len(plan.segments))],
                         cached_events=True)
@@ -220,8 +224,14 @@ def run_events(cfg, title, items, placeholder=False, fx=None):
                     break
         if remaining:
             ticks = sorted({t for v in wanted if v.round in remaining for t in v.event_ticks})
-            plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix=job_suffix,
-                                           trim_to_kills=pace, event_ticks=ticks)
+            if trial_views:
+                start = min(v.start_tick for v in wanted)
+                stop = max(v.end_tick for v in wanted)
+                plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix=job_suffix+"-trial",
+                                               event_ticks=ticks, capture_bounds=(start, stop))
+            else:
+                plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix=job_suffix,
+                                               trim_to_kills=pace, event_ticks=ticks)
             collect(job, plan, pipeline.make_recording(cfg, job, placeholder))
     if any(v not in spans for v in views):
         raise RuntimeError("Some selected events are missing from the recordings; no incomplete reel was published.")
@@ -232,8 +242,10 @@ def run_events(cfg, title, items, placeholder=False, fx=None):
     from .compose import safe_filename
     try:
         # Preserve encounter A/B order even when recording sessions group players.
+        trial_camera = {"trial_replay_tick": views[0].event_ticks[0]} if trial_views else {}
         order = reel._camera_order(cfg, title, items, windows, contexts, fx, placeholder, demo_sources=sources,
-                                   ordered_spans=[((v.demo, v.steamid, v.round), spans[v]) for v in views])
+                                   ordered_spans=[((v.demo, v.steamid, v.round), spans[v]) for v in views],
+                                   **trial_camera)
         return reel._plain_join(cfg, title, order) if effects.is_plain(fx) else reel._with_effects(cfg, title, order, fx)
     finally:
         for folder in ('camera pieces', 'reel pieces'):

@@ -66,6 +66,10 @@ def _cmd_run(args, cfg) -> None:
 
     if args.intro_image is not None:
         cfg.intro.image = args.intro_image
+    if args.trial:
+        from .trial import run_match
+        run_match(cfg, args.demo, args.player, parse_rounds(args.rounds), args.placeholder)
+        return
     run(cfg, args.demo, args.player, placeholder=args.placeholder, rounds=parse_rounds(args.rounds))
 
 
@@ -73,6 +77,10 @@ def _cmd_reel(args, cfg) -> None:
     from . import reel
 
     title, items = reel.load_spec(Path(args.spec))
+    if args.trial:
+        from .trial import run_reel
+        run_reel(cfg, args.title or title, items, reel.load_effects(Path(args.spec)), args.placeholder)
+        return
     reel.run(cfg, args.title or title, items, placeholder=args.placeholder, fx=reel.load_effects(Path(args.spec)))
 
 
@@ -337,12 +345,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--intro-image", help="intro background: 'auto' (default: FACEIT match room, "
                                          "screenshotted automatically), 'latest', a file, or '' for "
                                          "the scoreboard card")
+    s.add_argument("--trial", action="store_true", help="record a short gameplay sample from the selection")
     s.set_defaults(func=_cmd_run)
 
     s = sub.add_parser("reel", help="highlight reel: the kills of chosen rounds, from one or more demos")
     s.add_argument("spec", help='JSON file: {"title": "...", "items": [{"demo": path, "steamid": id, "round": n}, ...]}')
     s.add_argument("--title", help="file name for the reel (default: the title in the spec)")
     s.add_argument("--placeholder", action="store_true", help="grey test clips instead of recording in CS2")
+    s.add_argument("--trial", action="store_true", help="record a short sample using the reel settings")
     s.set_defaults(func=_cmd_reel)
 
     s = sub.add_parser("analyze-style", help="work out the effects of a finished highlight video")

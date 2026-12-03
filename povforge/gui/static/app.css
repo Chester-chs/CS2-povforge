@@ -3,6 +3,38 @@
    grouped inset lists, segmented controls, switches and capsule buttons.
    Written for this app; no CSS framework. */
 
+.movie-editor { margin: 0 0 18px; padding: 16px; }
+.movie-editor .player-header { padding: 0 0 12px; }
+.movie-editor h2, .edit-section-head h3, .edit-footer p { margin: 0; }
+.edit-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(290px, 1fr); gap: 18px; align-items: start; }
+.edit-screen, .edit-controls { min-width: 0; }
+.edit-screen video { display: block; width: 100%; max-height: 55vh; background: #111; border-radius: 9px; margin-bottom: 8px; }
+.edit-actions, .edit-tabs, .edit-section-head, .edit-footer, .edit-volume, .edit-cut-select { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.edit-section-head, .edit-footer, .edit-volume, .edit-cut-select { justify-content: space-between; }
+.edit-tabs { margin-bottom: 12px; }
+.edit-pane { display: grid; gap: 12px; }
+.edit-cut-select { margin-bottom: 10px; }
+.edit-cut-select .select { max-width: 100%; flex: 1; min-width: 100px; }
+.edit-nudge output { min-width: 4em; text-align: center; }
+.edit-pane .hint { margin: 5px 0; }
+.edit-pane summary { cursor: pointer; }
+.edit-footer { margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--separator); }
+.edit-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border: 1px dashed var(--control-outline); border-radius: 9px; padding: 12px; }
+.edit-drop.over { border-color: var(--accent); background: var(--fill); }
+.edit-drop > div, .edit-track { min-width: 0; overflow-wrap: anywhere; }
+.edit-drop img { width: 80px; height: 52px; object-fit: contain; }
+.edit-drop b { display: block; margin-bottom: 5px; }
+.edit-track { margin: 0; padding: 9px; border: 1px solid var(--separator); border-radius: 8px; }
+.edit-track legend { max-width: 95%; padding: 0 4px; font-weight: 600; }
+.edit-fields { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin-bottom: 8px; }
+.edit-fields label { display: grid; align-content: start; gap: 3px; font-size: 12px; }
+.edit-fields input { width: 100%; min-width: 0; box-sizing: border-box; }
+.movie-editor .edit-number { width: 5em; }
+@media (max-width: 1100px) {
+  .edit-layout { grid-template-columns: minmax(0, 1fr); }
+  .edit-screen video { max-height: 39vh; }
+}
+
 :root {
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
           "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;

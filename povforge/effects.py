@@ -573,7 +573,8 @@ def boundary_kind(fx: dict, index: int) -> str:
 
 
 def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[int, int], fps: int,
-          s: ComposeSettings, title: str = "", source_stats: dict | None = None) -> Path:
+          s: ComposeSettings, title: str = "", source_stats: dict | None = None, source_root: Path | None = None,
+          source_events: dict | None = None) -> Path:
     """Put the reel together with its effects into ``out``."""
     from .media import bounded_size, bounded_fps
     size, fps = bounded_size(*size), bounded_fps(fps)
@@ -676,8 +677,20 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
     out.parent.mkdir(parents=True, exist_ok=True)
     _run([s.ffmpeg, "-y", "-loglevel", "error", "-i", str(picture), "-i", str(sound), "-map", "0:v", "-map", "1:a",
           "-c", "copy", "-movflags", "+faststart", str(out)])
-    from . import video_index
-    video_index.write(out,video_index.effect_events(moments,kills,fx,seq,[r.seconds for r in rendered],crossings))
+    from . import cut_review, video_index
+    durations = [r.seconds for r in rendered]
+    markers = [moments[v].events if kind == 'moment' else [] for kind, v in seq]
+    cuts = cut_review.joins(durations, markers, crossings)
+    # For a straight game-audio reel the raw tail can reproduce the outgoing POV, including its K counter.
+    if source_root is not None and is_plain({**fx, 'camera': None, 'kill_counter': False}):
+        order = [(m.clip, m.start, m.end, m.kills) for m in moments]
+        running, counters = 0, []
+        for m in moments:
+            running += sum(0 <= at < m.length for at in m.kills)
+            counters.append(running if fx['kill_counter'] else 0)
+        cuts = cut_review.reel_cuts(order, durations, markers, source_root, s.ffmpeg, counters=counters,
+                                    source_events=source_events)
+    video_index.write(out, video_index.effect_events(moments, kills, fx, seq, durations, crossings), cuts=cuts)
     return out
 
 
@@ -708,6 +721,9 @@ def mix_sound(rendered: list[Rendered], crossings: list[float], fx: dict, total:
     if music is not None and not music.is_file():
         check_music(fx)  # raises: never drop the chosen music silently
     if music is not None:
+        from .movie_edit import GAME_AUDIO_HANDLER
+        fc.append(f"[{cur}]asplit=2[gamebus][gamestem]")
+        cur = 'gamebus'
         cmd += ["-stream_loop", "-1", "-ss", _f(fx["music_start"]), "-i", str(music)]
         m = len(rendered)
         fade_out = min(2.5, total / 4)
@@ -722,8 +738,11 @@ def mix_sound(rendered: list[Rendered], crossings: list[float], fx: dict, total:
             fc.append("[gm][mus]amix=inputs=2:duration=first:normalize=0[out]")
     else:
         fc.append(f"[{cur}]anull[out]")
-    cmd += ["-filter_complex", ";".join(fc), "-map", "[out]", "-c:a", "aac", "-b:a", "192k",
-            "-ar", str(AUDIO_RATE), "-ac", "2", str(out)]
+    cmd += ["-filter_complex", ";".join(fc), "-map", "[out]"]
+    if music is not None:
+        cmd += ["-map", "[gamestem]", "-disposition:a:0", "default", "-disposition:a:1", "0",
+                "-metadata:s:a:1", f"handler_name={GAME_AUDIO_HANDLER}"]
+    cmd += ["-c:a", "aac", "-b:a", "192k", "-ar", str(AUDIO_RATE), "-ac", "2", str(out)]
     _run(cmd)
 
 

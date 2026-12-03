@@ -218,7 +218,7 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
 
 def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                   contexts: dict, fx: dict, placeholder: bool = False, *, ordered_spans=None,
-                  demo_sources=None) -> list:
+                  demo_sources=None, trial_replay_tick=None) -> list:
     """Plan around selected kills and batch independent victim POVs per demo."""
     from .video_index import index_order
     sources = (ordered_spans if ordered_spans is not None else
@@ -258,6 +258,8 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                 victims=[(tick, sid) for tick, sid in victims if limits["deaths"].get(sid) == tick],
                 round_bounds=(limits["start"], limits["end"]), steamid=steamid, tickrate=plan.tickrate,
                 camera=choice, key=f"{demo_key}:{steamid}:{round_number}", index=len(requests))
+            if trial_replay_tick is not None:
+                shots = [s for s in shots if s["focus"] == trial_replay_tick][:1]
         requests.append((span, shots, demo_key, plan.tickrate, actual))
         if shots:
             group = groups.setdefault(demo_key, {"job": job, "plan": plan, "shots": {}})
@@ -342,9 +344,12 @@ def _plain_join(cfg: Config, title: str, order: list) -> Path:
     with _reel_destination(final, pipeline.work_root(cfg)) as staged:
         subprocess.run([cfg.compose.ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
                         "-i", str(listing), "-c", "copy", "-movflags", "+faststart", str(staged)], check=True)
-        if hasattr(order,'markers'):
-            from . import video_index
-            video_index.write(staged,video_index.flatten(order.markers,[probe(p,cfg.compose.ffmpeg).duration for p in pieces]))
+        if hasattr(order, 'markers') or all(p.is_file() for p in pieces):
+            from . import cut_review, video_index
+            markers = getattr(order, 'markers', [])
+            durations = [probe(p, cfg.compose.ffmpeg).duration for p in pieces]
+            cuts = cut_review.reel_cuts(order, durations, markers, pipeline.work_root(cfg), cfg.compose.ffmpeg, fade=True)
+            video_index.write(staged, video_index.flatten(markers, durations), cuts=cuts)
     shutil.rmtree(out_dir, ignore_errors=True)       # the pieces are cut again from the recordings if needed
     try:
         out_dir.parent.rmdir()                       # gone too when no other reel is being cut
@@ -376,7 +381,8 @@ def _with_effects(cfg: Config, title: str, order: list, fx: dict) -> Path:
     _log("Joining the reel ...")
     with _reel_destination(final, pipeline.work_root(cfg)) as staged:
         effects.build(moments, fx, staged, work, (cfg.record.width, cfg.record.height), cfg.record.fps,
-                      cfg.compose, title=title, source_stats=stats)
+                      cfg.compose, title=title, source_stats=stats, source_root=pipeline.work_root(cfg),
+                      source_events=getattr(order, 'source_events', {}))
     shutil.rmtree(work, ignore_errors=True)
     try:
         work.parent.rmdir()

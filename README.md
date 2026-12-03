@@ -89,6 +89,16 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 
 **Check finished videos** is on by default. It checks video metadata/audio and samples 15 seconds each at the start, middle and end; videos up to 45 seconds are checked throughout. Open the library player and click reported timestamps to review possible black or frozen frames. Intentional still shots may be flagged; sampling cannot guarantee the entire movie is fault-free. Disable automatic checks or use **Check video** manually in the library. Checks run before the next recording, never delete movies or reparse Demos, and stay local. Changing the file invalidates its old report.
 
+### Review cuts and edit a finished movie
+
+Open **Video library → Edit**, or choose a local video with **Open movie to edit**. **Play cut points** plays two seconds on each side of every join. Move a cut in steps of about 0.25 seconds and audition the result. Extending a shot uses available footage from its matching original recording. On older movies, mark cuts on the seek bar or use **Find scene changes** to review possible boundaries.
+
+Under **Intro & music**, drop a scoreboard image and set its duration. Add local songs in order and set each song's start on the movie clock, its offset within the song, and its volume. Use **Preview switch** to hear a change together with game sound. For an older mixed soundtrack, you can supply a separately saved gameplay track. **Export a new MP4** saves a copy alongside the original and adjusts its event navigation.
+
+### Try a representative recording
+
+Choose a player, rounds and recording settings, then use **Try a 10s sample**. PovForge picks a representative moment from the selection, favoring a frag, and applies the current settings. The sample starts in gameplay and uses its own kills for the counter and automatic music sync. Play the result to check the radar, kill counter and audio, then choose **Record this selection**. Samples live in the **工作文件/试录** work folder.
+
 ## Choose what to record
 
 | Output | What the video contains |

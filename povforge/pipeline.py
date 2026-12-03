@@ -279,7 +279,7 @@ def parse_rounds(spec: str | None) -> set[int] | None:
 def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
               rounds: set[int] | None = None, job_suffix: str = "",
               trim_to_kills: tuple[float, float] | None = None, *,
-              event_ticks: list[int] | None = None) -> tuple[Plan, Path]:
+              event_ticks: list[int] | None = None, capture_bounds: tuple[int, int] | None = None) -> tuple[Plan, Path]:
     """Work out the clips to record. ``job_suffix`` keeps a separate job folder
     (the highlight reel uses its own); ``trim_to_kills`` = (seconds before the
     first kill, seconds after the last) records only that part of each round."""
@@ -287,6 +287,8 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     record = _source_record(cfg, source, player_query, rounds, job_suffix, trim_to_kills)
     if event_ticks is not None:
         record["event_ticks"] = sorted(set(event_ticks))
+    if capture_bounds is not None:
+        record["capture_bounds"] = list(capture_bounds)
     known = saved_plan(cfg, record)
     if known is not None:                      # read before: skip reading the demo again
         plan = load_plan(known)
@@ -351,6 +353,11 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     if trim_to_kills:
         segments = trim_segments(segments, event_ticks if event_ticks is not None else kills,
                                  demo.tickrate, *trim_to_kills)
+    if capture_bounds is not None:
+        from dataclasses import replace
+        first, stop = capture_bounds
+        segments = [replace(s, start_tick=max(first, s.start_tick), end_tick=min(stop, s.end_tick))
+                    for s in segments if max(first, s.start_tick) < min(stop, s.end_tick)]
     plan = Plan(str(demo_path.resolve()), demo.map_name, demo.tickrate, player, segments)
     victim_rounds(job, plan, demo)
     plan_file = job / "plan.json"

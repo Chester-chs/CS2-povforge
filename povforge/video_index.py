@@ -55,14 +55,16 @@ def _store(path, data):
         except OSError: pass
 
 
-def write(video, events):
+def write(video, events, *, cuts=None):
     """Stage an index with its working video until the final MP4 is published."""
     try:
         st = Path(video).stat()
     except OSError:
         return False
-    return _store(sidecar(video), {'version': 1, 'size': st.st_size, 'mtime_ns': st.st_mtime_ns,
-                                   'events': clean(events)})
+    data = {'version': 1, 'size': st.st_size, 'mtime_ns': st.st_mtime_ns, 'events': clean(events)}
+    if cuts is not None:
+        data['cuts'] = cuts
+    return _store(sidecar(video), data)
 
 
 def _matches(data, st):
@@ -102,13 +104,19 @@ def relocate(old, new, work=None, *, copied=False):
         return False
 
 
-def read(video, work=None):
+def read_data(video, work=None):
+    """Return only an index matching the current file, including its optional edit points."""
     video = Path(video)
     roots = [video.parent / '工作文件', video.parent.parent / '工作文件']
     if work is not None:
         roots.insert(0, Path(work))
     try:
         st = video.stat()
+        working = work is not None and video.resolve().is_relative_to(Path(work).resolve())
+        if working:
+            staged = _read_json(sidecar(video), None)
+            if _matches(staged, st):
+                return staged
         name = None
         for root in dict.fromkeys(roots):
             directory = root / INDEX_DIR
@@ -116,15 +124,19 @@ def read(video, work=None):
                 name = name or file_key(video, st)
                 data = _read_json(directory / name, None)
                 if _matches(data, st):
-                    return clean(data.get('events'))
+                    return data
         data = _read_json(sidecar(video), None)
         if _matches(data, st):
-            if work is not None:
+            if work is not None and not working:
                 relocate(video, video, work)
-            return clean(data.get('events'))
+            return data
     except OSError:
         pass
-    return []
+    return {}
+
+
+def read(video, work=None):
+    return clean(read_data(video, work).get('events'))
 
 
 def record_events(job,demo,steamid):
@@ -175,6 +187,8 @@ def index_order(order,windows,contexts):
         for span in spans:
             lookup[str(span[0])]=(source_markers(job,plan,source[2]),source[2],plan)
     result=IndexedOrder(order); result.markers=[]
+    result.source_events = {clip: sorted(e['at'] for e in events if e.get('kind') in ('kill', 'death'))
+                            for clip, (events, _, _) in lookup.items()}
     for clip,a,b,_ in order:
         if str(clip) not in lookup:
             result.markers.append([{'at':0,'kind':'replay'}]);continue

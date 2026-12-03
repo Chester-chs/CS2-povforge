@@ -60,6 +60,29 @@ def signature(prefs, mode):
             'keyboard': bool(prefs.get('keyboard')) if mode == 'match' else False}
 
 
+def _store_row(root, row):
+    with _lock:
+        root = Path(root)
+        root.mkdir(parents=True, exist_ok=True)
+        data = [row] + [r for r in _read(root) if os.path.normcase(r['path']) != os.path.normcase(row['path'])]
+        temp = root / ('recordings.' + secrets.token_hex(8) + '.tmp')
+        try:
+            temp.write_text(json.dumps(data[:LIMIT], ensure_ascii=False), encoding='utf-8')
+            temp.replace(root / 'recordings.json')
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def remember_edit(root, video, original, work):
+    """An edited copy retains its player's library filters and its own event index."""
+    video = Path(video).resolve()
+    st = video.stat()
+    _store_row(root, {'path':str(video), 'name':video.stem, 'players':original.get('players', []),
+                      'maps':original.get('maps', []), 'mode':original.get('mode', 'unknown'),
+                      'mtime':st.st_mtime, 'size':st.st_size, 'duration':read_duration(video),
+                      'elapsed':None, 'created':time.time(), 'index_work':str(Path(work).resolve())})
+
+
 def remember(root, item, prefs, elapsed):
     """Best effort only: catalog failures must not turn a finished job into failure."""
     if not item.get('result'):
@@ -83,15 +106,7 @@ def remember(root, item, prefs, elapsed):
             'created': time.time()}
         if prefs.get('output'):
             row['index_work'] = str(Path(prefs['output']).resolve() / '工作文件')
-        with _lock:
-            data = [row] + [r for r in _read(root) if os.path.normcase(r['path']) != os.path.normcase(str(video))]
-            root = Path(root); root.mkdir(parents=True, exist_ok=True)
-            temp = root / ('recordings.' + secrets.token_hex(8) + '.tmp')
-            try:
-                temp.write_text(json.dumps(data[:LIMIT], ensure_ascii=False), encoding='utf-8')
-                temp.replace(root / 'recordings.json')
-            finally:
-                temp.unlink(missing_ok=True)
+        _store_row(root, row)
     except (OSError, ValueError, TypeError):
         return
 
@@ -113,7 +128,7 @@ def list_videos(root, prefs):
             for child in base.iterdir():
                 examined += 1
                 if examined > 10000: break
-                if (child.name not in ('工作文件', '.povforge-work') and child.is_dir()
+                if (child.name not in ('工作文件', '.povforge-work') and not child.name.startswith('.povforge-edit-') and child.is_dir()
                     and not child.is_symlink() and not getattr(child, 'is_junction', lambda: False)()):
                     directories.append(child)
             for folder in directories:

@@ -9,6 +9,7 @@
 <title>PovForge</title>
 <link rel="icon" href="/static/icon.png">
 <link rel="stylesheet" href="/static/app.css">
+<script defer src="/static/editor.js"></script>
 <script defer src="/static/app.js"></script>
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
@@ -81,7 +82,7 @@
                 <svg x-show="it.state === 'cancelled'"><use href="#i-circle-x"/></svg>
               </span>
               <span class="row-text">
-                <b x-text="it.name"></b>
+                <b x-text="(it.trial ? (lang==='zh'?'试录 · ':'Sample · ') : '') + it.name"></b>
                 <small x-text="it.state === 'running' ? progressPct + '%  ' + (it.map || '') : it.kind === 'reel' ? [it.map, it.state === 'queued' ? '' : t('st_' + it.state)].filter(Boolean).join('  ') : [it.map, it.rounds.length ? t('nRounds', { n: it.rounds.length }) : t('wholeMatch'), it.state === 'queued' ? '' : t('st_' + it.state)].filter(Boolean).join('  ')"></small>
               </span>
             </button>
@@ -358,6 +359,7 @@
       </div>
       <p class="why-not" x-show="!canStart" x-text="whyNot"></p>
       <button class="btn reel-btn" @click="openReel(true)"><svg><use href="#i-sparkles"/></svg><span x-text="t('makeReel')"></span></button>
+      <button class="btn sample-match" @click="start(true,true)" :disabled="!canStart" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
       <button class="btn" x-show="job.state !== 'running'" @click="start(false)" :disabled="!canStart" x-text="t('addQueue')"></button>
       <button class="btn primary" @click="start(true)" :disabled="!canStart" x-text="job.state === 'running' ? t('queueIt', { name: player?.name }) : t('recordShort')"></button>
     </div>
@@ -737,6 +739,7 @@
         <small x-text="reel.items.length ? t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) }) : ''"></small>
       </div>
       <p class="why-not" x-show="reelWhyNot" x-text="reelWhyNot"></p>
+      <button class="btn sample-reel" @click="startReel(true,true)" :disabled="!!reelWhyNot" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
       <button class="btn" x-show="job.state !== 'running'" @click="startReel(false)" :disabled="!!reelWhyNot" x-text="t('reelQueue')"></button>
       <button class="btn primary" @click="startReel(true)" :disabled="!!reelWhyNot" x-text="job.state === 'running' ? t('reelQueue') : t('reelMake')"></button>
     </div>
@@ -782,9 +785,15 @@
 
     <template x-if="res.state === 'done'">
       <div class="result">
-        <img class="cover" x-show="res.result" :src="res.result ? '/api/thumb?path=' + encodeURIComponent(thumbOf(res)) : ''" alt="" x-on:error="$el.style.display = 'none'">
+        <img class="cover" x-show="res.result && !res.trial" :src="res.result && !res.trial ? '/api/thumb?path=' + encodeURIComponent(thumbOf(res)) : null" alt="" x-on:error="$el.style.display = 'none'">
+        <template x-if="runVisible && res.trial"><div class="trial-preview">
+          <video class="library-video" x-ref="trialVideo" controls playsinline preload="none"
+            x-effect="const id=String(viewingItem ? viewId : job.item); if($el.dataset.sample!==id){$el.dataset.sample=id;$el.pause();$el.removeAttribute('src');$el.load()}"></video>
+          <p class="hint" x-text="lang==='zh'?'样片保存在工作文件中，可继续使用同一批回合和设置正式录制。':'The sample is in the work folder. Continue with the same selection and settings.'"></p>
+        </div></template>
         <div class="actions left">
-          <button class="btn primary large" @click="openPath(res.result)"><svg><use href="#i-play"/></svg><span x-text="t('play')"></span></button>
+          <button class="btn primary large" @click="res.trial ? playTrial($refs.trialVideo,viewingItem ? viewId : job.item) : openPath(res.result)"><svg><use href="#i-play"/></svg><span x-text="t('play')"></span></button>
+          <button class="btn large trial-record" x-show="res.trial" @click="recordTrialSelection()" x-text="lang==='zh'?'正式录制此选择':'Record this selection'"></button>
           <button class="btn large" x-show="res.highlights" @click="openPath(res.highlights)" x-text="t('playHighlights')"></button>
           <button class="btn large" @click="openPath(res.result, true)" x-text="t('showFolder')"></button>
         </div>
@@ -908,8 +917,86 @@
 <section class="page finished-library" x-show="!page && videosOpen && !settingsOpen" x-cloak>
   <header class="videos-head">
     <div><h1 x-text="selectedVideoFolder?.name || (lang === 'zh' ? '成片库' : 'Video library')"></h1><p class="video-folder-location path" x-show="videoFolder" x-text="videoFolder"></p><p class="muted" x-text="lang === 'zh' ? '已经完成的视频，随时回来查看。清除录制队列不会删除这里的记录。' : 'Your finished videos, kept independently of the recording queue.'"></p></div>
-    <button class="btn" @click="openVideos()" :disabled="videosBusy"><svg><use href="#i-refresh-cw"/></svg><span x-text="lang === 'zh' ? '刷新' : 'Refresh'"></span></button>
+    <div class="edit-actions"><button class="btn edit-open-file" @click="openMovieEditor()" :disabled="!!editBusy" x-text="editText('打开 MP4 剪辑','Open movie to edit')"></button>
+      <button class="btn" @click="openVideos()" :disabled="videosBusy || !!editBusy"><svg><use href="#i-refresh-cw"/></svg><span x-text="lang === 'zh' ? '刷新' : 'Refresh'"></span></button></div>
   </header>
+  <p class="hint" role="status" x-show="!editor && editBusy" x-text="editStatus()"></p>
+  <p class="err" role="alert" x-show="!editor && editError" x-text="editError"></p>
+  <template x-if="editor">
+    <section class="movie-editor group" x-ref="movieEditor" :aria-label="editText('成片剪辑','Movie editor')">
+      <header class="player-header"><h2 x-text="editor.name"></h2><button class="btn edit-close" @click="closeEditor()" :disabled="editBusy==='export'" x-text="t('close')"></button></header>
+      <div class="edit-layout">
+        <div class="edit-screen">
+          <video x-ref="editVideo" :src="editPreview || editor.src" controls playsinline preload="metadata"
+            @loadedmetadata="editMediaReady($event.target)" @timeupdate="editPlayback($event.target)" @ended="editPlayback($event.target,true)"></video>
+          <div class="edit-actions"><span class="num" x-text="editText('预计成片 ','Edited length ')+editClock(editTotal())"></span>
+            <button class="btn small" x-show="editPreview || editWindow" @click="editSource()" x-text="editText('返回原片','Back to original')"></button></div>
+        </div>
+        <div class="edit-controls">
+          <div class="edit-tabs" role="group" :aria-label="editText('剪辑工具','Editing tools')">
+            <button class="btn" :class="{primary:editTab==='cuts'}" :aria-pressed="editTab==='cuts'" @click="stopReview();editTab='cuts'" x-text="editText('逐段审片','Review cuts')"></button>
+            <button class="btn edit-mix-tab" :class="{primary:editTab==='mix'}" :aria-pressed="editTab==='mix'" @click="stopReview();editTab='mix'" x-text="editText('片头与配乐','Intro & music')"></button>
+          </div>
+          <div x-show="editTab==='cuts'" class="edit-pane">
+            <div class="edit-actions">
+              <button class="btn review-cuts" @click="toggleReview()" :disabled="!editor.cuts.length || !!editBusy" x-text="editSequence?editText('停止连播','Stop review'):editText('只看切点','Play cut points')"></button>
+              <button class="btn small" @click="markCut()" :disabled="!!editBusy || !!editPreview" x-text="editText('标记当前切点','Mark current frame')"></button>
+              <button class="btn small edit-detect" x-show="!editor.scanned" @click="scanEditCuts()" :disabled="!!editBusy" x-text="editText('查找画面切换','Find scene changes')"></button>
+            </div>
+            <p class="hint" x-show="!editor.cuts.length" x-text="editText('可自动查找画面切换，或把进度条拖到交界处并标记切点。','Scan for scene changes or mark a boundary on the seek bar.')"></p>
+            <template x-if="editor.cuts.length">
+              <div>
+                <label class="edit-cut-select"><span x-text="editText('切点','Cut point')"></span>
+                  <select class="select" :value="editIndex" :disabled="!!editBusy" @change="auditionCut(Number($event.target.value))">
+                    <template x-for="(c,i) in editor.cuts" :key="c.at"><option :value="i" x-text="editClock(c.at)+' · '+editCutLabel(c)+(c.delta?' ('+(c.delta>0?'+':'')+c.delta+'s)':'')"></option></template>
+                  </select></label>
+                <div class="edit-actions edit-nudge">
+                  <button class="btn small cut-earlier" @click="nudgeCut(-.25)" :disabled="!!editBusy || editor.cuts[editIndex].delta<=editCutMin()" x-text="editText('提前 0.25 秒','0.25 s earlier')"></button>
+                  <output class="num" x-text="(editor.cuts[editIndex].delta>0?'+':'')+editor.cuts[editIndex].delta.toFixed(2)+' s'"></output>
+                  <button class="btn small cut-later" @click="nudgeCut(.25)" :disabled="!!editBusy || editor.cuts[editIndex].delta>=editor.cuts[editIndex].max_delta" x-text="editText('延后 0.25 秒','0.25 s later')"></button>
+                  <button class="btn small" @click="nudgeCut(0)" :disabled="!!editBusy || !editor.cuts[editIndex].delta" x-text="editText('复原','Reset')"></button>
+                  <button class="btn small" x-show="editor.cuts[editIndex].marked || editor.cuts[editIndex].detected" @click="removeEditMark()" :disabled="!!editBusy" x-text="editText('移除标记','Remove mark')"></button>
+                </div>
+                <p class="hint" x-text="editor.cuts[editIndex].max_delta>0?editText('已找到原始镜头，还可向后延长。','The original shot has extra footage available.'):editText('仅有已导出的画面，可缩短上一镜头或撤销缩短。','Only the rendered shot is available. Shorten its tail or restore your trim.')"></p>
+              </div>
+            </template>
+          </div>
+          <div x-show="editTab==='mix'" class="edit-pane edit-sound">
+            <div class="edit-drop" :class="{over:editDrag}" @dragover.prevent="editDrag=true" @dragleave="editDrag=false" @drop.prevent="editDropImage($event.dataTransfer.files[0])">
+              <img x-show="editor.image" :src="editor.image?.src || null" :alt="editText('片头预览','Intro image')">
+              <div><b x-text="editor.image?.name || editText('拖入片头图片','Drop an intro image')"></b>
+                <div class="edit-actions"><button class="btn small" @click="editPickAsset('image')" :disabled="!!editBusy" x-text="editor.image?editText('更换图片','Replace image'):editText('选择图片','Choose image')"></button>
+                  <button class="btn small" x-show="editor.image" @click="editor.image=null;editResult=null" :disabled="!!editBusy" x-text="t('remove')"></button></div></div>
+            </div>
+            <div class="edit-actions" x-show="editor.image"><label><span x-text="editText('片头时长（秒）','Intro length (s)')"></span> <input class="input edit-number" type="number" min=".1" max="60" step=".1" x-model.number="editor.intro"></label>
+              <button class="btn small" @click="editListen(editor.intro)" :disabled="!!editBusy" x-text="editText('预览片头衔接','Preview intro cut')"></button></div>
+            <div class="edit-section-head"><h3 x-text="editText('背景音乐','Music')"></h3><button class="btn small edit-add-song" @click="editPickAsset('audio')" :disabled="!!editBusy || editor.tracks.length>=24" x-text="editText('添加歌曲','Add song')"></button></div>
+            <template x-for="(track,i) in editor.tracks" :key="track.id">
+              <fieldset class="edit-track"><legend x-text="(i+1)+'. '+track.name+' · '+editClock(track.duration)"></legend>
+                <div class="edit-fields">
+                  <label><span x-text="editText('在成片中开始','Start in movie')"></span><input class="input" type="text" x-model="track.start" placeholder="3:42"></label>
+                  <label><span x-text="editText('歌曲起点','Start in song')"></span><input class="input" type="text" x-model="track.offset" placeholder="0:00"></label>
+                  <label><span x-text="editText('音量','Volume')+' '+Math.round(track.volume*100)+'%'"></span><input type="range" min="0" max="2" step=".05" x-model.number="track.volume"></label>
+                </div>
+                <div class="edit-actions"><button class="btn small edit-track-preview" @click="editListen(track.start)" :disabled="!!editBusy" x-text="editText('试听衔接','Preview switch')"></button>
+                  <button class="btn small" x-show="i>0" @click="moveEditSong(i,-1)" :disabled="!!editBusy" x-text="editText('上移','Move up')"></button>
+                  <button class="btn small" x-show="i<editor.tracks.length-1" @click="moveEditSong(i,1)" :disabled="!!editBusy" x-text="editText('下移','Move down')"></button>
+                  <button class="btn small" @click="editor.tracks.splice(i,1);editResult=null" :disabled="!!editBusy" x-text="t('remove')"></button></div>
+              </fieldset>
+            </template>
+            <label class="edit-volume"><span x-text="editText('游戏原声','Game audio')+' '+Math.round(editor.gameVolume*100)+'%'"></span><input type="range" min="0" max="2" step=".05" x-model.number="editor.gameVolume"></label>
+            <details><summary x-text="editText('更换原声音轨','Choose a different game track')"></summary>
+              <p class="hint" x-text="editText('若旧视频已把音乐和枪声混在同一条音轨，可选择拍摄原声，或把原声音量调为零。','For an older movie with music baked into its audio, choose clean game audio or set game volume to zero.')"></p>
+              <div class="edit-actions"><button class="btn small" @click="editPickAsset('game')" :disabled="!!editBusy" x-text="editText('选择原声','Choose game audio')"></button><span x-text="editor.game?.name || ''"></span><button class="btn small" x-show="editor.game" @click="editor.game=null" x-text="t('remove')"></button></div>
+            </details>
+          </div>
+        </div>
+      </div>
+      <footer class="edit-footer"><div aria-live="polite"><p x-show="editBusy" x-text="editStatus()"></p><p class="err" role="alert" x-show="editError" x-text="editError"></p>
+        <button class="btn small" x-show="editResult" @click="editResult.catalog_saved===false ? openPath(editResult.path,true) : playVideo(libraryVideos.find(v=>v.path===editResult.path) || editResult)" x-text="editResult?.catalog_saved===false?editText('在文件夹中查看副本','Show copy in folder'):editText('播放导出的副本','Play exported copy')"></button></div>
+        <button class="btn primary edit-export" @click="exportMovieEdit()" :disabled="!!editBusy || !editChanged()" x-text="editText('另存 MP4','Export a new MP4')"></button></footer>
+    </section>
+  </template>
   <template x-if="playingVideo">
     <section class="video-player group" role="region" :aria-label="lang === 'zh' ? '成片播放器' : 'Video player'">
       <header class="player-header"><h2 x-text="playingVideo.name"></h2><button class="btn" @click="closeVideo()" x-text="t('close')"></button></header>
@@ -950,7 +1037,7 @@
         <span class="video-icon"><svg><use href="#i-film"/></svg></span>
         <div class="row-main"><b x-text="v.name"></b><small x-text="[modeName(v.mode),...(v.players || []),...(v.maps || [])].filter(Boolean).join(' · ')"></small><small class="path" :title="v.path" x-text="v.path"></small><small class="video-quality" x-text="qualityLabel(v.quality)"></small><small class="err" x-show="v.missing" x-text="lang === 'zh' ? '文件已移动或删除，原记录仍保留' : 'File moved or deleted; history retained'"></small></div>
         <span class="video-meta"><b class="num" x-text="v.duration ? clock(v.duration) : '—'"></b><small class="muted" x-text="ago(v.mtime) + ' · ' + gb(v.size)"></small></span>
-        <div class="video-actions"><button class="btn" :disabled="v.missing" @click="playVideo(v)" x-text="t('play')"></button><button class="btn" :disabled="v.missing" @click="openPath(v.path,true)" x-text="lang === 'zh' ? '文件夹' : 'Folder'"></button><button class="btn quality-check" :disabled="v.missing || v.quality?.state==='checking' || job.state==='running'" @click="checkVideo(v)" x-text="lang==='zh'?'检查成片':'Check video'"></button></div>
+        <div class="video-actions"><button class="btn" :disabled="v.missing" @click="playVideo(v)" x-text="t('play')"></button><button class="btn video-edit" :disabled="v.missing || !!editBusy" @click="openMovieEditor(v)" x-text="editText('剪辑','Edit')"></button><button class="btn" :disabled="v.missing" @click="openPath(v.path,true)" x-text="lang === 'zh' ? '文件夹' : 'Folder'"></button><button class="btn quality-check" :disabled="v.missing || v.quality?.state==='checking' || job.state==='running'" @click="checkVideo(v)" x-text="lang==='zh'?'检查成片':'Check video'"></button></div>
       </article>
     </template>
     <div class="library-empty" x-show="!filteredVideos.length"><p x-text="videosBusy ? (lang === 'zh' ? '正在载入…' : 'Loading…') : (lang === 'zh' ? '没有匹配的成片' : 'No matching videos')"></p></div>
