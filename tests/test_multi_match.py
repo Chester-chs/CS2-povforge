@@ -90,6 +90,31 @@ def test_picker_remembers_files_and_folders_across_restarts(http_app, tmp_path, 
     assert len(json.loads(request('/api/demos')[1])) == 12
 
 
+def test_import_outside_watched_folders_deduplicates_only_verified_extractions(http_app, tmp_path, monkeypatch):
+    app, _, authority, request = http_app
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path / 'state'))
+    app.prefs.update(demo_folders=[])
+    raw, archive = tmp_path / 'original.dem', tmp_path / 'original.dem.zst'
+    unrelated, other_archive = tmp_path / 'same-name.dem', tmp_path / 'same-name.dem.zst'
+    for file in (raw, archive, unrelated, other_archive):
+        file.write_bytes(b'data')
+    raw.with_name(raw.name + '.source.json').write_text(json.dumps({
+        'source': {'path': str(archive.resolve()), 'size': 4, 'mtime_ns': archive.stat().st_mtime_ns},
+        'output': [4, raw.stat().st_mtime_ns]}))
+    headers = {'Origin': 'http://' + authority, 'X-Povforge-Token': session_token(request)}
+    picked = [str(raw)]
+    monkeypatch.setattr(server, 'pick_file', lambda initial, *, multiple: picked)
+    def browse():
+        status, payload = request('/api/browse', 'POST', headers, '{"multiple":true}')
+        assert status == 200
+        return json.loads(payload)['paths']
+    assert browse() == [str(archive)]
+    app.prefs = server.load_prefs()
+    assert [row['path'] for row in json.loads(request('/api/demos')[1])] == [str(archive)]
+    picked.extend(str(p) for p in (archive, unrelated, other_archive))
+    assert browse() == [str(p) for p in (archive, unrelated, other_archive)]
+
+
 def test_clutches_allow_the_same_round_number_in_twelve_matches(tmp_path):
     store = tmp_path / 'queue.json'
     queue = server.Queue(FakeJob(), {}, store=store)
