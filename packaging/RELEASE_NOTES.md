@@ -1,11 +1,15 @@
-## PovForge v0.24.0
+## PovForge v0.25.0
 
-### 比赛包与多场选择
+### 主界面的液态玻璃
 
-- 把 RAR 或 ZIP 赛事包放进已添加的素材文件夹，点击「刷新」。包里的每张地图都会作为一场可选比赛出现。下次刷新会复用已经解出的 Demo。
-- 整场录制、击杀、击杀和死亡、双人对位、残局配合及高光集锦都支持单次选择 20 场。库中可以有更多比赛，选满后取消一场即可换选。
+- 左侧导航随主题色变化，选中模式带有玻璃高光。比赛列表上方的搜索和操作按钮共用一条玻璃操作栏，滚动时可以看到边缘折射下面的比赛名称。较小窗口中操作栏随页面滚动。
+- 滚动选手或回合列表时，底部操作栏的边缘会轻微折射经过的文字和行线，原有录制按钮仍在原位。
+- 在成片库、剪辑、试录和参考片段中，播放控件边缘会随实际画面变化。拖动进度条可以定位，焦点在播放器上时，空格或 K 切换播放，左右方向键跳转 5 秒。
+- 支持深浅主题、键盘焦点和减少动态效果。运行环境不支持 SVG 折射时使用毛玻璃，开启减少透明度时使用实色背景。
 
-### Match archives and selection
+### Liquid Glass in the workspace
 
-- Drop RAR or ZIP tournament archives into a library folder and click **Refresh**. Each map appears as a separate playable match. Later refreshes reuse the extracted demos.
-- Select up to 20 matches at once in any of the six recording and editing modes. Larger libraries remain browsable, and you can deselect a match to choose another.
+- The sidebar uses your accent color to highlight the active mode. Search and match actions share a glass bar that refracts the list as you scroll. In smaller windows it scrolls with the page.
+- The bottom action bar refracts the edges of player and round rows as they scroll underneath. Recording actions keep their familiar positions.
+- The library, cut editor, recording samples and reference previews now use playback controls whose edges bend the moving picture. Drag to seek or focus the player and use Space or K to play and pause. The arrow keys jump five seconds left or right.
+- Both themes support keyboard focus and reduced motion. Controls use a frosted finish when SVG refraction is unavailable and a solid background when reduced transparency is requested.

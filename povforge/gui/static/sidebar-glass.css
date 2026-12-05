@@ -1,0 +1,92 @@
+/* The fixed navigation has no scrolling page behind it. Its material comes
+   from a stationary field of the current accent and a separately edged pane. */
+.sidebar-glass {
+  --nav-glint: light-dark(rgb(255 255 255 / .94), rgb(255 255 255 / .30));
+  --nav-outline: light-dark(rgb(47 48 58 / .15), rgb(225 231 246 / .14));
+  --nav-accent-glow: color-mix(in srgb, var(--accent) 23%, transparent);
+  --nav-active-fill: light-dark(rgb(255 255 255 / .65), rgb(150 155 172 / .18));
+  --nav-active-edge: color-mix(in srgb, var(--accent) 27%, var(--nav-outline));
+  --nav-material:
+    radial-gradient(105% 36% at -19% 12%, var(--nav-accent-glow), transparent),
+    radial-gradient(150% 43% at 118% 104%, color-mix(in srgb, var(--accent) 15%, transparent), transparent),
+    linear-gradient(135deg, light-dark(rgb(255 255 255 / .82), rgb(222 230 255 / .08)), transparent 38%),
+    color-mix(in srgb, var(--sidebar) 88%, transparent);
+  --nav-shadow: inset 1px 1px 0 var(--nav-glint), inset -1px -1px 0 rgb(255 255 255 / .13),
+                0 2px 6px rgb(16 19 31 / .09);
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.sidebar-glass::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 5px 3px 5px 4px;
+  pointer-events: none;
+  border: 1px solid var(--nav-outline);
+  border-radius: 19px;
+  background: var(--nav-material);
+  box-shadow: var(--nav-shadow);
+}
+.sidebar-glass .notes-nav {
+  background: color-mix(in srgb, var(--group) 50%, transparent);
+  box-shadow: inset 0 1px 0 var(--nav-glint), inset 0 0 0 1px var(--nav-outline);
+}
+.sidebar-glass .notes-nav.unread {
+  background: color-mix(in srgb, var(--orange) 17%, var(--group));
+}
+.sidebar-glass .notes-nav:hover {
+  background: color-mix(in srgb, var(--group) 76%, transparent);
+}
+.sidebar-glass .notes-nav[aria-current="page"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.sidebar-glass .modes button:hover { background: var(--fill); }
+.sidebar-glass :is(.modes button[aria-selected="true"], .side-row[aria-current="page"]) {
+  background: linear-gradient(108deg, color-mix(in srgb, var(--accent) 13%, transparent), transparent 75%),
+              var(--nav-active-fill);
+  color: var(--label);
+  box-shadow: inset 0 1px 0 var(--nav-glint), inset 0 0 0 1px var(--nav-active-edge),
+              0 1px 3px rgb(14 17 25 / .12);
+}
+.sidebar-glass button:focus-visible {
+  outline: 2px solid var(--label);
+  outline-offset: 1px;
+}
+@media (max-width: 900px) {
+  /* The compact navigation sits above the page. Keep its footer, mode rows and
+     saved folders in one reachable scroll area when its height is capped. */
+  .sidebar-glass {
+    overflow-y: auto;
+    margin: 2px 4px;
+    border: 1px solid var(--nav-outline);
+    border-radius: 14px;
+    background: var(--nav-material);
+    box-shadow: var(--nav-shadow);
+  }
+  .sidebar-glass::before { content: none; }
+  .sidebar-glass > * { flex-shrink: 0; }
+  .sidebar-glass .side-scroll { flex: none; overflow: visible; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar-glass { --nav-material: var(--sidebar); --nav-shadow: none; }
+  .sidebar-glass .notes-nav { background: var(--group); }
+  .sidebar-glass :is(.modes button[aria-selected="true"], .side-row[aria-current="page"]) {
+    background: color-mix(in srgb, var(--accent) 15%, var(--group));
+  }
+}
+@media (forced-colors: active) {
+  .sidebar-glass { --nav-material: Canvas; --nav-shadow: none; --nav-outline: ButtonBorder; }
+  .sidebar-glass::before, .sidebar-glass .notes-nav {
+    background: Canvas;
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+  .sidebar-glass :is(.modes button[aria-selected="true"], .side-row[aria-current="page"], .notes-nav[aria-current="page"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .sidebar-glass button:focus-visible { outline: 2px dashed ButtonText; outline-offset: 1px; }
+}

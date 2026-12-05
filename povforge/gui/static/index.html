@@ -9,15 +9,35 @@
 <title>PovForge</title>
 <link rel="icon" href="/static/icon.png">
 <link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/glass.css">
+<link rel="stylesheet" href="/static/sidebar-glass.css">
+<script defer src="/static/glass.js"></script>
 <script defer src="/static/editor.js"></script>
+<link rel="stylesheet" href="/static/player-controls.css">
+<script defer src="/static/player-controls.js"></script>
 <script defer src="/static/app.js"></script>
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
 <body x-data="povforge" x-init="boot()">
 <div id="icons" hidden></div>
+<template id="media-transport-template">
+  <div class="media-transport glass-surface" role="group" data-label="controls">
+    <button type="button" class="media-play" data-label="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="play-glyph" d="M7 4.8 19 12 7 19.2Z" fill="currentColor"/><path class="pause-glyph" d="M8.5 5v14M15.5 5v14" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg></button>
+    <span class="media-time" aria-hidden="true"><span class="media-current">0:00</span><span class="media-divider"> / </span><span class="media-duration">0:00</span></span>
+    <input type="range" class="media-seek" data-label="seek" min="0" max="0" step="0.01" value="0" disabled>
+    <button type="button" class="media-mute" data-label="mute"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-glyph" d="M15 8a6 6 0 0 1 0 8m2.8-10.8a10 10 0 0 1 0 13.6"/><path class="muted-glyph" d="m16 9 5 6m0-6-5 6"/></svg></button>
+    <input type="range" class="media-volume" data-label="volume" min="0" max="1" step="0.05" value="1">
+    <button type="button" class="media-options" data-label="options" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>
+    <button type="button" class="media-fullscreen" data-label="fullscreen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="expand-glyph" d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><path class="collapse-glyph" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/></svg></button>
+  </div>
+  <div class="media-menu" hidden>
+    <label><span data-caption="speed"></span><select class="media-speed" data-label="speed"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select></label>
+    <button type="button" class="media-pip" data-caption="pip"></button>
+  </div>
+</template>
 
 <!-- ================= sidebar ================= -->
-<nav class="sidebar" :aria-label="t('demos')">
+<nav class="sidebar sidebar-glass" :aria-label="t('demos')">
   <!-- Read once before the first recording; the dot stays until acknowledged. -->
   <button class="notes-nav" :class="{ unread: booted && !prefs.notes_seen }" :aria-current="page === 'notes' ? 'page' : null" @click="openNotes()">
     <svg><use href="#i-info"/></svg>
@@ -123,7 +143,7 @@
     <button class="library-notice" x-show="setupNeedsAttention" @click="openSetup()">
       <svg><use href="#i-circle-alert"/></svg><span x-text="t('checkEnvironment')"></span><svg><use href="#i-chevron-right"/></svg>
     </button>
-    <div class="library-controls">
+    <div class="library-controls glass-surface">
       <label class="library-search"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" x-model="libraryQuery" :placeholder="t('searchDemos')" :aria-label="t('searchDemos')"></label>
       <div class="library-actions">
         <button class="btn" @click="$refs.recordingOptions.scrollIntoView({behavior: 'smooth'})" x-text="t('recordingSettings')"></button>
@@ -397,7 +417,7 @@
       </div>
     </template>
 
-    <div class="toolbar" x-show="player">
+    <div class="toolbar glass-surface" x-show="player">
       <div class="who">
         <b x-text="player?.name"></b>
         <small x-text="customRounds ? t('nRounds', { n: chosenRounds.length }) : t('wholeMatch')"></small>
@@ -781,7 +801,7 @@
       </div>
     </template>
 
-    <div class="toolbar">
+    <div class="toolbar glass-surface">
       <div class="who">
         <b x-text="reel.title || currentModeTitle"></b>
         <small x-text="reel.items.length ? t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) }) : ''"></small>
@@ -835,8 +855,8 @@
       <div class="result">
         <img class="cover" x-show="res.result && !res.trial" :src="res.result && !res.trial ? '/api/thumb?path=' + encodeURIComponent(thumbOf(res)) : null" alt="" x-on:error="$el.style.display = 'none'">
         <template x-if="runVisible && res.trial"><div class="trial-preview">
-          <video class="library-video" x-ref="trialVideo" controls playsinline preload="none"
-            x-effect="const id=String(viewingItem ? viewId : job.item); if($el.dataset.sample!==id){$el.dataset.sample=id;$el.pause();$el.removeAttribute('src');$el.load()}"></video>
+          <pov-player><video class="library-video" x-ref="trialVideo" controls playsinline preload="none"
+            x-effect="const id=String(viewingItem ? viewId : job.item); if($el.dataset.sample!==id){$el.dataset.sample=id;$el.pause();$el.removeAttribute('src');$el.load()}"></video></pov-player>
           <p class="hint" x-text="lang==='zh'?'样片保存在工作文件中，可继续使用同一批回合和设置正式录制。':'The sample is in the work folder. Continue with the same selection and settings.'"></p>
         </div></template>
         <div class="actions left">
@@ -975,8 +995,8 @@
       <header class="player-header"><h2 x-text="editor.name"></h2><button class="btn edit-close" @click="closeEditor()" :disabled="editBusy==='export'" x-text="t('close')"></button></header>
       <div class="edit-layout">
         <div class="edit-screen">
-          <video x-ref="editVideo" :src="editPreview || editor.src" controls playsinline preload="metadata"
-            @loadedmetadata="editMediaReady($event.target)" @timeupdate="editPlayback($event.target)" @ended="editPlayback($event.target,true)"></video>
+          <pov-player><video x-ref="editVideo" :src="editPreview || editor.src" controls playsinline preload="metadata"
+            @loadedmetadata="editMediaReady($event.target)" @timeupdate="editPlayback($event.target)" @ended="editPlayback($event.target,true)"></video></pov-player>
           <div class="edit-actions"><span class="num" x-text="editText('预计成片 ','Edited length ')+editClock(editTotal())"></span>
             <button class="btn small" x-show="editPreview || editWindow" @click="editSource()" x-text="editText('返回原片','Back to original')"></button></div>
         </div>
@@ -1050,7 +1070,7 @@
       <header class="player-header"><h2 x-text="playingVideo.name"></h2><button class="btn" @click="closeVideo()" x-text="t('close')"></button></header>
       <div class="player-grid">
         <div class="player-screen">
-          <video class="library-video" x-ref="libraryVideo" :src="playerSrc || null" controls playsinline preload="metadata" @loadedmetadata="playerLoaded($event.target)" @timeupdate="playerCurrent=$event.target.currentTime" @error="if(playerSrc)playerError=lang==='zh'?'此格式暂时无法在软件内播放，可使用系统播放器。':'This format cannot be played here. Use the system player.'"></video>
+          <pov-player><video class="library-video" x-ref="libraryVideo" :src="playerSrc || null" controls playsinline preload="metadata" @loadedmetadata="playerLoaded($event.target)" @timeupdate="playerCurrent=$event.target.currentTime" @error="if(playerSrc)playerError=lang==='zh'?'此格式暂时无法在软件内播放，可使用系统播放器。':'This format cannot be played here. Use the system player.'"></video></pov-player>
           <p class="hint" x-show="playerBusy" x-text="lang === 'zh' ? '正在打开视频…' : 'Opening video…'"></p>
           <p class="hint" role="alert" x-show="playerError" x-text="playerError"></p>
           <div class="player-tools"><span class="num" x-text="clock(playerCurrent)+' / '+clock(playerDuration)"></span><button class="btn small" @click="openPath(playingVideo.path,false)" x-text="lang === 'zh' ? '使用系统播放器' : 'Open in system player'"></button></div>
@@ -1269,8 +1289,8 @@
     <template x-if="referenceWizard.id">
       <div>
         <b x-text="referenceWizard.title"></b>
-        <video x-ref="referenceVideo" :src="referenceWizard.preview" controls preload="metadata" class="reference-video"
-          @timeupdate="if (referenceWizard.playSelection && $el.currentTime >= referenceWizard.end) { $el.pause(); referenceWizard.playSelection = false; }"></video>
+        <pov-player><video x-ref="referenceVideo" :src="referenceWizard.preview" controls preload="metadata" class="reference-video"
+          @timeupdate="if (referenceWizard.playSelection && $el.currentTime >= referenceWizard.end) { $el.pause(); referenceWizard.playSelection = false; }"></video></pov-player>
         <fieldset :disabled="referenceWizard.busy" class="reference-fields" @input="referenceWizard.proposal = null" @change="referenceWizard.proposal = null">
           <div class="reference-range">
             <label><span x-text="lang === 'zh' ? '开始（秒）' : 'Start (seconds)'"></span><input class="text-input" type="number" min="0" :max="referenceWizard.duration" step="0.1" x-model.number="referenceWizard.start"></label>

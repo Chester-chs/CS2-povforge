@@ -96,6 +96,14 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 
 **Check finished videos** is on by default. It checks video metadata/audio and samples 15 seconds each at the start, middle and end; videos up to 45 seconds are checked throughout. Open the library player and click reported timestamps to review possible black or frozen frames. Intentional still shots may be flagged; sampling cannot guarantee the entire movie is fault-free. Disable automatic checks or use **Check video** manually in the library. Checks run before the next recording, never delete movies or reparse Demos, and stay local. Changing the file invalidates its old report.
 
+### Glass controls in the workspace
+
+The sidebar follows your accent color and highlights the current mode with a glass outline. On the match picker, search, add and refresh share a glass bar. As you scroll, its edges bend match names and row dividers passing underneath. In smaller windows, the bar scrolls with the page to leave room for matches. The bottom action bar on the player and highlights screens uses the same effect.
+
+Playback controls in the library, cut editor, recording samples and reference previews also use this finish. The effect is drawn in the desktop interface. Exported MP4s keep their original picture. Both themes use a frosted finish when SVG refraction is unavailable and a solid background when reduced transparency is requested.
+
+Move the pointer over a playing video or use Tab to bring its controls back. Drag the timeline to seek. With the player focused, Space or K plays and pauses, the left and right arrows jump five seconds, M toggles mute and F toggles full screen. When a button has focus, Space activates that button.
+
 ### Review cuts and edit a finished movie
 
 Open **Video library → Edit**, or choose a local video with **Open movie to edit**. **Play cut points** plays two seconds on each side of every join. Move a cut in steps of about 0.25 seconds and audition the result. Extending a shot uses available footage from its matching original recording. On older movies, mark cuts on the seek bar or use **Find scene changes** to review possible boundaries.

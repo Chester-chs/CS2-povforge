@@ -15,6 +15,9 @@ and tested, push it to main and publish the matching release (version bump,
 release notes, Windows workflow manual dispatch with release=vX.Y.Z) without
 asking again. Launching CS2/HLAE or touching real game settings stays forbidden.
 
+The owner asks that every POVForge update include matching changes in README.md
+and README.zh-CN.md (2026-12-05).
+
 v0.20.3 (owner request; v0.20.2 was never published, its draft came from a
 cancelled run): victim replays are 3 s before the death + 1 s after it
 (camera.VICTIM_BEFORE/AFTER). After the death director.js sends no spec
