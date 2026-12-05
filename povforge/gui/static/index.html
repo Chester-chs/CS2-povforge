@@ -129,32 +129,36 @@
         <button class="btn" @click="$refs.recordingOptions.scrollIntoView({behavior: 'smooth'})" x-text="t('recordingSettings')"></button>
         <button class="btn match-batch-toggle" x-show="!reelOpen" :aria-pressed="!!matchBatch" :disabled="batchSubmitting"
                 @click="toggleMatchBatch()" x-text="t(matchBatch ? 'batchCancel' : 'batchSelect')"></button>
-        <button class="btn primary add-demo-files" @click="browse()" :disabled="batchSubmitting"><svg><use href="#i-plus"/></svg><span x-text="t('addDemoFiles')"></span></button>
-        <button class="btn" @click="chooseFolder('demos')" :title="t('demoFolderHelp')"><svg><use href="#i-folder"/></svg><span x-text="t('demoFolder')"></span></button>
-        <button class="icon-btn" @click="loadDemos()" :title="t('refresh')" :aria-label="t('refresh')"><svg><use href="#i-refresh-cw"/></svg></button>
+        <button class="btn primary add-demo-files" @click="browse()" :disabled="batchSubmitting || libraryRefreshing"><svg><use href="#i-plus"/></svg><span x-text="t('addDemoFiles')"></span></button>
+        <button class="btn" @click="chooseFolder('demos')" :disabled="libraryRefreshing" :title="t('demoFolderHelp')"><svg><use href="#i-folder"/></svg><span x-text="t('demoFolder')"></span></button>
+        <button class="icon-btn" @click="loadDemos(true)" :disabled="libraryRefreshing" :title="t('refresh')" :aria-label="t('refresh')"><svg><use href="#i-refresh-cw"/></svg></button>
       </div>
     </div>
     <div class="library-caption"><b x-text="t('demos')"></b>
-      <button class="link small" x-show="libraryDraft && libraryDemos.length" :disabled="batchSubmitting || libraryDemos.every(d => reelSrc(d.path, libraryDraft))"
-              @click="addSources(libraryDemos.map(d => d.path), libraryDraft)" x-text="lang==='zh' ? '选中当前列表全部比赛' : 'Select all listed matches'"></button>
+      <button class="link small" x-show="libraryDraft && libraryDemos.length" :disabled="batchSubmitting || selectionFull || libraryDemos.every(d => reelSrc(d.path, libraryDraft))"
+              @click="addSources(libraryDemos.map(d => d.path), libraryDraft)" x-text="selectListedLabel"></button>
       <button class="link small" x-show="libraryDraft?.sources.length" @click="reelOpen ? editReel() : $refs.batchOptions?.scrollIntoView({block:'start'})"
               x-text="t(reelOpen ? 'continueReel' : 'configureBatch', {n:libraryDraft?.sources.length || 0})"></button>
-      <span x-text="t('demosFound', {n: libraryDemos.length})"></span></div>
+      <span x-show="demosLoaded" x-text="t('demosFound', {n: libraryDemos.length}) + (libraryDraft ? ' · ' + t('matchLimit', {n: matchSelectionLimit}) : '')"></span></div>
+    <p class="hint" x-show="libraryRefreshing" role="status"><span class="spinner small"></span><span x-text="t('readingArchives')"></span></p>
     <p class="footnote err" x-show="libraryError" x-text="libraryError"></p>
+    <template x-for="(issue, index) in libraryIssues" :key="index">
+      <p class="footnote err" x-text="t('archiveFailed', {name:issue.archive, error:issue.error})"></p>
+    </template>
     <div class="library-list">
       <template x-for="d in libraryDemos" :key="d.path">
         <button class="demo-card" :class="{selected: !!reelSrc(d.path, libraryDraft)}" :aria-pressed="libraryDraft ? !!reelSrc(d.path, libraryDraft) : null"
-                @click="selectLibraryDemo(d.path)" :disabled="batchSubmitting">
+                @click="selectLibraryDemo(d.path)" :disabled="batchSubmitting || (selectionFull && !reelSrc(d.path, libraryDraft))">
           <span class="demo-art"><svg><use href="#i-film"/></svg><span x-text="d.faceit ? 'FACEIT' : 'DEMO'"></span></span>
-          <span class="demo-description"><b x-text="d.map || niceDemoName(d)"></b><small class="demo-filename" :title="d.path" x-text="sourceFilename(d.path, demos, d.name)"></small><small x-text="[d.mtime ? ago(d.mtime) : '', d.size ? mb(d.size) : ''].filter(Boolean).join(' · ')"></small></span>
+          <span class="demo-description"><b x-text="d.map || niceDemoName(d)"></b><small class="demo-filename" :title="[...(d.archives || []), d.path].join('\n')" x-text="sourceFilename(d.path, demos, d.name)"></small><small x-text="[d.mtime ? ago(d.mtime) : '', d.size ? mb(d.size) : ''].filter(Boolean).join(' · ')"></small></span>
           <span class="demo-score" x-text="d.score || '—'"></span>
           <span class="demo-cache" :class="{saved: d.cached}" :title="t('cacheHelp')"><span class="cache-dot"></span><span x-text="d.cached ? t('cachedDemo') : t('newDemo')"></span></span>
           <span class="tick" x-show="libraryDraft" :class="{on: !!reelSrc(d.path, libraryDraft)}"><svg><use href="#i-check"/></svg></span>
           <svg class="demo-chevron" x-show="!libraryDraft"><use href="#i-chevron-right"/></svg>
         </button>
       </template>
-      <div class="library-empty" x-show="!demosLoaded"><span class="spinner small"></span><p x-text="t('loadingLibrary')"></p></div>
-      <div class="library-empty" x-show="demosLoaded && !libraryDemos.length">
+      <div class="library-empty" x-show="!demosLoaded && !libraryRefreshing"><span class="spinner small"></span><p x-text="t('loadingLibrary')"></p></div>
+      <div class="library-empty" x-show="demosLoaded && !libraryDemos.length && !libraryRefreshing">
         <svg class="big-ic"><use href="#i-folder"/></svg><h2 x-text="libraryQuery ? t('noMatches') : t('noDemos')"></h2>
         <p x-text="libraryQuery ? t('trySearch') : t('ckDemoHelp')"></p>
       </div>

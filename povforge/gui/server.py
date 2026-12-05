@@ -29,6 +29,8 @@ from .. import __version__
 
 STATIC = Path(__file__).parent / "static"
 DEMO_SUFFIXES = (".dem", ".dem.zst", ".dem.gz", ".dem.bz2")
+MATCH_SELECTION_LIMIT = 20
+MATCH_PACK_SUFFIXES = (".rar", ".zip")
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
                  ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
                  ".woff2": "font/woff2", ".png": "image/png", ".json": "application/json"}
@@ -556,7 +558,7 @@ def demo_source(path: Path) -> Path:
     return path
 
 
-def _folder_demos(folders: list[str]):
+def _folder_demos(folders: list[str], pack_cache: Path):
     """Follow explicitly selected roots, then skip nested directory links and caches."""
     pending = []
     for folder in folders:
@@ -567,7 +569,8 @@ def _folder_demos(folders: list[str]):
     visited = set()
     while pending:
         directory = pending.pop()
-        if directory in visited or directory.name.casefold() in {'.povforge-demos', WORK_DIR_NAME}:
+        if (directory in visited or directory == pack_cache or pack_cache in directory.parents
+                or directory.name.casefold() in {'.povforge-demos', WORK_DIR_NAME}):
             continue
         visited.add(directory)
         try:
@@ -580,7 +583,7 @@ def _folder_demos(folders: list[str]):
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             pending.append(Path(entry.path))
-                        elif entry.name.lower().endswith(DEMO_SUFFIXES):
+                        elif entry.name.lower().endswith(DEMO_SUFFIXES + MATCH_PACK_SUFFIXES):
                             yield Path(entry.path)
                     except OSError:  # An entry may move or become inaccessible during a refresh.
                         continue
@@ -589,38 +592,83 @@ def _folder_demos(folders: list[str]):
 
 
 def find_demos(folders: list[str], limit: int | None = None, *, files=()) -> list[dict]:
-    # Explicit imports remain available even when a caller requests a recent-file limit.
-    imported = dict.fromkeys(demo_source(Path(path)) for path in files)
-    seen, out = set(), []
-    for p in chain(imported, _folder_demos(folders)):
+    return scan_demos(folders, limit, files=files)["demos"]
+
+
+def _library_demo_aliases(paths, cache: Path) -> dict[Path, Path]:
+    from ..archive_library import canonical_demo_paths
+    from ..demo import is_unpacked_copy
+    paths = dict.fromkeys(paths)
+    original_archives = {}
+    if any(p.is_relative_to(cache) for p in paths):
+        for source in paths:
+            if source.suffix.lower() != ".dem":
+                raw = source.with_suffix("")
+                if is_unpacked_copy(raw, source):
+                    original_archives[raw] = source
+    # Compare verified raw bytes with pack members, but keep using the original
+    # compressed demo as the selectable path, including for already-open drafts.
+    aliases = canonical_demo_paths(chain(paths, original_archives), cache)
+    for raw, source in original_archives.items():
+        aliases[source] = aliases[raw]
+    return {p: original_archives.get(canonical, canonical) for p, canonical in aliases.items()}
+
+
+def scan_demos(folders: list[str], limit: int | None = None, *, files=(), extract=False, selected=()) -> dict:
+    from ..archive_library import archive_demos
+    cache = (app_dir() / "match-archives").resolve()
+    imports = dict.fromkeys(Path(p) for p in files)
+    sources = dict.fromkeys(chain(imports, _folder_demos(folders, cache)))
+    members = {}
+    issues = []
+    for source in sources:
         try:
-            if not is_demo(p):
-                continue
-            p = demo_source(p)
-            key = p.resolve()
-            if key in seen:
-                continue
+            if source.suffix.lower() in MATCH_PACK_SUFFIXES:
+                if source.is_file():
+                    members[source] = archive_demos(source, cache, extract=extract)
+            elif is_demo(source):
+                members[source] = [demo_source(source).resolve()]
+        except (ValueError, OSError) as exc:
+            if source.suffix.lower() in MATCH_PACK_SUFFIXES:
+                issues.append({"archive": source.name, "error": str(exc)})
+    aliases = _library_demo_aliases(chain.from_iterable(members.values()), cache)
+    alternate_paths = {}
+    for member, canonical in aliases.items():
+        if member != canonical:
+            alternate_paths.setdefault(canonical, []).append(str(member))
+
+    def paths_from(sources):
+        return list(dict.fromkeys(aliases[p] for source in sources for p in members.get(source, ())))
+
+    pack_names = {}
+    for source, paths in members.items():
+        if source.suffix.lower() in MATCH_PACK_SUFFIXES:
+            for p in paths:
+                pack_names.setdefault(aliases[p], set()).add(source.name)
+
+    known = _known_demos()
+    out = []
+    for p in dict.fromkeys(aliases.values()):
+        try:
             st = p.stat()
+            cached = _inspection_file(_inspection_key(p)).is_file()
         except OSError:  # A download may move or disappear during a refresh.
             continue
-        seen.add(key)
-        out.append({"path": str(p), "name": p.name, "size": st.st_size, "mtime": st.st_mtime,
-                    "faceit": bool(re.search(r"1-[0-9a-f]{8}-", p.name, re.I))})
+        row = {"path": str(p), "name": p.name, "size": st.st_size, "mtime": st.st_mtime,
+               "cached": cached, "faceit": bool(re.search(r"1-[0-9a-f]{8}-", p.name, re.I))}
+        if p in pack_names:
+            row["archives"] = sorted(pack_names[p])
+        if p in alternate_paths:
+            row["aliases"] = sorted(alternate_paths[p])
+        k = known.get(row["path"])
+        if k:
+            row["map"], row["score"] = k.get("map", ""), k.get("score", "")
+        out.append(row)
     out.sort(key=lambda d: (-d["mtime"], d["path"]))
     if limit is not None:
+        imported = set(paths_from(imports))
         out = [row for index, row in enumerate(out) if index < limit or Path(row["path"]) in imported]
-    known = _known_demos()
-    available = []
-    for d in out:
-        try:
-            d["cached"] = _inspection_file(_inspection_key(Path(d["path"]))).is_file()
-        except OSError:
-            continue
-        k = known.get(d["path"])
-        if k:
-            d["map"], d["score"] = k.get("map", ""), k.get("score", "")
-        available.append(d)
-    return available
+    return {"demos": out, "issues": issues, "paths": [str(p) for p in paths_from(selected)]}
 
 
 def _known_demos() -> dict:
@@ -1236,11 +1284,12 @@ class Queue:
                           "map": map_pretty, "trial": trial is True})
 
     def add_matches(self, matches: list[dict], batch_id: str) -> None:
-        from ..queue_store import MAX_ITEMS
         if not isinstance(batch_id, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", batch_id):
             raise ValueError("Invalid recording batch ID.")
-        if not isinstance(matches, list) or not 1 <= len(matches) <= MAX_ITEMS:
+        if not isinstance(matches, list) or not matches:
             raise ValueError("Choose matches for the recording queue.")
+        if len(matches) > MATCH_SELECTION_LIMIT:
+            raise ValueError(f"Choose up to {MATCH_SELECTION_LIMIT} matches per selection.")
         fields, seen = [], set()
         for row in matches:
             if not isinstance(row, dict):
@@ -1282,6 +1331,11 @@ class Queue:
             reel.append({**fields, "name": str(source.get("name") or "")})
         if not reel:
             raise ValueError("No rounds in the reel.")
+        sources = {row["demo"] for row in reel}
+        if len(sources) > MATCH_SELECTION_LIMIT:
+            distinct_demos = {demo_source(Path(path)).resolve() for path in sources}
+            if len(distinct_demos) > MATCH_SELECTION_LIMIT:
+                raise ValueError(f"Choose up to {MATCH_SELECTION_LIMIT} matches per selection.")
         options = effects.normalize(fx)
         if any(row["mode"] == "coop" for row in reel):
             if any(row["mode"] != "coop" for row in reel):
@@ -1710,7 +1764,7 @@ def open_path(path: str, select: bool = False) -> None:
 
 
 FILE_KINDS = {
-    "demo": ("CS2 demo", "*.dem *.dem.zst *.dem.gz *.dem.bz2"),
+    "demo": ("CS2 Demo", "*.dem *.dem.zst *.dem.gz *.dem.bz2"),
     "video": ("Video", "*.mp4 *.mov *.mkv *.webm *.avi *.flv *.m4v"),
     "audio": ("Music / game audio", "*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus *.mp4 *.mov *.mkv *.webm"),
     "movie": ("MP4 / MOV / MKV", "*.mp4 *.mov *.mkv"),
@@ -1722,6 +1776,8 @@ def pick_file(initial: str, kind: str = "demo", *, multiple: bool = False) -> st
     """Native file dialog (tkinter); runs on its own thread so the server keeps going."""
     result: list[str | list[str] | None] = [None]
     label, pattern = FILE_KINDS.get(kind, FILE_KINDS["demo"])
+    if kind == "demo" and multiple:
+        label, pattern = "CS2 Demo / RAR / ZIP", pattern + " *.rar *.zip"
 
     def ask() -> None:
         try:
@@ -1869,6 +1925,21 @@ def make_handler(app: App):
             n = int(self.headers.get("Content-Length") or 0)
             return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
+        def _demo_library(self, *, extract=False, selected=()):
+            folders = list(app.prefs["demo_folders"])
+            replays = app.auto.folder() if app.prefs.get("auto_mm") else None
+            if replays and replays.is_dir():
+                folders.append(str(replays))
+            if extract:
+                app.inspecting = getattr(app, "inspecting", 0) + 1
+            try:
+                return scan_demos(folders, files=app.prefs.get("demo_files", []),
+                                  extract=extract, selected=selected)
+            finally:
+                if extract:
+                    app.inspecting -= 1
+                    app.last_seen = time.time()
+
         def _valid_host(self) -> bool:
             # Compare with the socket we actually bound, never a client-supplied origin.
             address, port = self.server.server_address[:2]
@@ -1902,7 +1973,8 @@ def make_handler(app: App):
                     app.last_seen = time.time()
                 if url.path == "/api/state":
                     from .. import effects
-                    return self._json({"version": __version__, "prefs": app.prefs, "update": app.update,
+                    return self._json({"version": __version__, "match_selection_limit": MATCH_SELECTION_LIMIT,
+                                       "prefs": app.prefs, "update": app.update,
                                        "setup": app.setup.status(), "job": app.job.snapshot(),
                                        "queue": app.queue.snapshot(), "auto": app.auto.status(),
                                        "screen": app.screen, "sizes": fitting_sizes(app.screen),
@@ -1932,11 +2004,7 @@ def make_handler(app: App):
                 if url.path == "/api/setup":
                     return self._json(app.setup.status())
                 if url.path == "/api/demos":
-                    folders = list(app.prefs["demo_folders"])
-                    replays = app.auto.folder() if app.prefs.get("auto_mm") else None
-                    if replays and replays.is_dir():
-                        folders.append(str(replays))      # downloaded matches show up in the list too
-                    return self._json(find_demos(folders, files=app.prefs.get("demo_files", [])))
+                    return self._json(self._demo_library()["demos"])
                 if url.path == '/api/library':
                     from ..recordings import list_videos
                     from .. import video_quality
@@ -1976,6 +2044,8 @@ def make_handler(app: App):
                 if url.path.startswith('/api/editor/'):
                     return self._edit(url)
                 b = self._body()
+                if url.path == "/api/demos/refresh":
+                    return self._json(self._demo_library(extract=True))
                 if url.path == '/api/preflight':
                     from ..preflight import environment
                     sources = b.get('items') or []
@@ -2108,12 +2178,15 @@ def make_handler(app: App):
                     folder = (app.prefs["demo_folders"] or [str(Path.home())])[0]
                     if b.get("multiple") is True:
                         chosen = pick_file(folder, multiple=True) or []
-                        if any(not is_demo(Path(p)) for p in chosen):
-                            return self._json({"error": "请选择 CS2 Demo 文件。 Select .dem, .dem.zst, .dem.gz or .dem.bz2 files."}, 400)
+                        if any(not (Path(p).is_file() and str(p).lower().endswith(DEMO_SUFFIXES + MATCH_PACK_SUFFIXES))
+                               for p in chosen):
+                            return self._json({"error": "请选择 CS2 Demo、RAR 或 ZIP 文件。 Choose CS2 demo, RAR or ZIP files."}, 400)
                         paths = [str(p) for p in dict.fromkeys(demo_source(Path(p)).resolve() for p in chosen)]
                         if paths:
                             app.prefs["demo_files"] = list(dict.fromkeys([*paths, *app.prefs.get("demo_files", [])]))
                             save_prefs(app.prefs)
+                        if any(Path(p).suffix.lower() in MATCH_PACK_SUFFIXES for p in paths):
+                            return self._json(self._demo_library(extract=True, selected=map(Path, paths)))
                         return self._json({"paths": paths})
                     return self._json({"path": pick_file(folder)})
                 if url.path == "/api/pick":

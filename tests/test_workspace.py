@@ -54,6 +54,29 @@ async function test() {
  scans[1].reject(new Error('Old scan failed')); await failedScan;
  assert.strictEqual(library.demos.length,12,'a slower scan cannot hide newly imported matches');
  assert.strictEqual(library.libraryError,'','an obsolete scan cannot display an error');
+ const archiveLibrary=factory();
+ let finishArchive;
+ archiveLibrary.post=url=>{
+   assert.strictEqual(url,'/api/demos/refresh');
+   return new Promise(resolve=>{finishArchive=resolve});
+ };
+ const unpack=archiveLibrary.loadDemos(true);
+ assert.strictEqual(archiveLibrary.libraryRefreshing,true);
+ archiveLibrary.get=()=>{throw new Error('a background scan interrupted archive extraction')};
+ await archiveLibrary.loadDemos();
+ finishArchive({demos:twelve,issues:[{archive:'damaged.zip',error:'Incomplete archive'}]});
+ await unpack;
+ assert.strictEqual(archiveLibrary.libraryRefreshing,false);
+ assert.strictEqual(archiveLibrary.demos.length,12);
+ assert.strictEqual(archiveLibrary.libraryIssues[0].archive,'damaged.zip');
+ const duplicate=factory();
+ duplicate.reelOpen=true;
+ duplicate.reel.sources=[{path:'cache/slot/map.dem',info:{teams:[]}}];
+ duplicate.get=async()=>[{path:'event/map.dem',aliases:['cache/slot/map.dem']},{path:'other/map.dem'}];
+ await duplicate.loadDemos();
+ assert.strictEqual(duplicate.libraryDemos.length,2,'a selected archive member and its loose copy share one row');
+ assert.strictEqual(duplicate.reelSrc('event/map.dem'), duplicate.reel.sources[0]);
+ assert.strictEqual(duplicate.reelSrc('other/map.dem'), undefined,'an unrelated map with the same name stays separate');
  const modes=factory(); modes.lang='zh';
  assert.strictEqual(modes.currentModeTitle,'Demo整场录制');
  for (const [content,title] of [['kills','高光集锦'],['kill_events','Demo击杀视角'],['kills_deaths','Demo击杀和死亡视角'],['duel','双人对位数据']]) {

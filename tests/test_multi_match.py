@@ -13,13 +13,13 @@ from test_gui_security import http_app, session_token
 from test_workspace_browser import clutch_site, workspace_site
 
 
-def test_twelve_full_matches_queue_together_and_survive_restart(http_app, tmp_path):
+def test_twenty_full_matches_queue_together_and_survive_restart(http_app, tmp_path):
     app, _, authority, request = http_app
     store = tmp_path / 'queue.json'
     app.job = FakeJob()
     app.queue = server.Queue(app.job, app.prefs, store=store)
     rows = []
-    for i in range(12):
+    for i in range(20):
         demo = tmp_path / f'match-{i}.dem'
         demo.touch()
         rows.append({'path': str(demo), 'steamid': str(i + 1), 'name': f'Player {i}', 'map': 'Mirage'})
@@ -27,6 +27,12 @@ def test_twelve_full_matches_queue_together_and_survive_restart(http_app, tmp_pa
     url = '/api/queue/add-matches'
     batch = {'matches': rows, 'batch_id': str(uuid4())}
     assert request(url, 'POST', {}, json.dumps(batch))[0] == 403
+    extra = tmp_path / 'twenty-first.dem'
+    extra.touch()
+    over_limit = {**batch, 'matches': [*rows, {**rows[-1], 'path': str(extra)}]}
+    status, payload = request(url, 'POST', headers, json.dumps(over_limit))
+    assert status == 400 and '20' in json.loads(payload)['error']
+    assert app.queue.snapshot()['items'] == [] and not app.job.started
     for invalid in ({**rows[-1], 'steamid': ''}, rows[0]):
         bad = {**batch, 'matches': rows[:-1] + [invalid]}
         assert request(url, 'POST', headers, json.dumps(bad))[0] == 400
@@ -41,7 +47,7 @@ def test_twelve_full_matches_queue_together_and_survive_restart(http_app, tmp_pa
     app.job = FakeJob()
     app.queue = server.Queue(app.job, app.prefs, store=store)
     assert request(url, 'POST', headers, json.dumps(batch))[0] == 200
-    assert len(app.queue.snapshot()['items']) == 12
+    assert len(app.queue.snapshot()['items']) == 20
     app.queue.resume()
     for _ in rows:
         app.job.finish()
@@ -70,7 +76,7 @@ def test_picker_remembers_files_and_folders_across_restarts(http_app, tmp_path, 
     app.prefs = server.load_prefs()
     app.prefs['demo_folders'] = []
     files = []
-    for i in range(12):
+    for i in range(21):
         folder = tmp_path / f'match-{i}'
         folder.mkdir()
         demo = folder / 'game.dem'
@@ -86,8 +92,8 @@ def test_picker_remembers_files_and_folders_across_restarts(http_app, tmp_path, 
     for file in files:
         monkeypatch.setattr(server, 'pick_folder', lambda initial: str(Path(file).parent))
         assert request('/api/folder', 'POST', headers, json.dumps({'which': 'demos'}))[0] == 200
-    assert len(server.load_prefs()['demo_folders']) == 12
-    assert len(json.loads(request('/api/demos')[1])) == 12
+    assert len(server.load_prefs()['demo_folders']) == 21
+    assert len(json.loads(request('/api/demos')[1])) == 21
 
 
 def test_import_outside_watched_folders_deduplicates_only_verified_extractions(http_app, tmp_path, monkeypatch):
@@ -115,22 +121,27 @@ def test_import_outside_watched_folders_deduplicates_only_verified_extractions(h
     assert browse() == [str(p) for p in (archive, unrelated, other_archive)]
 
 
-def test_clutches_allow_the_same_round_number_in_twelve_matches(tmp_path):
+def test_clutches_allow_the_same_round_number_in_twenty_matches(tmp_path):
     store = tmp_path / 'queue.json'
     queue = server.Queue(FakeJob(), {}, store=store)
     rows = [{'demo': f'match-{i}.dem', 'mode': 'coop', 'round': 7,
-             'steamid': '1', 'teammate': '2', 'switches': []} for i in range(12)]
-    queue.add_reel('Twelve clutches', rows)
+             'steamid': '1', 'teammate': '2', 'switches': []} for i in range(20)]
+    with pytest.raises(ValueError, match='20'):
+        queue.add_reel('Too many maps', [*rows, {**rows[0], 'demo': 'extra.dem'}])
+    assert queue.snapshot()['items'] == []
+    queue.add_reel('Twenty clutches', rows)
     restored, = server.Queue(FakeJob(), {}, store=store).snapshot()['items']
     assert [row['demo'] for row in restored['reel']] == [row['demo'] for row in rows]
     with pytest.raises(ValueError):
         queue.add_reel('Same round twice', [*rows, rows[-1]])
     with pytest.raises(ValueError):
         queue.add_reel('Mixed modes', [*rows, {'mode': 'kills', 'demo': 'other.dem', 'round': 1, 'steamid': '1'}])
+    many_rounds = [{**rows[0], 'round': number} for number in range(1, 26)]
+    assert len(queue.add_reel('Overtime on one map', many_rounds)['reel']) == 25
 
 
 @pytest.mark.skipif(not shutil.which('ffmpeg'), reason='FFmpeg required')
-def test_exported_clutch_movie_includes_each_of_twelve_sources(tmp_path, monkeypatch):
+def test_exported_clutch_movie_includes_each_of_twenty_sources(tmp_path, monkeypatch):
     from povforge import pipeline, reel, reel_events, video_index
     from povforge.config import Config
     from povforge.media import probe
@@ -139,11 +150,11 @@ def test_exported_clutch_movie_includes_each_of_twelve_sources(tmp_path, monkeyp
     cfg = Config(output_dir=tmp_path / 'output')
     cfg.record.width, cfg.record.height, cfg.record.fps = 160, 90, 24
     cfg.compose.preset = 'ultrafast'
-    paths = [tmp_path / f'match-{i:02}.dem' for i in range(12)]
+    paths = [tmp_path / f'match-{i:02}.dem' for i in range(20)]
     sources = {str(path): sample(path) for path in paths}
     monkeypatch.setattr(reel_events, 'load_sources', lambda *_: sources)
     rows = [{'demo': str(path), 'round': 1, 'mode': 'coop', 'steamid': '11', 'teammate': '12'} for path in paths]
-    task = server.Queue(FakeJob(), {}).add_reel('Twelve matches', rows, fx={'camera': {'victim': False}})
+    task = server.Queue(FakeJob(), {}).add_reel('Twenty matches', rows, fx={'camera': {'victim': False}})
     spec = tmp_path / 'reel.json'
     spec.write_text(json.dumps({'title': task['name'], 'items': task['reel'], 'effects': task['effects']}))
     title, items = reel.load_spec(spec)
@@ -156,34 +167,43 @@ def test_exported_clutch_movie_includes_each_of_twelve_sources(tmp_path, monkeyp
 
 
 @pytest.mark.skipif(cdp.find_browser() is None, reason='Edge/Chrome required')
-def test_twelve_matches_from_sidebar_to_recording_requests(clutch_site):
+def test_twenty_matches_from_sidebar_to_recording_requests(clutch_site):
     url, state = clutch_site
-    paths = [f'C:/Demos/match-{i:02}.dem' for i in range(1, 13)]
+    paths = [f'C:/Demos/match-{i:02}.dem' for i in range(1, 21)]
     paths[-2:] = ['C:/Demos/qualifier/game.dem', 'C:/Demos/final/game.dem']
-    state['demos'] = [{'path': path, 'name': path.split('/')[-1], 'map': 'Dust2'} for path in paths]
-    state['picked'] = [*paths, paths[-1]]
+    reserve = 'C:/Demos/reserve.dem'
+    all_paths = [*paths, reserve]
+    state['demos'] = [{'path': path, 'name': path.split('/')[-1], 'map': 'Dust2'} for path in all_paths]
+    state['picked'] = [*all_paths, paths[-1]]
     player = {'steamid': 'a', 'name': 'Alpha', 'rounds_k': [3, 1], 'rounds_died': [False, True]}
     opponents = {'teams': [{'players': [player]}, {'players': [{'steamid': 'b', 'name': 'Bravo'}]}],
                  'duels': [{'round': 1, 'tick': 100, 'attacker': 'a', 'victim': 'b'}]}
-    state['inspection_overrides'] = dict.fromkeys(paths, opponents)
+    state['inspection_overrides'] = dict.fromkeys(all_paths, opponents)
     with cdp.Browser(size=(1264, 812)) as browser:
         page = browser.page()
         try:
             page.call('Page.enable')
             page.call('Page.navigate', url=url)
-            assert page.wait_for("document.querySelectorAll('.demo-card').length === 12", 15)
+            assert page.wait_for("document.querySelectorAll('.demo-card').length === 21", 15)
             page.evaluate("window.app=Alpine.$data(document.body); window.clickMode=label=>Array.from(document.querySelectorAll('.modes button')).find(b=>b.textContent.trim()===label).click()")
             page.evaluate("document.querySelector('.match-batch-toggle')?.click()")
             assert page.wait_for("document.querySelector('.match-batch-toggle')?.getAttribute('aria-pressed')==='true'", 3)
-            page.evaluate("document.querySelectorAll('.demo-card').forEach(b=>b.click())")
-            assert page.wait_for("document.querySelectorAll('.batch-player').length===12 && document.querySelector('.batch-common')?.options.length>1", 8)
+            page.evaluate("document.querySelector('.demo-card').click()")
+            page.evaluate("document.querySelector('.library-caption button').click()")
+            page.evaluate("document.querySelectorAll('.demo-card')[20].click()")
+            assert page.wait_for("document.querySelectorAll('.batch-player').length===20 && document.querySelector('.batch-common')?.options.length>1", 8)
+            assert page.evaluate("app.matchBatch.sources.map(s=>s.path)") == paths
+            page.evaluate("document.querySelectorAll('.demo-card')[19].click()")
+            page.evaluate("document.querySelectorAll('.demo-card')[20].click()")
+            assert page.wait_for("app.matchBatch.sources.at(-1)?.info && app.matchBatch.sources.length===20", 8)
+            assert page.evaluate("app.matchBatch.sources.map(s=>s.path)") == [*paths[:-1], reserve]
             page.evaluate("let common=document.querySelector('.batch-common'); common.value='a'; common.dispatchEvent(new Event('change',{bubbles:true}))")
             assert page.wait_for("document.querySelector('.queue-matches')?.disabled===false", 8)
             page.evaluate("let last=Array.from(document.querySelectorAll('.batch-player')).at(-1);last.value='b';last.dispatchEvent(new Event('change',{bubbles:true}))")
             page.evaluate("document.querySelector('.queue-matches').click()")
             assert page.wait_for("!document.querySelector('.queue-matches')?.checkVisibility()", 5)
-            assert [row['path'] for row in state['submitted'][0]['matches']] == paths
-            assert [row['steamid'] for row in state['submitted'][0]['matches']] == ['a'] * 11 + ['b']
+            assert [row['path'] for row in state['submitted'][0]['matches']] == [*paths[:-1], reserve]
+            assert [row['steamid'] for row in state['submitted'][0]['matches']] == ['a'] * 19 + ['b']
             for label, mode in [('Demo击杀视角', 'kill_events'), ('Demo击杀和死亡视角', 'kills_deaths'),
                                 ('双人对位数据', 'duel'), ('高光集锦', 'kills'), ('残局配合', 'coop')]:
                 page.evaluate(f"clickMode({json.dumps(label)})")
@@ -198,19 +218,20 @@ def test_twelve_matches_from_sidebar_to_recording_requests(clutch_site):
                     page.evaluate("app.inspectionQueue = new Promise(r => window.resumeInspections = r); true")
                     state['demos'] = all_demos
                     page.evaluate("document.querySelector('.library-actions .add-demo-files')?.click()")
-                    assert page.wait_for("document.querySelectorAll('.demo-card[aria-pressed=true]').length===12", 5)
+                    assert page.wait_for("document.querySelectorAll('.demo-card[aria-pressed=true]').length===20", 5)
+                    assert page.evaluate("document.querySelectorAll('.demo-card').length") == 21
                     assert page.evaluate("app.reel.sources.map(s=>s.path)") == paths
                     page.evaluate("resumeInspections()")
                     page.evaluate("document.querySelector('.library-bottom .primary').click()")
-                assert page.wait_for("app.reel.sources.length===12 && app.reel.sources.every(s=>s.info && !s.loading)", 10)
+                assert page.wait_for("app.reel.sources.length===20 && app.reel.sources.every(s=>s.info && !s.loading)", 10)
                 if mode == 'duel':
                     page.evaluate("document.querySelectorAll('.duel-row select').forEach(s=>{s.value='b';s.dispatchEvent(new Event('change',{bubbles:true}))})")
                 if mode == 'coop':
-                    assert page.wait_for("document.querySelectorAll('.coop-round-pick').length===12", 5)
+                    assert page.wait_for("document.querySelectorAll('.coop-round-pick').length===20", 5)
                     labels = page.evaluate("Array.from(document.querySelectorAll('.coop-round-pick'),el=>el.innerText)")
-                    assert len(set(labels)) == 12
+                    assert len(set(labels)) == 20
                     page.evaluate("document.querySelectorAll('.coop-round-pick input').forEach(b=>b.click())")
-                assert page.wait_for("!app.reelWhyNot && new Set(app.reel.items.map(i=>i.path)).size===12", 8)
+                assert page.wait_for("!app.reelWhyNot && new Set(app.reel.items.map(i=>i.path)).size===20", 8)
                 page.evaluate("app.startReel(false)", await_promise=True)
                 rows = state['submitted'][-1]['items']
                 assert list(dict.fromkeys(row['demo'] for row in rows)) == paths

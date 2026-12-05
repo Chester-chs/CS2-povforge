@@ -76,6 +76,8 @@ def workspace_site():
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+            if self.path == '/api/demos/refresh':
+                return self.respond({'demos': state.get('demos', demos), 'issues': []})
             if self.path == '/api/preflight':
                 return self.respond(state.get('preflight',{'ok':True,'checks':[{'key':'output','state':'ok','reason':'ready','free_bytes':10*1024**3}]}))
             if self.path.startswith('/api/profiles/'):

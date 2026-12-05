@@ -31,6 +31,8 @@ const TEXT = {
     configureBatch: "选择选手 · 已选 {n} 场", includedMatches: "当前剪辑已包含所选 {total} 场中的 {used} 场",
     libraryReelHelp: "选择一场或多场比赛，继续挑选选手和集锦内容。",
     searchDemos: "搜索地图或文件名", demoCount: "{n} 场比赛", demosFound: "已找到 {n} 场比赛", cachedDemo: "已保存解析", newDemo: "待解析",
+    matchLimit: "单次最多选 {n} 场", fillSelection: "按列表顺序选满 {n} 场", selectListed: "选中当前列表全部比赛",
+    selectionFull: "本次已选满 {n} 场。取消一场后可以换选。",
     cacheHelp: "解析结果自动保存，重启后也可复用。文件或解析规则变化时会重新读取。",
     continueReel: "继续 · 已选 {n} 场", backLibrary: "返回比赛列表", chooseDemos: "选择比赛",
     enterWorkspace: "开始选择比赛", checkEnvironment: "有准备项目需要处理，查看详情", environment: "环境检查",
@@ -119,7 +121,9 @@ const TEXT = {
     ckDemo: "准备一个 demo", ckDemoHelp: "从 FACEIT 比赛房间或 HLTV 下载 demo，放进 demo 文件夹即可。", ckDemoDone: "文件夹里有 {n} 个 demo，可在比赛列表中选择。",
     offlineTitle: "PovForge 已经关闭", offlineBody: "后台程序已退出。重新打开 PovForge 即可继续。",
     demos: "Demo", refresh: "刷新", lookingIn: "正在看：", noDemos: "比赛库里还没有 Demo",
-    openFile: "选择 demo 文件…", demoFolder: "添加文件夹", demoFolderHelp: "添加文件夹会一并读取子文件夹中的 Demo。RAR 或 ZIP 比赛包请先解压。",
+    openFile: "选择 demo 文件…", demoFolder: "添加文件夹", demoFolderHelp: "把 RAR、ZIP 比赛包放进已添加的文件夹或子文件夹，点击刷新即可自动解压。每张地图单独列出。",
+    readingArchives: "正在扫描比赛文件并解压新比赛包…", archiveFailed: "无法读取 {name}。{error}",
+    noPackedDemos: "所选比赛包中没有可用的 Demo。",
     setup: "准备工作", found: "已就绪", cs2Missing: "没找到，请先在 Steam 安装", notInstalled: "未安装",
     antiCheat: "反作弊", running: "正在运行", closed: "已关闭", installTools: "一键下载录制组件",
     preparing: "准备中…", settingsPending: "上次录制被打断，你的 CS2 设置还没还原。", restoreNow: "立即还原",
@@ -174,6 +178,8 @@ const TEXT = {
     configureBatch: "Choose players ({n} selected)", includedMatches: "{used} of {total} selected matches have clips in this reel",
     libraryReelHelp: "Choose one or more matches, then pick players and moments for your reel.",
     searchDemos: "Search maps or filenames", demoCount: "{n} matches", demosFound: "Matches found: {n}", cachedDemo: "Analysis saved", newDemo: "Needs analysis",
+    matchLimit: "Up to {n} per selection", fillSelection: "Select up to {n} in list order", selectListed: "Select all listed matches",
+    selectionFull: "You have selected {n} matches. Deselect one to choose another.",
     cacheHelp: "Analysis is saved across restarts. Changed files or parsing rules require a fresh read.",
     continueReel: "Continue with {n} matches", backLibrary: "Back to matches", chooseDemos: "Choose matches",
     enterWorkspace: "Choose a match", checkEnvironment: "Some preparation needs attention. View details", environment: "Environment check",
@@ -262,7 +268,9 @@ const TEXT = {
     ckDemo: "Get a demo", ckDemoHelp: "Download a demo from a FACEIT match room or HLTV into your demo folder.", ckDemoDone: "{n} demos in your folder, ready to choose in the match list.",
     offlineTitle: "PovForge has closed", offlineBody: "The background program stopped. Open PovForge again to carry on.",
     demos: "Demos", refresh: "Refresh", lookingIn: "Looking in", noDemos: "No demos in your library yet",
-    openFile: "Choose a demo file…", demoFolder: "Add folder", demoFolderHelp: "Adding a folder includes demos in its subfolders. Extract RAR or ZIP match archives first.",
+    openFile: "Choose a demo file…", demoFolder: "Add folder", demoFolderHelp: "Drop RAR or ZIP match archives into a library folder or its subfolders and refresh to extract them. Each map appears separately.",
+    readingArchives: "Scanning demos and extracting new match archives…", archiveFailed: "Could not read {name}. {error}",
+    noPackedDemos: "The selected archives contain no available demos.",
     setup: "Setup", found: "Ready", cs2Missing: "Not found, install it in Steam", notInstalled: "Not installed",
     antiCheat: "Anti-cheat", running: "running", closed: "Closed", installTools: "Download the recording add-on",
     preparing: "Preparing…", settingsPending: "A recording was interrupted and your CS2 settings aren't restored yet.", restoreNow: "Restore now",
@@ -304,6 +312,7 @@ document.addEventListener("alpine:init", () => {
     updateOpen: false, updatingAway: false, upd: { state: "idle" },
     player: null, chosenRounds: [], lastRun: null, setupOpen: false, customRounds: false, lastPath: "",
     libraryOpen: true, libraryQuery: "", booted: false, inspectRequest: 0, libraryRequest: 0, libraryError: "",
+    libraryRefreshing: false, libraryIssues: [], demoAliases: {}, matchSelectionLimit: 20,
     settingsOpen: false, settingsTab: 'appearance', popupRadiusDraft: null, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
     reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [] },
@@ -347,7 +356,7 @@ document.addEventListener("alpine:init", () => {
       this.setupOpen = this.setupNeedsAttention;
       if (!this.prefs.notes_seen) this.page = 'notes';     // first use: read this first
       this.booted = true;
-      this.loadDemos();
+      this.loadDemos(true);
       const tick = async () => {
         try {
           if (this.job.state === "running") { const j = await this.get("/api/job"); this.queue = j.queue; this.job = j; }
@@ -788,6 +797,13 @@ document.addEventListener("alpine:init", () => {
     openLibrary() { this.page = ''; this.closeVideo(); this.videosOpen = false; this.settingsOpen = false; this.leaveInspection(); this.libraryOpen = true; this.setupOpen = false; this.showRun = false; this.viewId = null; this.scrollContentTop(); this.loadVideos(); },
     openMatchMode() { this.reelOpen = false; this.openLibrary(); },
     get libraryDraft() { return this.reelOpen ? this.reel : this.matchBatch; },
+    get selectionFull() { return (this.libraryDraft?.sources.length || 0) >= this.matchSelectionLimit; },
+    get selectListedLabel() {
+      const draft = this.libraryDraft;
+      const room = this.matchSelectionLimit - (draft?.sources.length || 0);
+      const extra = draft && this.libraryDemos.filter(d => !this.reelSrc(d.path, draft)).length > room;
+      return this.t(extra ? 'fillSelection' : 'selectListed', {n: this.matchSelectionLimit});
+    },
     toggleMatchBatch() {
       if (!this.batchSubmitting) this.matchBatch = this.matchBatch ? null : {content:'match', sources:[], steamid:''};
     },
@@ -800,10 +816,10 @@ document.addEventListener("alpine:init", () => {
       const query = this.libraryQuery.trim().toLocaleLowerCase();
       const rows = this.demos.slice();
       for (const src of this.libraryDraft?.sources || []) {
-        if (!rows.some(d => this.folderKey(d.path) === this.folderKey(src.path)))
+        if (!rows.some(d => this.demoKey(d.path) === this.demoKey(src.path)))
           rows.push({path: src.path, name: src.path.split(/[\\/]/).pop(), map: src.info?.map_pretty, size: 0, mtime: 0});
       }
-      return rows.filter(d => !query || [d.name, d.map, d.faceit ? 'FACEIT' : ''].join(' ').toLocaleLowerCase().includes(query));
+      return rows.filter(d => !query || [d.name, d.map, ...(d.archives || []), d.faceit ? 'FACEIT' : ''].join(' ').toLocaleLowerCase().includes(query));
     },
     sourceLabel(x) { return x.info?.map_pretty || this.niceDemoName(this.demos.find(d => d.path === x.path) || { path: x.path }) || x.path.split(/[\\/]/).pop(); },
     sourceFilename(path, sources=this.reel.sources, displayName="") {
@@ -833,7 +849,11 @@ document.addEventListener("alpine:init", () => {
       this.libraryOpen = !fromMatch && !this.reel.sources.length;
       this.scrollContentTop();
     },
-    reelSrc(path, draft=this.reel) { return draft?.sources.find(x => this.folderKey(x.path) === this.folderKey(path)); },
+    demoKey(path) {
+      const key = this.folderKey(path);
+      return this.demoAliases[key] || key;
+    },
+    reelSrc(path, draft=this.reel) { return draft?.sources.find(x => this.demoKey(x.path) === this.demoKey(path)); },
     get reelRows() {
       const rows = this.demos.map(d => ({ path: d.path, label: d.map || this.niceDemoName(d), sub: [d.score, this.ago(d.mtime)].filter(Boolean).join("  ") }));
       for (const x of this.reel.sources)
@@ -850,6 +870,10 @@ document.addEventListener("alpine:init", () => {
       const added = [];
       for (const path of paths) {
         if (this.reelSrc(path, draft)) continue;
+        if (draft.sources.length >= this.matchSelectionLimit) {
+          this.toast(this.t('selectionFull', {n: this.matchSelectionLimit}));
+          break;
+        }
         draft.sources.push({path, info:null, loading:true, error:"", steamid:draft.steamid});
         added.push(draft.sources.at(-1));
       }
@@ -1776,6 +1800,7 @@ document.addEventListener("alpine:init", () => {
       const s = await this.get("/api/state");
       if (s.error) throw new Error(s.error);
       this.version = s.version; this.prefs = s.prefs; this.setup = s.setup; this.job = s.job;
+      if (s.match_selection_limit) this.matchSelectionLimit = s.match_selection_limit;
       if (this.popupRadiusDraft !== null) this.prefs.popup_radius = this.popupRadiusDraft;
       this.queue = s.queue; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
       const autoSeen = JSON.stringify((s.auto?.recent || []).map(r => [r.name, r.state, r.at]));
@@ -1789,18 +1814,30 @@ document.addEventListener("alpine:init", () => {
         this.fxPreset = this.presetOf(this.fx);
       }
     },
-    async loadDemos() {
+    setDemoRows(rows) {
+      const aliases = {};
+      for (const row of rows)
+        for (const path of row.aliases || []) aliases[this.folderKey(path)] = this.folderKey(row.path);
+      this.demoAliases = aliases;
+      this.demos = rows;
+    },
+    async loadDemos(extract = false) {
+      if (!extract && this.libraryRefreshing) return;
       const request = ++this.libraryRequest;
+      if (extract) this.libraryRefreshing = true;
       try {
-        const rows = await this.get("/api/demos");
+        const scan = extract ? await this.post("/api/demos/refresh") : {demos: await this.get("/api/demos")};
         if (request !== this.libraryRequest) return;
+        const rows = scan.demos;
         if (!Array.isArray(rows)) throw new Error(rows?.error || this.t('noDemos'));
-        this.demos = rows; this.libraryError = "";
+        if (extract) this.libraryIssues = scan.issues || [];
+        this.setDemoRows(rows); this.libraryError = "";
       } catch (e) {
         if (request !== this.libraryRequest) return;
         this.libraryError = e.message;
       }
       this.demosLoaded = true;
+      this.libraryRefreshing = false;
     },
 
     async pickDemo(path) {
@@ -1822,15 +1859,28 @@ document.addEventListener("alpine:init", () => {
       this.scrollContentTop();
     },
     async browse() {
+      if (this.libraryRefreshing || this.batchSubmitting) return;
+      const request = ++this.libraryRequest;
+      this.libraryRefreshing = true;
       try {
         const r = await this.post("/api/browse", {multiple:true});
+        if (request !== this.libraryRequest) return;
+        this.libraryRefreshing = false;
+        if (r.demos) {
+          this.setDemoRows(r.demos); this.demosLoaded = true; this.libraryError = "";
+          this.libraryIssues = r.issues || [];
+        }
         const paths = r.paths || (r.path ? [r.path] : []);
+        if (r.demos && !paths.length && !this.libraryIssues.length) this.toast(this.t('noPackedDemos'));
         if (!paths.length || this.batchSubmitting) return;
         if (!this.libraryDraft && paths.length === 1) return this.pickDemo(paths[0]);
         if (!this.libraryDraft) this.toggleMatchBatch();
-        this.loadDemos();
+        if (!r.demos) this.loadDemos();
         await this.addSources(paths, this.libraryDraft);
-      } catch (e) { this.toast(e.message); }
+      } catch (e) {
+        if (request === this.libraryRequest) this.libraryRefreshing = false;
+        this.toast(e.message);
+      }
     },
     applyBatchPlayer(sid) {
       this.matchBatch.steamid = sid;
@@ -1862,10 +1912,10 @@ document.addEventListener("alpine:init", () => {
       } catch (e) { this.toast(e.message); }
       finally { this.batchSubmitting = false; }
     },
-    async confirmFolders() { this.prefs = await this.post("/api/folders/confirm"); this.loadDemos(); },
+    async confirmFolders() { this.prefs = await this.post("/api/folders/confirm"); this.loadDemos(true); },
     async chooseFolder(which) {
       this.prefs = await this.post("/api/folder", { which });
-      if (which === "demos") this.loadDemos();
+      if (which === "demos") this.loadDemos(true);
     },
     async savePrefs() { this.prefs = await this.post("/api/prefs", this.prefs); },
 

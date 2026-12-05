@@ -1,11 +1,11 @@
-## PovForge v0.23.1
+## PovForge v0.24.0
 
-### 比赛库
+### 比赛包与多场选择
 
-- 点击搜索框旁的「添加文件夹」，即可列出该文件夹和各级子文件夹里的所有 Demo。已添加的其他目录仍可使用。
-- 点击「添加 Demo 文件」可一次多选。新增比赛会立即出现在列表里，之前勾选的比赛也会保留。RAR 或 ZIP 赛事包请先解压。
+- 把 RAR 或 ZIP 赛事包放进已添加的素材文件夹，点击「刷新」。包里的每张地图都会作为一场可选比赛出现。下次刷新会复用已经解出的 Demo。
+- 整场录制、击杀、击杀和死亡、双人对位、残局配合及高光集锦都支持单次选择 20 场。库中可以有更多比赛，选满后取消一场即可换选。
 
-### Match library
+### Match archives and selection
 
-- **Add folder** beside the search box lists all demos in that folder and its subfolders. Previously added folders stay in the library.
-- **Add demo files** accepts multiple matches. New matches appear while analysis runs, and existing selections stay checked. Extract RAR or ZIP match archives before adding them.
+- Drop RAR or ZIP tournament archives into a library folder and click **Refresh**. Each map appears as a separate playable match. Later refreshes reuse the extracted demos.
+- Select up to 20 matches at once in any of the six recording and editing modes. Larger libraries remain browsable, and you can deselect a match to choose another.

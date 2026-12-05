@@ -17,7 +17,7 @@ For a portable copy, download **[PovForge-windows.zip](https://github.com/Cheste
 ## Before your first recording
 
 - Use Windows 10/11 with Steam and Counter-Strike 2 installed.
-- Have a CS2 demo ready: `.dem`, `.dem.zst`, `.dem.gz` or `.dem.bz2`. Extract `.rar` archives first. A demo is match replay data, not an existing video.
+- Have a CS2 demo ready (`.dem`, `.dem.zst`, `.dem.gz` or `.dem.bz2`). The match library also extracts `.dem` files from RAR and ZIP tournament archives.
 - Keep enough disk space for both the finished video and temporary recordings.
 - Keep Steam running; close CS2 and anti-cheat clients such as FACEIT before recording.
 
@@ -35,7 +35,9 @@ Recording starts CS2 through HLAE with `-insecure`. Use this session only for de
 
 The sidebar starts with **Read before you start** for first-time users, followed by the recording modes and **Auto matchmaking**. You can browse and queue other demos while a recording runs.
 
-To work with ten or more matches at once, click **Add folder** and choose the parent folder for your events. The library includes demos from its subfolders. Extract any RAR or ZIP match archives first. You can also click **Add demo files** and use Ctrl or Shift to choose individual files. In multi-select mode, click **Select all listed matches** to select everything matching the current search.
+Click **Add folder** and choose the parent folder for your events. Drop RAR or ZIP match archives into that folder or its subfolders, then click **Refresh**. The first scan extracts playable demos and lists a row per map. Later scans reuse the extracted files. You can also click **Add demo files** and use Ctrl or Shift to choose multiple files.
+
+Each of the six recording and editing modes accepts up to **20 matches per selection**. Use **Select multiple** for whole matches. In a larger library, search or select matches individually, or fill the selection in list order. Deselect one match to choose another.
 
 - **Whole match** offers **Select multiple**. Choose a player for each match, or apply one player across their matches. Queue the selection to produce a separate MP4 for each match in selection order. Open a single match to customize its rounds.
 - **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data**, **Clutch teamwork** and **Highlight reel** combine selected moments into one video. Select the matches, click **Continue**, and choose the players or rounds. Use **Choose matches** to change the sources.
