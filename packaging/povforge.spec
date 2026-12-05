@@ -35,9 +35,10 @@ common = dict(pathex=[str(Path(SPECPATH).parent)], binaries=binaries, datas=data
 a_app = Analysis(["app_main.py"], **common)
 a_cli = Analysis(["cli_main.py"], **common)
 
+app_icon = str(Path(SPECPATH).parent / "povforge/gui/static/povforge.ico")
 exe_app = EXE(PYZ(a_app.pure), a_app.scripts, [], exclude_binaries=True, name="PovForge",
-              console=False, icon="povforge.ico")
+              console=False, icon=app_icon)
 exe_cli = EXE(PYZ(a_cli.pure), a_cli.scripts, [], exclude_binaries=True, name="povforge-cli",
-              console=True, icon="povforge.ico")
+              console=True, icon=app_icon)
 
 COLLECT(exe_app, a_app.binaries, a_app.datas, exe_cli, a_cli.binaries, a_cli.datas, name="PovForge")

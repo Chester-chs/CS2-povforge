@@ -8,7 +8,7 @@ Turn a Counter-Strike 2 demo into a chosen player's first-person video, a highli
 
 **[Download the Windows installer — PovForge-Setup.exe](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-Setup.exe)**
 
-Run the installer, then open **PovForge** from the desktop or Start menu. It installs for the current Windows user. You do not need to install Python separately.
+Run the installer, then click the red-orange **P** on the desktop or Start menu to open **PovForge**. The same icon identifies its window on the taskbar. It installs for the current Windows user. You do not need to install Python separately.
 
 For a portable copy, download **[PovForge-windows.zip](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip)**, extract the entire archive and open `PovForge.exe` inside the extracted folder. Do not run it from inside the ZIP.
 

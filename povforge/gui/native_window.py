@@ -2,6 +2,7 @@
 import os
 import sys
 import threading
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -53,6 +54,7 @@ class NativeWindow:
                 self.close()
         try:
             self.webview.start(ready, gui='edgechromium', private_mode=False,
+                               icon=str(Path(__file__).with_name('static') / 'povforge.ico'),
                                storage_path=str(self.storage))
         finally:
             self.closed.set()

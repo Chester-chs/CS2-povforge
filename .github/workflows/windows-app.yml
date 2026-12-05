@@ -184,6 +184,29 @@ jobs:
           if (-not (Test-Path "$menu\PovForge.lnk")) { throw "no Start menu entry" }
           Write-Host "Installed OK: $app, desktop and Start menu shortcuts"
           $dir = Split-Path $app
+          # Ask Windows to extract the default icon from the actual release artifacts.
+          Add-Type -AssemblyName System.Drawing
+          function Get-IconHash($path) {
+            $icon = [Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path -LiteralPath $path).Path)
+            $bitmap = $icon.ToBitmap()
+            $stream = [IO.MemoryStream]::new()
+            try {
+              $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+              $stream.Position = 0
+              (Get-FileHash -InputStream $stream).Hash
+            } finally { $stream.Dispose(); $bitmap.Dispose(); $icon.Dispose() }
+          }
+          $expectedIcon = Get-IconHash "povforge/gui/static/povforge.ico"
+          $icons = @($app, "$dir/povforge-cli.exe", "./PovForge-Setup.exe")
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($link in @("$desk\PovForge.lnk", "$menu\PovForge.lnk")) {
+            $shortcut = $shell.CreateShortcut($link)
+            $source = $shortcut.IconLocation -replace ',-?\d+$', ''
+            $icons += if ($source) { [Environment]::ExpandEnvironmentVariables($source) } else { $shortcut.TargetPath }
+          }
+          foreach ($file in $icons) {
+            if ((Get-IconHash $file) -ne $expectedIcon) { throw "Wrong Windows icon: $file" }
+          }
           if (-not (Test-Path "$dir\manifest.json")) { throw "manifest.json missing" }
           # incremental update: make the install look older (a changed file, a file the new
           # version dropped, no file list), then let the update fix it from the release zip

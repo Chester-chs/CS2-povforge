@@ -1,6 +1,6 @@
 ; Inno Setup script for the PovForge installer (https://jrsoftware.org/isinfo.php).
 ; Built by .github/workflows/windows-app.yml:
-;   iscc /DAppVersion=0.26.1 packaging\povforge.iss
+;   iscc /DAppVersion=0.26.2 packaging\povforge.iss
 ; Installs for the current user only (no admin rights), adds a desktop icon and
 ; a Start menu entry, and registers an uninstaller.
 
@@ -23,7 +23,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=dist
 OutputBaseFilename=PovForge-Setup
-SetupIconFile=povforge.ico
+SetupIconFile=..\povforge\gui\static\povforge.ico
 UninstallDisplayIcon={app}\PovForge.exe
 UninstallDisplayName=PovForge
 Compression=lzma2
@@ -59,8 +59,8 @@ Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Icons]
-Name: "{autodesktop}\PovForge"; Filename: "{app}\PovForge.exe"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{autoprograms}\PovForge"; Filename: "{app}\PovForge.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\PovForge"; Filename: "{app}\PovForge.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\povforge\gui\static\povforge.ico"; Tasks: desktopicon
+Name: "{autoprograms}\PovForge"; Filename: "{app}\PovForge.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\povforge\gui\static\povforge.ico"
 
 [Run]
 Filename: "{app}\PovForge.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent

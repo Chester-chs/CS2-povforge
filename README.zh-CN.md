@@ -8,7 +8,7 @@
 
 **[下载 Windows 安装包 — PovForge-Setup.exe](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-Setup.exe)**
 
-运行安装包，安装完成后，从桌面或开始菜单打开 **PovForge**。软件安装在当前 Windows 用户下，不需要另外安装 Python。
+运行安装包，安装完成后，从桌面或开始菜单点击橙红色 **P** 图标打开 **PovForge**。任务栏使用相同的图标。软件安装在当前 Windows 用户下，不需要另外安装 Python。
 
 如果不想安装，可以下载 **[PovForge-windows.zip 免安装版](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip)**，完整解压后打开其中的 `PovForge.exe`。不要直接在压缩包内运行。
 
