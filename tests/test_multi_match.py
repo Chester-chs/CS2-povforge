@@ -188,8 +188,19 @@ def test_twelve_matches_from_sidebar_to_recording_requests(clutch_site):
                                 ('双人对位数据', 'duel'), ('高光集锦', 'kills'), ('残局配合', 'coop')]:
                 page.evaluate(f"clickMode({json.dumps(label)})")
                 if mode == 'kill_events':
-                    page.evaluate("document.querySelector('.library-head button').click()")
-                    assert page.wait_for("app.reel.sources.length === 12", 8)
+                    all_demos = state['demos']
+                    state['demos'] = all_demos[:5]
+                    page.evaluate("app.loadDemos()", await_promise=True)
+                    page.evaluate("document.querySelector('.demo-card').click()")
+                    assert page.wait_for("app.reel.sources[0]?.info && app.demos.length===5", 5)
+                    # A first inspection can take minutes. All newly imported matches must
+                    # appear immediately, including when the picker repeats an existing row.
+                    page.evaluate("app.inspectionQueue = new Promise(r => window.resumeInspections = r); true")
+                    state['demos'] = all_demos
+                    page.evaluate("document.querySelector('.library-actions .add-demo-files')?.click()")
+                    assert page.wait_for("document.querySelectorAll('.demo-card[aria-pressed=true]').length===12", 5)
+                    assert page.evaluate("app.reel.sources.map(s=>s.path)") == paths
+                    page.evaluate("resumeInspections()")
                     page.evaluate("document.querySelector('.library-bottom .primary').click()")
                 assert page.wait_for("app.reel.sources.length===12 && app.reel.sources.every(s=>s.info && !s.loading)", 10)
                 if mode == 'duel':

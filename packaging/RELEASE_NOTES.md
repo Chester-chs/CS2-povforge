@@ -1,13 +1,11 @@
-## PovForge v0.23.0
+## PovForge v0.23.1
 
-### 多场 Demo 录制与剪辑
+### 比赛库
 
-- 在「上传 Demo」窗口可一次多选十场以上比赛。比赛库支持选中全部搜索结果，并记住导入的文件和选择过的文件夹。
-- 「Demo整场录制」新增「批量选择」。可以给多场比赛指定同一位选手，也可以每场分别选。一次加入队列，每场单独输出一个 MP4。
-- 击杀、击杀和死亡、双人对位、残局配合及高光集锦可跨场组合。残局按比赛和回合区分，相同回合号可分别勾选，保留各自的队友切换与对手回放。
+- 点击搜索框旁的「添加文件夹」，即可列出该文件夹和各级子文件夹里的所有 Demo。已添加的其他目录仍可使用。
+- 点击「添加 Demo 文件」可一次多选。新增比赛会立即出现在列表里，之前勾选的比赛也会保留。RAR 或 ZIP 赛事包请先解压。
 
-### English
+### Match library
 
-- Import ten or more demos together, or select all matches in a library search. Imported files and chosen demo folders remain available after restart.
-- In Whole match, choose **Select multiple**, assign the same player across their matches or choose each POV individually, then queue one MP4 per match.
-- Combine kills, kills and deaths, head-to-head encounters, clutches or highlights from multiple matches. Clutches with the same round number in different demos keep their own camera cuts and opponent replays.
+- **Add folder** beside the search box lists all demos in that folder and its subfolders. Previously added folders stay in the library.
+- **Add demo files** accepts multiple matches. New matches appear while analysis runs, and existing selections stay checked. Extract RAR or ZIP match archives before adding them.

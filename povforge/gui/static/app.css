@@ -602,12 +602,11 @@ input[type="range"]::-moz-range-thumb { width: 15px; height: 15px; border: 0; bo
 .library-head .title-block { margin: 0; }
 .library-head .eyebrow { color: var(--label); font-size: 12px; font-weight: 600; margin: 0 0 5px; }
 .library-head h1 { font-size: 30px; letter-spacing: -.035em; }
-.library-head .btn { height: 34px; border-radius: 9px; }
-.library-controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 26px; }
+.library-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 26px; }
 .library-search { display: flex; align-items: center; gap: 8px; width: 320px; max-width: 100%; padding: 9px 12px; border-radius: 9px; background: var(--group); box-shadow: var(--shadow); color: var(--label-2); }
 .library-search input { background: transparent; border: 0; color: var(--label); font: inherit; width: 100%; min-width: 0; outline: none; }
 .library-search:focus-within { outline: 2px solid var(--accent); }
-.library-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.library-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
 .library-caption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding: 0 2px; }
 .library-caption b { font-size: 14px; font-weight: 600; }
 .library-caption > span { font-size: 12px; color: var(--label-2); }

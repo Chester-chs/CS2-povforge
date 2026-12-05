@@ -259,7 +259,7 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
             assert page.evaluate("document.querySelector('.demo-card').getBoundingClientRect().width > 750")
             assert page.evaluate("Array.from(document.querySelectorAll('.modes button'),b=>b.textContent.trim())") == ['Demo整场录制', 'Demo击杀视角', 'Demo击杀和死亡视角', '双人对位数据', '残局配合', '高光集锦', '官匹自动录制']
             assert page.evaluate("document.querySelector('.library h1').textContent") == 'Demo整场录制'
-            assert page.evaluate("document.querySelector('.library-head > button').textContent.trim()") == '上传 Demo'
+            assert page.evaluate("document.querySelector('.library-actions .add-demo-files')?.textContent.trim()") == '添加 Demo 文件'
             page.call('Emulation.setDeviceMetricsOverride', width=1920, height=1080, deviceScaleFactor=1, mobile=False)
             assert page.wait_for("document.querySelector('.recording-panel').getBoundingClientRect().left >= document.querySelector('.library').getBoundingClientRect().right", 3)
             assert page.evaluate("Math.abs(document.querySelector('.recording-panel').getBoundingClientRect().top - document.querySelector('.library').getBoundingClientRect().top) < 12")

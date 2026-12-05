@@ -45,6 +45,15 @@ async function test() {
  assert.strictEqual(a.demo,null); assert.strictEqual(a.inspecting,false); assert.strictEqual(a.libraryOpen,true);
  const api=factory(); api.get=async()=>({error:'Folder unavailable'}); await api.loadDemos();
  assert.strictEqual(api.libraryError,'Folder unavailable'); assert.strictEqual(api.demos.length,0);
+ const library=factory(), scans=[];
+ library.get=()=>new Promise((resolve,reject)=>scans.push({resolve,reject}));
+ const beforeImport=library.loadDemos(), failedScan=library.loadDemos(), afterImport=library.loadDemos();
+ const twelve=Array.from({length:12},(_,i)=>({path:'match-'+i+'.dem'}));
+ scans[2].resolve(twelve); await afterImport;
+ scans[0].resolve(twelve.slice(0,5)); await beforeImport;
+ scans[1].reject(new Error('Old scan failed')); await failedScan;
+ assert.strictEqual(library.demos.length,12,'a slower scan cannot hide newly imported matches');
+ assert.strictEqual(library.libraryError,'','an obsolete scan cannot display an error');
  const modes=factory(); modes.lang='zh';
  assert.strictEqual(modes.currentModeTitle,'Demo整场录制');
  for (const [content,title] of [['kills','高光集锦'],['kill_events','Demo击杀视角'],['kills_deaths','Demo击杀和死亡视角'],['duel','双人对位数据']]) {

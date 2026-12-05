@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -20,6 +21,7 @@ import time
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import chain
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -554,23 +556,48 @@ def demo_source(path: Path) -> Path:
     return path
 
 
-def find_demos(folders: list[str], limit: int = 40, *, files=()) -> list[dict]:
-    # Explicit imports remain available even outside the most recent folder results.
-    candidates = list(dict.fromkeys(demo_source(Path(path)) for path in files))
-    imported = set(candidates)
+def _folder_demos(folders: list[str]):
+    """Follow explicitly selected roots, then skip nested directory links and caches."""
+    pending = []
     for folder in folders:
-        d = Path(folder).expanduser()
         try:
-            candidates.extend(d.iterdir())
+            pending.append(Path(folder).expanduser().resolve(strict=True))
+        except (OSError, RuntimeError):  # Missing root, inaccessible target or link cycle.
+            continue
+    visited = set()
+    while pending:
+        directory = pending.pop()
+        if directory in visited or directory.name.casefold() in {'.povforge-demos', WORK_DIR_NAME}:
+            continue
+        visited.add(directory)
+        try:
+            info = directory.lstat()
+            if (stat.S_ISLNK(info.st_mode)
+                    or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                continue
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(Path(entry.path))
+                        elif entry.name.lower().endswith(DEMO_SUFFIXES):
+                            yield Path(entry.path)
+                    except OSError:  # An entry may move or become inaccessible during a refresh.
+                        continue
         except OSError:
             continue
+
+
+def find_demos(folders: list[str], limit: int | None = None, *, files=()) -> list[dict]:
+    # Explicit imports remain available even when a caller requests a recent-file limit.
+    imported = dict.fromkeys(demo_source(Path(path)) for path in files)
     seen, out = set(), []
-    for p in candidates:
+    for p in chain(imported, _folder_demos(folders)):
         try:
             if not is_demo(p):
                 continue
             p = demo_source(p)
-            key = str(p.resolve()).lower()
+            key = p.resolve()
             if key in seen:
                 continue
             st = p.stat()
@@ -580,14 +607,20 @@ def find_demos(folders: list[str], limit: int = 40, *, files=()) -> list[dict]:
         out.append({"path": str(p), "name": p.name, "size": st.st_size, "mtime": st.st_mtime,
                     "faceit": bool(re.search(r"1-[0-9a-f]{8}-", p.name, re.I))})
     out.sort(key=lambda d: (-d["mtime"], d["path"]))
-    out = [row for index, row in enumerate(out) if index < limit or Path(row["path"]) in imported]
+    if limit is not None:
+        out = [row for index, row in enumerate(out) if index < limit or Path(row["path"]) in imported]
     known = _known_demos()
+    available = []
     for d in out:
-        d["cached"] = _inspection_file(_inspection_key(Path(d["path"]))).is_file()
+        try:
+            d["cached"] = _inspection_file(_inspection_key(Path(d["path"]))).is_file()
+        except OSError:
+            continue
         k = known.get(d["path"])
         if k:
             d["map"], d["score"] = k.get("map", ""), k.get("score", "")
-    return out
+        available.append(d)
+    return available
 
 
 def _known_demos() -> dict:

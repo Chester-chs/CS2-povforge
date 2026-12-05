@@ -27,7 +27,7 @@ Recording starts CS2 through HLAE with `-insecure`. Use this session only for de
 
 ## Make your first video
 
-1. **Set up once, then open a demo.** Confirm your demo and output folders on first launch. We recommend one dedicated folder for all demos. Once configured and ready, the app opens the **Whole match** page directly. Search its match list or click **Upload Demo** to select a local file. You can revisit preparation through **Settings → General & storage → Environment check**.
+1. **Set up once, then open a demo.** Confirm your demo and output folders on first launch. Once configured and ready, the app opens the **Whole match** page directly. Search its match list or click **Add demo files** to choose local files. You can revisit preparation through **Settings → General & storage → Environment check**.
 2. **Choose a player.** Click their name in the scoreboard. Keep all rounds selected for a whole-match POV, or select one or two rounds for a short first try.
 3. **Choose the output.** Use **Record** for a POV video, or **Make a reel** for the modes below. Output is fixed at 1080P; choose the frame rate and optional overlays as needed.
 4. **Start and wait.** POVForge launches CS2, seeks to the required rounds, records and composes the video. Avoid playing another game during recording.
@@ -35,7 +35,7 @@ Recording starts CS2 through HLAE with `-insecure`. Use this session only for de
 
 The sidebar starts with **Read before you start** for first-time users, followed by the recording modes and **Auto matchmaking**. You can browse and queue other demos while a recording runs.
 
-To work with ten or more matches at once, use Ctrl or Shift in the **Upload Demo** file picker, or search the library in multi-select mode and click **Select all listed matches**. The app remembers the files you import and the folders you choose.
+To work with ten or more matches at once, click **Add folder** and choose the parent folder for your events. The library includes demos from its subfolders. Extract any RAR or ZIP match archives first. You can also click **Add demo files** and use Ctrl or Shift to choose individual files. In multi-select mode, click **Select all listed matches** to select everything matching the current search.
 
 - **Whole match** offers **Select multiple**. Choose a player for each match, or apply one player across their matches. Queue the selection to produce a separate MP4 for each match in selection order. Open a single match to customize its rounds.
 - **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data**, **Clutch teamwork** and **Highlight reel** combine selected moments into one video. Select the matches, click **Continue**, and choose the players or rounds. Use **Choose matches** to change the sources.

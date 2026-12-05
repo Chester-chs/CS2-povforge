@@ -2,7 +2,7 @@
 
 const TEXT = {
   zh: {
-    workspace: "比赛列表", uploadDemo: "上传 Demo", modeKills: "Demo击杀视角", modeKillsDeaths: "Demo击杀和死亡视角", modeDuel: "双人对位数据",
+    workspace: "比赛列表", addDemoFiles: "添加 Demo 文件", modeKills: "Demo击杀视角", modeKillsDeaths: "Demo击杀和死亡视角", modeDuel: "双人对位数据",
     modeCoop: "残局配合", modeCoopHelp: "可从多场比赛勾选残局，按比赛和回合顺序拼接。每局结束后播放所选对手视角。",
     coopDirector: "镜头安排", coopAuto: "自动", coopManual: "手动切换", coopAutoHelp: "选回合即可。软件会选主视角，队友击杀后插入回放，再回到主画面。", coopEmpty: "所选比赛中没有找到符合条件的残局。",
     coopTiming: "主视角 {name} · 提前 {lead} 秒开始 · 回合结果停留 {hold} 秒",
@@ -23,14 +23,14 @@ const TEXT = {
     showKillCounter: "显示击杀数", killCounterHelp: "每次击杀时在雷达下方加 1，跨回合和地图累计。",
     modeKillsDeathsHelp: "收录所选选手的击杀与死亡，始终使用本人第一人称，按回合和时间排列，相邻片段自动合并。",
     modeDuelHelp: "选择两名对手，收录双方互相击杀的交手；每次先播放 A 的第一人称，再播放 B 的第一人称。",
-    oneDemoFolder: "建议把所有 Demo 统一保存在一个固定文件夹，例如「CS2 Demo」。以后下载的新比赛也放进去，方便集中查找。",
+    oneDemoFolder: "可以添加多个 Demo 文件夹。比赛列表会显示这些文件夹及其子文件夹中的比赛。",
     libraryHelp: "选择一场比赛录制选手 POV，或批量选择多场，每场单独生成一个视频。",
     batchSelect: "批量选择", batchCancel: "退出批量选择", batchCommon: "统一选择选手", batchPick: "为每场比赛选择录制选手，也可以把同一位选手应用到他参加的比赛。",
     batchQueue: "加入队列 · {n} 场整场录像", batchQueued: "已将 {n} 场整场录像加入队列",
     sourcesReading: "正在解析所选比赛…", sourceFailed: "有比赛读取失败，请重试或移除该场。",
     configureBatch: "选择选手 · 已选 {n} 场", includedMatches: "当前剪辑已包含所选 {total} 场中的 {used} 场",
     libraryReelHelp: "选择一场或多场比赛，继续挑选选手和集锦内容。",
-    searchDemos: "搜索地图或文件名", demoCount: "{n} 场比赛", cachedDemo: "已保存解析", newDemo: "待解析",
+    searchDemos: "搜索地图或文件名", demoCount: "{n} 场比赛", demosFound: "已找到 {n} 场比赛", cachedDemo: "已保存解析", newDemo: "待解析",
     cacheHelp: "解析结果自动保存，重启后也可复用。文件或解析规则变化时会重新读取。",
     continueReel: "继续 · 已选 {n} 场", backLibrary: "返回比赛列表", chooseDemos: "选择比赛",
     enterWorkspace: "开始选择比赛", checkEnvironment: "有准备项目需要处理，查看详情", environment: "环境检查",
@@ -118,8 +118,8 @@ const TEXT = {
     ckAc: "退出反作弊客户端", ckAcDone: "FACEIT、5E、完美世界都没有在运行。",
     ckDemo: "准备一个 demo", ckDemoHelp: "从 FACEIT 比赛房间或 HLTV 下载 demo，放进 demo 文件夹即可。", ckDemoDone: "文件夹里有 {n} 个 demo，可在比赛列表中选择。",
     offlineTitle: "PovForge 已经关闭", offlineBody: "后台程序已退出。重新打开 PovForge 即可继续。",
-    demos: "Demo", refresh: "刷新", lookingIn: "正在看：", noDemos: "这个文件夹里还没有 demo。下载一个 FACEIT 或 HLTV demo，或者手动选择文件。",
-    openFile: "选择 demo 文件…", demoFolder: "更换 demo 文件夹…",
+    demos: "Demo", refresh: "刷新", lookingIn: "正在看：", noDemos: "比赛库里还没有 Demo",
+    openFile: "选择 demo 文件…", demoFolder: "添加文件夹", demoFolderHelp: "添加文件夹会一并读取子文件夹中的 Demo。RAR 或 ZIP 比赛包请先解压。",
     setup: "准备工作", found: "已就绪", cs2Missing: "没找到，请先在 Steam 安装", notInstalled: "未安装",
     antiCheat: "反作弊", running: "正在运行", closed: "已关闭", installTools: "一键下载录制组件",
     preparing: "准备中…", settingsPending: "上次录制被打断，你的 CS2 设置还没还原。", restoreNow: "立即还原",
@@ -145,7 +145,7 @@ const TEXT = {
     keep: "CS2 会在录完后自己关闭，期间别用电脑玩游戏。",
   },
   en: {
-    workspace: "Matches", uploadDemo: "Upload Demo", modeKills: "Demo kill POV", modeKillsDeaths: "Demo kills and deaths POV", modeDuel: "Head-to-head data",
+    workspace: "Matches", addDemoFiles: "Add demo files", modeKills: "Demo kill POV", modeKillsDeaths: "Demo kills and deaths POV", modeDuel: "Head-to-head data",
     modeCoop: "Clutch teamwork", modeCoopHelp: "Pick clutches across matches. Play them in match and round order, with selected opponent replays after each round.",
     coopDirector: "Camera direction", coopAuto: "Automatic", coopManual: "Manual cuts", coopAutoHelp: "Choose a round. PovForge picks the main POV, replays teammate kills, then returns to the action.", coopEmpty: "No eligible clutches were found in the selected matches.",
     coopTiming: "Main POV {name} · {lead}s lead-in · {hold}s round result",
@@ -166,14 +166,14 @@ const TEXT = {
     showKillCounter: "Show kill count", killCounterHelp: "Count each kill below the radar, continuing across rounds and maps.",
     modeKillsDeathsHelp: "The selected player's kills and deaths, in their own first person. Ordered by round and time, with adjacent moments merged.",
     modeDuelHelp: "Choose two opponents and their mutual-kill encounters. Each encounter shows A's first-person view, then B's.",
-    oneDemoFolder: "We recommend keeping all demos in one dedicated folder, such as CS2 Demo. Save future downloads there too, so every match is easy to find.",
+    oneDemoFolder: "You can add several demo folders. The match list includes demos from each folder and its subfolders.",
     libraryHelp: "Choose one match for a player POV, or select multiple matches to record a separate video for each.",
     batchSelect: "Select multiple", batchCancel: "Exit multi-select", batchCommon: "Apply a player across matches", batchPick: "Choose a player for each match, or apply one player to every match they appear in.",
     batchQueue: "Queue full matches ({n})", batchQueued: "Queued {n} full matches",
     sourcesReading: "Reading selected matches…", sourceFailed: "A match could not be read. Retry or remove it.",
     configureBatch: "Choose players ({n} selected)", includedMatches: "{used} of {total} selected matches have clips in this reel",
     libraryReelHelp: "Choose one or more matches, then pick players and moments for your reel.",
-    searchDemos: "Search maps or filenames", demoCount: "{n} matches", cachedDemo: "Analysis saved", newDemo: "Needs analysis",
+    searchDemos: "Search maps or filenames", demoCount: "{n} matches", demosFound: "Matches found: {n}", cachedDemo: "Analysis saved", newDemo: "Needs analysis",
     cacheHelp: "Analysis is saved across restarts. Changed files or parsing rules require a fresh read.",
     continueReel: "Continue with {n} matches", backLibrary: "Back to matches", chooseDemos: "Choose matches",
     enterWorkspace: "Choose a match", checkEnvironment: "Some preparation needs attention. View details", environment: "Environment check",
@@ -261,8 +261,8 @@ const TEXT = {
     ckAc: "Quit anti-cheat clients", ckAcDone: "FACEIT, 5E and Perfect World aren't running.",
     ckDemo: "Get a demo", ckDemoHelp: "Download a demo from a FACEIT match room or HLTV into your demo folder.", ckDemoDone: "{n} demos in your folder, ready to choose in the match list.",
     offlineTitle: "PovForge has closed", offlineBody: "The background program stopped. Open PovForge again to carry on.",
-    demos: "Demos", refresh: "Refresh", lookingIn: "Looking in", noDemos: "No demos in this folder yet. Download a FACEIT or HLTV demo, or choose a file.",
-    openFile: "Choose a demo file…", demoFolder: "Change demo folder…",
+    demos: "Demos", refresh: "Refresh", lookingIn: "Looking in", noDemos: "No demos in your library yet",
+    openFile: "Choose a demo file…", demoFolder: "Add folder", demoFolderHelp: "Adding a folder includes demos in its subfolders. Extract RAR or ZIP match archives first.",
     setup: "Setup", found: "Ready", cs2Missing: "Not found, install it in Steam", notInstalled: "Not installed",
     antiCheat: "Anti-cheat", running: "running", closed: "Closed", installTools: "Download the recording add-on",
     preparing: "Preparing…", settingsPending: "A recording was interrupted and your CS2 settings aren't restored yet.", restoreNow: "Restore now",
@@ -303,7 +303,7 @@ document.addEventListener("alpine:init", () => {
     demos: [], demosLoaded: false, offline: false, failures: 0, demo: null, inspecting: false, inspectError: "",
     updateOpen: false, updatingAway: false, upd: { state: "idle" },
     player: null, chosenRounds: [], lastRun: null, setupOpen: false, customRounds: false, lastPath: "",
-    libraryOpen: true, libraryQuery: "", booted: false, inspectRequest: 0, libraryError: "",
+    libraryOpen: true, libraryQuery: "", booted: false, inspectRequest: 0, libraryRequest: 0, libraryError: "",
     settingsOpen: false, settingsTab: 'appearance', popupRadiusDraft: null, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
     reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [] },
@@ -1790,13 +1790,17 @@ document.addEventListener("alpine:init", () => {
       }
     },
     async loadDemos() {
+      const request = ++this.libraryRequest;
       try {
         const rows = await this.get("/api/demos");
+        if (request !== this.libraryRequest) return;
         if (!Array.isArray(rows)) throw new Error(rows?.error || this.t('noDemos'));
         this.demos = rows; this.libraryError = "";
+      } catch (e) {
+        if (request !== this.libraryRequest) return;
+        this.libraryError = e.message;
       }
-      catch (e) { this.libraryError = e.message; }
-      finally { this.demosLoaded = true; }
+      this.demosLoaded = true;
     },
 
     async pickDemo(path) {
@@ -1824,6 +1828,7 @@ document.addEventListener("alpine:init", () => {
         if (!paths.length || this.batchSubmitting) return;
         if (!this.libraryDraft && paths.length === 1) return this.pickDemo(paths[0]);
         if (!this.libraryDraft) this.toggleMatchBatch();
+        this.loadDemos();
         await this.addSources(paths, this.libraryDraft);
       } catch (e) { this.toast(e.message); }
     },

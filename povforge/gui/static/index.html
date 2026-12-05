@@ -119,7 +119,6 @@
         <h1 x-text="currentModeTitle"></h1>
         <p x-text="currentModeHelp"></p>
       </div>
-      <button class="btn primary" @click="browse()" :disabled="batchSubmitting"><svg><use href="#i-plus"/></svg><span x-text="t('uploadDemo')"></span></button>
     </header>
     <button class="library-notice" x-show="setupNeedsAttention" @click="openSetup()">
       <svg><use href="#i-circle-alert"/></svg><span x-text="t('checkEnvironment')"></span><svg><use href="#i-chevron-right"/></svg>
@@ -130,7 +129,8 @@
         <button class="btn" @click="$refs.recordingOptions.scrollIntoView({behavior: 'smooth'})" x-text="t('recordingSettings')"></button>
         <button class="btn match-batch-toggle" x-show="!reelOpen" :aria-pressed="!!matchBatch" :disabled="batchSubmitting"
                 @click="toggleMatchBatch()" x-text="t(matchBatch ? 'batchCancel' : 'batchSelect')"></button>
-        <button class="btn" @click="chooseFolder('demos')"><svg><use href="#i-folder"/></svg><span x-text="t('demoFolder')"></span></button>
+        <button class="btn primary add-demo-files" @click="browse()" :disabled="batchSubmitting"><svg><use href="#i-plus"/></svg><span x-text="t('addDemoFiles')"></span></button>
+        <button class="btn" @click="chooseFolder('demos')" :title="t('demoFolderHelp')"><svg><use href="#i-folder"/></svg><span x-text="t('demoFolder')"></span></button>
         <button class="icon-btn" @click="loadDemos()" :title="t('refresh')" :aria-label="t('refresh')"><svg><use href="#i-refresh-cw"/></svg></button>
       </div>
     </div>
@@ -139,7 +139,7 @@
               @click="addSources(libraryDemos.map(d => d.path), libraryDraft)" x-text="lang==='zh' ? '选中当前列表全部比赛' : 'Select all listed matches'"></button>
       <button class="link small" x-show="libraryDraft?.sources.length" @click="reelOpen ? editReel() : $refs.batchOptions?.scrollIntoView({block:'start'})"
               x-text="t(reelOpen ? 'continueReel' : 'configureBatch', {n:libraryDraft?.sources.length || 0})"></button>
-      <span x-text="t('demoCount', {n: libraryDemos.length})"></span></div>
+      <span x-text="t('demosFound', {n: libraryDemos.length})"></span></div>
     <p class="footnote err" x-show="libraryError" x-text="libraryError"></p>
     <div class="library-list">
       <template x-for="d in libraryDemos" :key="d.path">
@@ -148,7 +148,7 @@
           <span class="demo-art"><svg><use href="#i-film"/></svg><span x-text="d.faceit ? 'FACEIT' : 'DEMO'"></span></span>
           <span class="demo-description"><b x-text="d.map || niceDemoName(d)"></b><small class="demo-filename" :title="d.path" x-text="sourceFilename(d.path, demos, d.name)"></small><small x-text="[d.mtime ? ago(d.mtime) : '', d.size ? mb(d.size) : ''].filter(Boolean).join(' · ')"></small></span>
           <span class="demo-score" x-text="d.score || '—'"></span>
-          <span class="demo-cache" :class="{saved: d.cached}"><span class="cache-dot"></span><span x-text="d.cached ? t('cachedDemo') : t('newDemo')"></span></span>
+          <span class="demo-cache" :class="{saved: d.cached}" :title="t('cacheHelp')"><span class="cache-dot"></span><span x-text="d.cached ? t('cachedDemo') : t('newDemo')"></span></span>
           <span class="tick" x-show="libraryDraft" :class="{on: !!reelSrc(d.path, libraryDraft)}"><svg><use href="#i-check"/></svg></span>
           <svg class="demo-chevron" x-show="!libraryDraft"><use href="#i-chevron-right"/></svg>
         </button>
@@ -157,11 +157,10 @@
       <div class="library-empty" x-show="demosLoaded && !libraryDemos.length">
         <svg class="big-ic"><use href="#i-folder"/></svg><h2 x-text="libraryQuery ? t('noMatches') : t('noDemos')"></h2>
         <p x-text="libraryQuery ? t('trySearch') : t('ckDemoHelp')"></p>
-        <button class="btn" x-show="!libraryQuery" @click="browse()" x-text="t('openFile')"></button>
       </div>
     </div>
     <div class="library-bottom">
-      <p class="hint"><svg><use href="#i-circle-check"/></svg><span x-text="t('cacheHelp')"></span></p>
+      <p class="hint"><svg><use href="#i-folder"/></svg><span x-text="t('demoFolderHelp')"></span></p>
       <button class="btn primary" x-show="reelOpen" @click="editReel()" :disabled="!reel.sources.length" x-text="t('continueReel', {n: reel.sources.length})"></button>
     </div>
     <template x-if="matchBatch && !reelOpen && matchBatch.sources.length">
