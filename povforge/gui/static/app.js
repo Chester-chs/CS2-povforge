@@ -3,8 +3,8 @@
 const TEXT = {
   zh: {
     workspace: "比赛列表", uploadDemo: "上传 Demo", modeKills: "Demo击杀视角", modeKillsDeaths: "Demo击杀和死亡视角", modeDuel: "双人对位数据",
-    modeCoop: "残局配合", modeCoopHelp: "选一场比赛和一个残局，从进点前的配合录到回合结束，再看这一局的对手视角。",
-    coopDirector: "镜头安排", coopAuto: "自动", coopManual: "手动切换", coopAutoHelp: "选回合即可。软件会选主视角，队友击杀后插入回放，再回到主画面。", coopEmpty: "这场比赛没有找到符合条件的残局。",
+    modeCoop: "残局配合", modeCoopHelp: "可从多场比赛勾选残局，按比赛和回合顺序拼接。每局结束后播放所选对手视角。",
+    coopDirector: "镜头安排", coopAuto: "自动", coopManual: "手动切换", coopAutoHelp: "选回合即可。软件会选主视角，队友击杀后插入回放，再回到主画面。", coopEmpty: "所选比赛中没有找到符合条件的残局。",
     coopTiming: "主视角 {name} · 提前 {lead} 秒开始 · 回合结果停留 {hold} 秒",
     coopPrimary: "主选手", coopMate: "队友", coopPickMate: "选择队友", coopNoMate: "这场比赛里没有这名选手与队友一同成为最后两人的回合。",
     coopRounds: "选择残局回合", coopNoRound: "请先选择主选手和队友，再勾选要录的回合。",
@@ -24,7 +24,11 @@ const TEXT = {
     modeKillsDeathsHelp: "收录所选选手的击杀与死亡，始终使用本人第一人称，按回合和时间排列，相邻片段自动合并。",
     modeDuelHelp: "选择两名对手，收录双方互相击杀的交手；每次先播放 A 的第一人称，再播放 B 的第一人称。",
     oneDemoFolder: "建议把所有 Demo 统一保存在一个固定文件夹，例如「CS2 Demo」。以后下载的新比赛也放进去，方便集中查找。",
-    libraryHelp: "选择一场比赛，再选一名选手，制作他的第一人称 POV。",
+    libraryHelp: "选择一场比赛录制选手 POV，或批量选择多场，每场单独生成一个视频。",
+    batchSelect: "批量选择", batchCancel: "退出批量选择", batchCommon: "统一选择选手", batchPick: "为每场比赛选择录制选手，也可以把同一位选手应用到他参加的比赛。",
+    batchQueue: "加入队列 · {n} 场整场录像", batchQueued: "已将 {n} 场整场录像加入队列",
+    sourcesReading: "正在解析所选比赛…", sourceFailed: "有比赛读取失败，请重试或移除该场。",
+    configureBatch: "选择选手 · 已选 {n} 场", includedMatches: "当前剪辑已包含所选 {total} 场中的 {used} 场",
     libraryReelHelp: "选择一场或多场比赛，继续挑选选手和集锦内容。",
     searchDemos: "搜索地图或文件名", demoCount: "{n} 场比赛", cachedDemo: "已保存解析", newDemo: "待解析",
     cacheHelp: "解析结果自动保存，重启后也可复用。文件或解析规则变化时会重新读取。",
@@ -79,7 +83,7 @@ const TEXT = {
     reelCount: "{n} 段", roundN: "第 {r} 回合", tagClutch: "1v{n} 残局", tagHs: "{n} 爆头", kills1: "{n} 杀",
     reelMake: "开始制作", reelQueue: "加入队列", reelNeedItems: "至少加一个回合。", up: "上移", down: "下移", add: "加入",
     stage_cut: "剪辑集锦", making: "正在制作 {name}", reelDone: "集锦做好了", anotherReel: "再做一个集锦", reelDefault: "{name} 高光集锦", reelDefaultMany: "高光集锦",
-    reelSummary: "集锦，{n} 段", reelEmptySources: "demo 文件夹里还没有 demo。", reelStageRead: "读取 demo（第 {a} / {b} 场）",
+    reelSummary: "{matches} 场比赛 · {n} 段", reelEmptySources: "demo 文件夹里还没有 demo。", reelStageRead: "读取 demo（第 {a} / {b} 场）",
     foldersTitle: "文件夹", demoFolderLabel: "从这里读取 demo", outputFolderLabel: "成片保存到", useFolders: "就用这两个",
     foldersHelp: "PovForge 会列出 demo 文件夹里的 demo，做好的视频放进保存文件夹。之后可以随时在这里或设置里更改。",
     hintFolders: "先选择 demo 和成片的文件夹",
@@ -142,8 +146,8 @@ const TEXT = {
   },
   en: {
     workspace: "Matches", uploadDemo: "Upload Demo", modeKills: "Demo kill POV", modeKillsDeaths: "Demo kills and deaths POV", modeDuel: "Head-to-head data",
-    modeCoop: "Clutch teamwork", modeCoopHelp: "Choose a clutch to follow the setup, the round result and its opponent replays.",
-    coopDirector: "Camera direction", coopAuto: "Automatic", coopManual: "Manual cuts", coopAutoHelp: "Choose a round. PovForge picks the main POV, replays teammate kills, then returns to the action.", coopEmpty: "No eligible clutches were found in this match.",
+    modeCoop: "Clutch teamwork", modeCoopHelp: "Pick clutches across matches. Play them in match and round order, with selected opponent replays after each round.",
+    coopDirector: "Camera direction", coopAuto: "Automatic", coopManual: "Manual cuts", coopAutoHelp: "Choose a round. PovForge picks the main POV, replays teammate kills, then returns to the action.", coopEmpty: "No eligible clutches were found in the selected matches.",
     coopTiming: "Main POV {name} · {lead}s lead-in · {hold}s round result",
     coopPrimary: "Main player", coopMate: "Teammate", coopPickMate: "Choose teammate", coopNoMate: "No rounds in this match had this player and a teammate as the last two alive.",
     coopRounds: "Choose clutch rounds", coopNoRound: "Choose a main player and teammate, then select the rounds to record.",
@@ -163,7 +167,11 @@ const TEXT = {
     modeKillsDeathsHelp: "The selected player's kills and deaths, in their own first person. Ordered by round and time, with adjacent moments merged.",
     modeDuelHelp: "Choose two opponents and their mutual-kill encounters. Each encounter shows A's first-person view, then B's.",
     oneDemoFolder: "We recommend keeping all demos in one dedicated folder, such as CS2 Demo. Save future downloads there too, so every match is easy to find.",
-    libraryHelp: "Choose a match, then a player, to make their first-person POV.",
+    libraryHelp: "Choose one match for a player POV, or select multiple matches to record a separate video for each.",
+    batchSelect: "Select multiple", batchCancel: "Exit multi-select", batchCommon: "Apply a player across matches", batchPick: "Choose a player for each match, or apply one player to every match they appear in.",
+    batchQueue: "Queue full matches ({n})", batchQueued: "Queued {n} full matches",
+    sourcesReading: "Reading selected matches…", sourceFailed: "A match could not be read. Retry or remove it.",
+    configureBatch: "Choose players ({n} selected)", includedMatches: "{used} of {total} selected matches have clips in this reel",
     libraryReelHelp: "Choose one or more matches, then pick players and moments for your reel.",
     searchDemos: "Search maps or filenames", demoCount: "{n} matches", cachedDemo: "Analysis saved", newDemo: "Needs analysis",
     cacheHelp: "Analysis is saved across restarts. Changed files or parsing rules require a fresh read.",
@@ -218,7 +226,7 @@ const TEXT = {
     reelCount: "{n} rounds", roundN: "Round {r}", tagClutch: "1v{n} clutch", tagHs: "{n} HS", kills1: "{n} kill",
     reelMake: "Make the reel", reelQueue: "Add to queue", reelNeedItems: "Add at least one round.", up: "Move up", down: "Move down", add: "Add",
     stage_cut: "Cut the reel", making: "Making {name}", reelDone: "Your reel is ready", anotherReel: "Make another reel", reelDefault: "{name} highlights", reelDefaultMany: "Highlights",
-    reelSummary: "Reel, {n} rounds", reelEmptySources: "No demos in your demo folder yet.", reelStageRead: "Read the demo ({a} of {b})",
+    reelSummary: "{matches} matches · {n} rounds", reelEmptySources: "No demos in your demo folder yet.", reelStageRead: "Read the demo ({a} of {b})",
     foldersTitle: "Folders", demoFolderLabel: "Read demos from", outputFolderLabel: "Save videos to", useFolders: "Use these",
     foldersHelp: "PovForge lists the demos in the demo folder and puts finished videos in the save folder. You can change them here or in Settings any time.",
     hintFolders: "Choose your demo and video folders",
@@ -299,7 +307,7 @@ document.addEventListener("alpine:init", () => {
     settingsOpen: false, settingsTab: 'appearance', popupRadiusDraft: null, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
     reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [] },
-    otherReel: null, coopDraft: null,
+    otherReel: null, coopDraft: null, matchBatch: null, batchSubmitting: false, inspectionQueue: Promise.resolve(),
     reelModes: [
       {value: 'kill_events', label: 'modeKills', help: 'modeKillsHelp', icon: 'crosshair'},
       {value: 'kills_deaths', label: 'modeKillsDeaths', help: 'modeKillsDeathsHelp', icon: 'skull'},
@@ -585,13 +593,16 @@ document.addEventListener("alpine:init", () => {
         await this.savePrefs();
         const task=body || (this.reelOpen?{kind:'reel',items:this.reel.items.map(c=>({steamid:c.steamid,name:c.name}))}
           :{kind:'match',steamid:this.player?.steamid || '',name:this.player?.name || ''});
-        const result=await this.post('/api/preflight',task);
-        this.recordChecks={...result,at:new Date().toLocaleTimeString()};
-        if(result.ok===false) {
-          this.toast(this.lang==='zh'?'录制前检查发现问题，请先处理':'Resolve the preflight issues before recording');
-          this.$nextTick(()=>document.querySelector('.record-checks')?.scrollIntoView({block:'center',behavior:'smooth'}));
+        for (const selection of Array.isArray(task) ? task : [task]) {
+          const result=await this.post('/api/preflight',selection);
+          this.recordChecks={...result,at:new Date().toLocaleTimeString()};
+          if (result.ok === false) {
+            this.toast(this.lang==='zh'?'录制前检查发现问题，请先处理':'Resolve the preflight issues before recording');
+            this.$nextTick(()=>document.querySelector('.record-checks')?.scrollIntoView({block:'center',behavior:'smooth'}));
+            return false;
+          }
         }
-        return result.ok!==false;
+        return true;
       } catch(e) {this.toast(e.message);return false;}
       finally {this.recordChecking=false;}
     },
@@ -776,21 +787,34 @@ document.addEventListener("alpine:init", () => {
     },
     openLibrary() { this.page = ''; this.closeVideo(); this.videosOpen = false; this.settingsOpen = false; this.leaveInspection(); this.libraryOpen = true; this.setupOpen = false; this.showRun = false; this.viewId = null; this.scrollContentTop(); this.loadVideos(); },
     openMatchMode() { this.reelOpen = false; this.openLibrary(); },
+    get libraryDraft() { return this.reelOpen ? this.reel : this.matchBatch; },
+    toggleMatchBatch() {
+      if (!this.batchSubmitting) this.matchBatch = this.matchBatch ? null : {content:'match', sources:[], steamid:''};
+    },
+    selectLibraryDemo(path) {
+      if (!this.libraryDraft) return this.pickDemo(path);
+      if (!this.batchSubmitting) return this.toggleSource(path, this.libraryDraft);
+    },
     editReel() { if (this.reel.sources.length) { this.libraryOpen = false; this.scrollContentTop(); } },
     get libraryDemos() {
       const query = this.libraryQuery.trim().toLocaleLowerCase();
       const rows = this.demos.slice();
-      for (const src of this.reel.sources) {
-        if (this.reelOpen && !rows.some(d => d.path === src.path))
+      for (const src of this.libraryDraft?.sources || []) {
+        if (!rows.some(d => this.folderKey(d.path) === this.folderKey(src.path)))
           rows.push({path: src.path, name: src.path.split(/[\\/]/).pop(), map: src.info?.map_pretty, size: 0, mtime: 0});
       }
       return rows.filter(d => !query || [d.name, d.map, d.faceit ? 'FACEIT' : ''].join(' ').toLocaleLowerCase().includes(query));
     },
     sourceLabel(x) { return x.info?.map_pretty || this.niceDemoName(this.demos.find(d => d.path === x.path) || { path: x.path }) || x.path.split(/[\\/]/).pop(); },
-    sourceSub(x) {
+    sourceFilename(path, sources=this.reel.sources, displayName="") {
+      const name = path.split(/[\\/]/).pop();
+      const duplicate = sources.some(s => s.path !== path && s.path.split(/[\\/]/).pop().toLowerCase() === name.toLowerCase());
+      return duplicate ? path : displayName || name;
+    },
+    sourceSub(x, sources=this.reel.sources) {
       if (x.loading) return this.t("reading");
       const d = this.demos.find(d => d.path === x.path);
-      return d ? [d.score, this.ago(d.mtime)].filter(Boolean).join("  ") : x.path.split(/[\\/]/).pop();
+      return [this.sourceFilename(x.path, sources), d?.score, d?.mtime && this.ago(d.mtime)].filter(Boolean).join(" · ");
     },
     // --- highlight reel ---
     openReel(fromMatch, content = 'kills') {
@@ -809,46 +833,68 @@ document.addEventListener("alpine:init", () => {
       this.libraryOpen = !fromMatch && !this.reel.sources.length;
       this.scrollContentTop();
     },
-    reelSrc(path) { return this.reel.sources.find(x => x.path === path); },
+    reelSrc(path, draft=this.reel) { return draft?.sources.find(x => this.folderKey(x.path) === this.folderKey(path)); },
     get reelRows() {
       const rows = this.demos.map(d => ({ path: d.path, label: d.map || this.niceDemoName(d), sub: [d.score, this.ago(d.mtime)].filter(Boolean).join("  ") }));
       for (const x of this.reel.sources)
         if (!rows.some(r => r.path === x.path)) rows.unshift({ path: x.path, label: x.info?.map_pretty || x.path.split(/[\\/]/).pop(), sub: "" });
       return rows;
     },
-    async toggleSource(path) {
-      const have = this.reelSrc(path);
-      if (have) { this.reel.sources = this.reel.sources.filter(x => x.path !== path); this.recompute(); return; }
-      const src = { path, info: null, loading: true, error: "", steamid: this.reel.steamid };
-      if (this.reel.content === 'coop') this.reel.sources = [src];
-      else this.reel.sources.push(src);
-      this.recompute();
-      await this.inspectReelSource(this.reelSrc(path));
+    async toggleSource(path, draft=this.reel) {
+      const have = this.reelSrc(path, draft);
+      if (!have) return this.addSources([path], draft);
+      draft.sources = draft.sources.filter(x => x !== have);
+      if (draft === this.reel) this.recompute([have.path]);
     },
-    async inspectReelSource(src) {
-      const path = src.path, request = ++this.reelRequest;
-      src.request = request; src.loading = true; src.error = "";
-      try {
-        const body = this.reel.content === 'coop' ? {path, coop:true} : {path};
-        const info = await this.post("/api/inspect", body);
-        if (src.request !== request) return;
-        src.info = info; src.loading = false;
-        const x = this.reelSrc(path); if (x?.request !== request) return;
-        if (!this.reel.steamid || (this.reel.content === 'coop' && !this.playerIn(info,this.reel.steamid)))
-          this.reel.steamid = this.reelPlayers[0]?.steamid || "";
-        if (!this.playerIn(x.info, x.steamid)) x.steamid = this.playerIn(info, this.reel.steamid) ? this.reel.steamid : "";
-        this.loadDemos();
-      } catch (e) {
-        if (src.request !== request) return;
-        src.loading = false; src.error = e.message === "not_a_demo" ? this.t("notDemo") : e.message;
+    async addSources(paths, draft) {
+      const added = [];
+      for (const path of paths) {
+        if (this.reelSrc(path, draft)) continue;
+        draft.sources.push({path, info:null, loading:true, error:"", steamid:draft.steamid});
+        added.push(draft.sources.at(-1));
       }
-      this.recompute();
+      await Promise.all(added.map(src => this.inspectReelSource(src, draft)));
+    },
+    inspectReelSource(src, draft=this.reel) {
+      const request = ++this.reelRequest;
+      src.request = request; src.loading = true; src.error = "";
+      const current = () => src.request === request && draft.sources.includes(src)
+        && (draft.content !== 'match' || draft === this.matchBatch);
+      // Each uncached read starts a full demo-parser process. Keep only one in flight.
+      const read = async () => {
+        if (!current()) return;
+        try {
+          const body = {path:src.path};
+          if (draft.content === 'coop') body.coop = true;
+          const info = await this.post("/api/inspect", body);
+          if (!current()) return;
+          src.info = info;
+          if (draft.content !== 'match') {
+            const players = this.playersFor(draft.sources);
+            if (!players.some(p => p.steamid === draft.steamid)) draft.steamid = players[0]?.steamid || "";
+          }
+          if (!this.playerIn(info, src.steamid))
+            src.steamid = this.playerIn(info, draft.steamid) ? draft.steamid : "";
+        } catch (e) {
+          if (!current()) return;
+          src.error = e.message === "not_a_demo" ? this.t("notDemo") : e.message;
+        }
+        src.loading = false;
+        if (draft === this.reel) this.recompute([src.path]);
+        else if (draft.content !== 'match') (draft.pendingSources ||= []).push(src.path);
+        if (!draft.sources.some(s => s.loading)) this.loadDemos();
+      };
+      const task = this.inspectionQueue.then(read);
+      this.inspectionQueue = task.catch(() => {});
+      return task;
     },
     playersOf(info) { return (info?.teams || []).flatMap(t => t.players); },
     playerIn(info, sid) { return this.playersOf(info).find(p => p.steamid === sid); },
-    get reelPlayers() {
+    get reelPlayers() { return this.playersFor(this.reel.sources); },
+    get reelMatchCount() { return new Set(this.reel.items.map(i => i.path)).size; },
+    playersFor(sources) {
       const m = new Map();
-      for (const x of this.reel.sources) for (const p of this.playersOf(x.info)) {
+      for (const x of sources) for (const p of this.playersOf(x.info)) {
         const e = m.get(p.steamid) || { steamid: p.steamid, name: p.name, n: 0, k: 0 };
         e.n += 1; e.k += p.k || 0; m.set(p.steamid, e);
       }
@@ -857,24 +903,28 @@ document.addEventListener("alpine:init", () => {
     srcPlayerId(x) { return this.reel.mode === "same" ? this.reel.steamid : x.steamid; },
     setMode(m) { this.reel.mode = m; for (const x of this.reel.sources) if (!x.steamid) x.steamid = this.playerIn(x.info, this.reel.steamid) ? this.reel.steamid : ""; this.recompute(); },
     setReelContent(content) {
-      // A clutch uses one source and its own cuts. Switching modes should retain
-      // both the clutch edit and the other editor's multi-match selection.
+      // Keep clutch cuts, teammates and pending inspections in their own draft.
       if (content === 'coop' && this.reel.content !== content) {
         this.otherReel = this.reel;
         this.reel = this.coopDraft || {...this.otherReel, title:'', titleEdited:false,
-          mode:'same', autoDirector:true, items:[], weapons:[], sources:this.otherReel.sources.slice(0,1)};
+          autoDirector:true, items:[], weapons:[], pendingSources:[], sources:this.otherReel.sources.map(x => ({...x, loading:false, error:""}))};
       } else if (content !== 'coop' && this.reel.content === 'coop' && this.otherReel) {
         this.coopDraft = this.reel;
         this.reel = this.otherReel; this.otherReel = null;
-        if (this.reel.content === content && this.reel.items.length) return;
+        if (this.reel.content === content) {
+          if (this.reel.pendingSources?.length) this.recompute(this.reel.pendingSources);
+          this.reel.pendingSources = [];
+          return;
+        }
       }
       this.reel.content = content;
-      if (content === 'coop' && this.reel.sources[0]?.info && !this.reelPlayers.some(p=>p.steamid === this.reel.steamid))
+      if (content === 'coop' && !this.reelPlayers.some(p=>p.steamid === this.reel.steamid))
         this.reel.steamid = this.reelPlayers[0]?.steamid || '';
+      this.reel.pendingSources = [];
       this.recompute();
-      const src = this.reel.sources[0];
-      if (content === 'coop' && src && src.info?.coop_version !== 2)
-        return this.inspectReelSource(src);
+      if (content === 'coop')
+        return Promise.all(this.reel.sources.filter(src => !src.loading && !src.error && src.info?.coop_version !== 2)
+          .map(src => this.inspectReelSource(src)));
     },
     setCoopDirector(auto) {
       this.reel.autoDirector = auto;
@@ -1039,7 +1089,7 @@ document.addEventListener("alpine:init", () => {
       }
       return [...totals.values()];
     },
-    recompute() {
+    recompute(changedPaths=null) {
       for (const x of this.reel.sources) {
         if (this.reel.content === "duel" && !this.duelOpponents(x).some(p => p.steamid === x.opponent)) x.opponent = "";
         if (this.reel.content === 'coop' && !this.coopTeammates(x).some(p => p.steamid === x.teammate)) x.teammate = '';
@@ -1048,22 +1098,35 @@ document.addEventListener("alpine:init", () => {
         const keys = new Set(this.reelCandidates.map(c => c.key));
         this.reel.items = this.reel.items.filter(c => keys.has(c.key));
       } else {
-        const candidates = this.reelCandidates.filter(c => this.weaponMatch(c));
-        this.reel.items = this.chronologicalReel ? this.sortReelItems(candidates.filter(c =>
-        c.mode === "duel" || c.k > 0 || (c.mode === "kills_deaths" && c.died)))
-          : candidates.filter(c => this.reel.weapons?.length || c.k >= 3 || c.clutch >= 1).sort((a, b) => a.score - b.score);
+        // A new or removed source must not reset hand-picked rounds in other matches.
+        const changed = changedPaths && new Set(changedPaths);
+        const kept = changed ? this.reel.items.filter(c => !changed.has(c.path)) : [];
+        const candidates = this.reelCandidates.filter(c => (!changed || changed.has(c.path)) && this.weaponMatch(c));
+        if (this.chronologicalReel) {
+          const events = candidates.filter(c => c.mode === "duel" || c.k > 0 || (c.mode === "kills_deaths" && c.died));
+          this.reel.items = this.sortReelItems(kept.concat(events));
+        } else {
+          const byScore = (a, b) => a.score - b.score;
+          const suggested = candidates.filter(c => this.reel.weapons?.length || c.k >= 3 || c.clutch >= 1);
+          this.reel.items = changed && this.reel.reordered ? kept.concat(suggested.sort(byScore)) : kept.concat(suggested).sort(byScore);
+        }
       }
-      this.reel.reordered = false;
+      if (!changedPaths) this.reel.reordered = false;
       if (!this.reel.titleEdited) {
         const names = [...new Set(this.reel.items.map(i => i.name))];
         const one = names.length === 1 ? names[0] : (this.reel.mode === "same" ? this.reelPlayers.find(p => p.steamid === this.reel.steamid)?.name : "");
         const label = this.t(this.currentReelMode.label);
+        const matchCount = this.reelMatchCount;
+        if (this.reel.content === 'coop' && matchCount > 1) {
+          this.reel.title = this.t('demoCount', {n:matchCount}) + ' · ' + label;
+          return;
+        }
         if (this.reel.content === 'coop' && this.reel.autoDirector) {
           const players = [...new Set(this.reel.items.flatMap(i => [i.name,i.teammate_name]).filter(Boolean))];
           this.reel.title = [...players, label].join(' · ');
           return;
         }
-        const mate = this.reel.content === 'coop' ? this.reel.sources[0] : null;
+        const mate = this.reel.content === 'coop' ? this.reelSrc(this.reel.items[0]?.path) || this.reel.sources[0] : null;
         const pair = mate && this.playerIn(mate.info,mate.teammate);
         this.reel.title = [one,pair?.name].filter(Boolean).join(' & ') + (one ? ' ' : '') + label;
       }
@@ -1349,6 +1412,8 @@ document.addEventListener("alpine:init", () => {
     },
     get reelWhyNot() {
       const w = this.whyNotSetup;
+      if (!w && this.reel.sources.some(s => s.loading)) return this.t('sourcesReading');
+      if (!w && this.reel.sources.some(s => s.error)) return this.t('sourceFailed');
       if (!w && this.weaponSelectionEmpty) return this.lang==='zh'?'请选择武器或道具。':'Select a weapon or utility.';
       if (!w && this.reel.content === 'coop' && !this.reel.items.length) return this.t(this.reel.autoDirector ? 'coopRounds' : 'coopNoRound');
       if (!w && this.reel.content === "duel" && this.reel.sources.some(x => !x.opponent))
@@ -1356,7 +1421,7 @@ document.addEventListener("alpine:init", () => {
       return w || (this.reel.items.length ? "" : this.t("reelNeedItems"));
     },
     async startReel(watch, trial=false) {
-      if (this.weaponSelectionEmpty) return;
+      if (this.weaponSelectionEmpty || this.reel.sources.some(s => s.loading || s.error)) return;
       const wasRunning = this.job.state === "running";
       const effects = this.chronologicalReel ? { ...this.fxDefaults(),
         ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "game_audio", "kill_counter"]
@@ -1371,7 +1436,7 @@ document.addEventListener("alpine:init", () => {
       }
       if (effects.intro === "title" && !effects.intro_sub) effects.intro_sub = this.reelPlayersLine;
       if (effects.outro === "card" && !effects.outro_text) effects.outro_text = this.t("outroTextDefault");
-      const body = { title: this.reel.title.trim() || this.t(this.currentReelMode.label), summary: this.t("reelSummary", { n: this.reel.items.length }),
+      const body = { title: this.reel.title.trim() || this.t(this.currentReelMode.label), summary: this.t("reelSummary", {matches:this.reelMatchCount, n:this.reel.items.length}),
                      items: this.reel.items.map(c => ({ demo: c.path, steamid: c.steamid, round: c.round, name: c.name,
                        mode: c.mode || "kills", opponent: c.opponent || "", weapons: this.reel.weapons || [],
                        ...(c.mode === 'coop' ? {teammate:c.teammate, teammate_name:c.teammate_name, switches:c.switches,
@@ -1753,10 +1818,44 @@ document.addEventListener("alpine:init", () => {
       this.scrollContentTop();
     },
     async browse() {
-      const r = await this.post("/api/browse");
-      if (!r.path) return;
-      if (this.reelOpen) { if (!this.reelSrc(r.path)) this.toggleSource(r.path); }
-      else this.pickDemo(r.path);
+      try {
+        const r = await this.post("/api/browse", {multiple:true});
+        const paths = r.paths || (r.path ? [r.path] : []);
+        if (!paths.length || this.batchSubmitting) return;
+        if (!this.libraryDraft && paths.length === 1) return this.pickDemo(paths[0]);
+        if (!this.libraryDraft) this.toggleMatchBatch();
+        await this.addSources(paths, this.libraryDraft);
+      } catch (e) { this.toast(e.message); }
+    },
+    applyBatchPlayer(sid) {
+      this.matchBatch.steamid = sid;
+      for (const src of this.matchBatch.sources)
+        if (this.playerIn(src.info, sid)) src.steamid = sid;
+    },
+    get batchReady() {
+      const rows = this.matchBatch?.sources || [];
+      return !this.batchSubmitting && !this.whyNotSetup && rows.length > 0
+        && rows.every(s => !s.loading && !s.error && this.playerIn(s.info, s.steamid));
+    },
+    async queueMatchBatch() {
+      if (!this.batchReady) return;
+      this.batchSubmitting = true;
+      const draft = this.matchBatch;
+      const matches = draft.sources.map(s => ({path:s.path, steamid:s.steamid,
+        name:this.playerIn(s.info, s.steamid).name, map:s.info.map_pretty || ""}));
+      try {
+        const signature = JSON.stringify(matches);
+        if (draft.signature !== signature) {
+          draft.batchId = crypto.randomUUID();
+          draft.signature = signature;
+        }
+        const players = new Map(matches.map(m => [m.steamid, {kind:'match', steamid:m.steamid, name:m.name}]));
+        if (!await this.checkRecording([...players.values()])) return;
+        const j = await this.post("/api/queue/add-matches", {matches, batch_id:draft.batchId});
+        this.queue = j.queue; this.job = j; this.matchBatch = null;
+        this.toast(this.t('batchQueued', {n:matches.length}));
+      } catch (e) { this.toast(e.message); }
+      finally { this.batchSubmitting = false; }
     },
     async confirmFolders() { this.prefs = await this.post("/api/folders/confirm"); this.loadDemos(); },
     async chooseFolder(which) {

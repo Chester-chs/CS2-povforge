@@ -543,14 +543,20 @@ def is_demo(p: Path) -> bool:
     return p.is_file() and p.name.lower().endswith(DEMO_SUFFIXES)
 
 
-def find_demos(folders: list[str], limit: int = 40) -> list[dict]:
+def find_demos(folders: list[str], limit: int = 40, *, files=()) -> list[dict]:
     from ..demo import is_unpacked_copy
-    seen, out = set(), []
+    # Explicit imports remain available even outside the most recent folder results.
+    candidates = list(dict.fromkeys(Path(path) for path in files))
+    imported = set(candidates)
     for folder in folders:
         d = Path(folder).expanduser()
-        if not d.is_dir():
+        try:
+            candidates.extend(d.iterdir())
+        except OSError:
             continue
-        for p in d.iterdir():
+    seen, out = set(), []
+    for p in candidates:
+        try:
             if not is_demo(p):
                 continue
             # a .dem unpacked next to its .dem.zst is the same demo
@@ -560,18 +566,21 @@ def find_demos(folders: list[str], limit: int = 40) -> list[dict]:
             key = str(p.resolve()).lower()
             if key in seen:
                 continue
-            seen.add(key)
             st = p.stat()
-            out.append({"path": str(p), "name": p.name, "size": st.st_size, "mtime": st.st_mtime,
-                        "faceit": bool(re.search(r"1-[0-9a-f]{8}-", p.name, re.I))})
-    out.sort(key=lambda d: -d["mtime"])
+        except OSError:  # A download may move or disappear during a refresh.
+            continue
+        seen.add(key)
+        out.append({"path": str(p), "name": p.name, "size": st.st_size, "mtime": st.st_mtime,
+                    "faceit": bool(re.search(r"1-[0-9a-f]{8}-", p.name, re.I))})
+    out.sort(key=lambda d: (-d["mtime"], d["path"]))
+    out = [row for index, row in enumerate(out) if index < limit or Path(row["path"]) in imported]
     known = _known_demos()
     for d in out:
         d["cached"] = _inspection_file(_inspection_key(Path(d["path"]))).is_file()
         k = known.get(d["path"])
         if k:
             d["map"], d["score"] = k.get("map", ""), k.get("score", "")
-    return out[:limit]
+    return out
 
 
 def _known_demos() -> dict:
@@ -1186,6 +1195,32 @@ class Queue:
         return self._add({"kind": "match", "path": path, "steamid": steamid, "name": name, "rounds": rounds,
                           "map": map_pretty, "trial": trial is True})
 
+    def add_matches(self, matches: list[dict], batch_id: str) -> None:
+        from ..queue_store import MAX_ITEMS
+        if not isinstance(batch_id, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", batch_id):
+            raise ValueError("Invalid recording batch ID.")
+        if not isinstance(matches, list) or not 1 <= len(matches) <= MAX_ITEMS:
+            raise ValueError("Choose matches for the recording queue.")
+        fields, seen = [], set()
+        for row in matches:
+            if not isinstance(row, dict):
+                raise ValueError("Invalid match selection.")
+            path, sid = row.get("path"), row.get("steamid")
+            if not isinstance(path, str) or not 1 <= len(path) <= 8192 or not is_demo(Path(path)):
+                raise ValueError("A selected demo is unavailable.")
+            if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,79}", sid):
+                raise ValueError("Choose a player for each match.")
+            name, map_name = row.get("name", ""), row.get("map", "")
+            if not all(isinstance(v, str) and len(v) <= 160 for v in (name, map_name)):
+                raise ValueError("Invalid player or map name.")
+            key = Path(path).resolve()
+            if key in seen:
+                raise ValueError("Choose each match once.")
+            seen.add(key)
+            fields.append({"kind": "match", "path": str(key), "steamid": sid, "name": name, "map": map_name,
+                           "rounds": [], "trial": False, "batch_id": batch_id})
+        self._add_many(fields, batch_id=batch_id)
+
     def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False) -> dict:
         """A highlight reel: items are {demo, steamid, round} in the order they appear;
         ``fx`` the effects chosen for it (see effects.py)."""
@@ -1209,10 +1244,10 @@ class Queue:
             raise ValueError("No rounds in the reel.")
         options = effects.normalize(fx)
         if any(row["mode"] == "coop" for row in reel):
-            if len({(row["mode"], row["demo"]) for row in reel}) != 1:
-                raise ValueError("Choose clutch rounds from one demo per recording.")
-            if len({row["round"] for row in reel}) != len(reel):
-                raise ValueError("Choose one POV plan per round.")
+            if any(row["mode"] != "coop" for row in reel):
+                raise ValueError("Use one content mode per reel.")
+            if len({(Path(row["demo"]).resolve(), row["round"]) for row in reel}) != len(reel):
+                raise ValueError("Choose one POV plan per match and round.")
             from ..coop import normalize_camera
             options["camera"] = normalize_camera((fx or {}).get("camera"),
                                                  automatic=any(row["auto_director"] for row in reel))
@@ -1232,18 +1267,38 @@ class Queue:
         return self._add(fields, saved_settings=saved)
 
     def _add(self, fields: dict, *, saved_settings=None) -> dict:
-        from ..queue_store import settings
+        return self._add_many([fields], saved_settings=saved_settings)[0]
+
+    def _add_many(self, rows: list[dict], *, batch_id=None, saved_settings=None) -> list[dict]:
+        from ..queue_store import MAX_ITEMS, settings
         with self.lock:
-            item = {"id": self.next_id, **fields, "state": "queued", "result": "", "highlights": "",
-                    "cover": "", "description": "", "title": "", "error": "",
-                    "settings": settings(self.prefs if saved_settings is None else saved_settings)}
-            self.next_id += 1
-            self.items.append(item)
+            if batch_id:
+                previous = [i for i in self.items if i.get("batch_id") == batch_id]
+                if previous:
+                    changed = len(previous) != len(rows) or any(
+                        item.get(key) != value for item, row in zip(previous, rows) for key, value in row.items())
+                    if changed:
+                        raise ValueError("This batch ID already belongs to another selection.")
+                    return previous
+                if len(self.items) + len(rows) > MAX_ITEMS:
+                    raise ValueError("The recording queue is full.")
+            options = settings(self.prefs if saved_settings is None else saved_settings)
+            items = [{"id": self.next_id + n, **fields, "state": "queued", "result": "", "highlights": "",
+                      "cover": "", "description": "", "title": "", "error": "", "settings": options}
+                     for n, fields in enumerate(rows)]
+            self.next_id += len(items)
+            self.items.extend(items)
+            was_paused = self.paused
             if not self.recovered:
                 self.paused = False
             self._save()
+            if batch_id and self.save_error:
+                del self.items[-len(items):]
+                self.next_id -= len(items)
+                self.paused = was_paused
+                raise OSError(self.save_error)
         self._start_next()
-        return item
+        return items
 
     def _start_next(self) -> None:
         with self.lock:
@@ -1615,7 +1670,7 @@ def open_path(path: str, select: bool = False) -> None:
 
 
 FILE_KINDS = {
-    "demo": ("CS2 demo", "*.dem *.zst *.gz *.bz2"),
+    "demo": ("CS2 demo", "*.dem *.dem.zst *.dem.gz *.dem.bz2"),
     "video": ("Video", "*.mp4 *.mov *.mkv *.webm *.avi *.flv *.m4v"),
     "audio": ("Music / game audio", "*.mp3 *.m4a *.aac *.wav *.flac *.ogg *.opus *.mp4 *.mov *.mkv *.webm"),
     "movie": ("MP4 / MOV / MKV", "*.mp4 *.mov *.mkv"),
@@ -1623,9 +1678,9 @@ FILE_KINDS = {
 }
 
 
-def pick_file(initial: str, kind: str = "demo") -> str | None:
+def pick_file(initial: str, kind: str = "demo", *, multiple: bool = False) -> str | list[str] | None:
     """Native file dialog (tkinter); runs on its own thread so the server keeps going."""
-    result: list[str | None] = [None]
+    result: list[str | list[str] | None] = [None]
     label, pattern = FILE_KINDS.get(kind, FILE_KINDS["demo"])
 
     def ask() -> None:
@@ -1635,10 +1690,14 @@ def pick_file(initial: str, kind: str = "demo") -> str | None:
             root = tk.Tk()
             root.withdraw()
             root.attributes("-topmost", True)
-            result[0] = filedialog.askopenfilename(
-                title=label, initialdir=initial,
-                filetypes=[(label, pattern), ("All files", "*.*")]) or None
-            root.destroy()
+            try:
+                options = dict(title=label, initialdir=initial, filetypes=[(label, pattern), ("All files", "*.*")])
+                if multiple:
+                    result[0] = list(filedialog.askopenfilenames(**options))
+                else:
+                    result[0] = filedialog.askopenfilename(**options) or None
+            finally:
+                root.destroy()
         except Exception:
             result[0] = None
 
@@ -1837,7 +1896,7 @@ def make_handler(app: App):
                     replays = app.auto.folder() if app.prefs.get("auto_mm") else None
                     if replays and replays.is_dir():
                         folders.append(str(replays))      # downloaded matches show up in the list too
-                    return self._json(find_demos(folders))
+                    return self._json(find_demos(folders, files=app.prefs.get("demo_files", [])))
                 if url.path == '/api/library':
                     from ..recordings import list_videos
                     from .. import video_quality
@@ -2007,6 +2066,15 @@ def make_handler(app: App):
                         app.last_seen = time.time()
                 if url.path == "/api/browse":
                     folder = (app.prefs["demo_folders"] or [str(Path.home())])[0]
+                    if b.get("multiple") is True:
+                        chosen = pick_file(folder, multiple=True) or []
+                        if any(not is_demo(Path(p)) for p in chosen):
+                            return self._json({"error": "请选择 CS2 Demo 文件。 Select .dem, .dem.zst, .dem.gz or .dem.bz2 files."}, 400)
+                        paths = [str(p) for p in dict.fromkeys(Path(p).resolve() for p in chosen)]
+                        if paths:
+                            app.prefs["demo_files"] = list(dict.fromkeys([*paths, *app.prefs.get("demo_files", [])]))
+                            save_prefs(app.prefs)
+                        return self._json({"paths": paths})
                     return self._json({"path": pick_file(folder)})
                 if url.path == "/api/pick":
                     kind = b.get("kind") if b.get("kind") in FILE_KINDS else "video"
@@ -2038,14 +2106,14 @@ def make_handler(app: App):
 
                 if url.path == "/api/folder":
                     which = b.get("which")
-                    initial = app.prefs["output"] if which == "output" else app.prefs["demo_folders"][0]
+                    initial = app.prefs["output"] if which == "output" else (app.prefs["demo_folders"] or [str(Path.home())])[0]
                     chosen = pick_folder(initial)
                     if chosen:
                         if which == "output":
                             app.prefs["output"] = chosen
                         else:
                             app.prefs["demo_folders"] = [chosen] + [f for f in app.prefs["demo_folders"]
-                                                                      if f != chosen][:4]
+                                                                      if Path(f) != Path(chosen)]
                         save_prefs(app.prefs)
                     return self._json(app.prefs)
                 if url.path == "/api/player-output":
@@ -2113,6 +2181,14 @@ def make_handler(app: App):
                                                    if isinstance(x, dict) and str(x.get("name") or "").strip()]
                     save_prefs(app.prefs)
                     return self._json(app.prefs)
+                if url.path == "/api/queue/add-matches":
+                    if not isinstance(b, dict):
+                        return self._json({"error": "Invalid match selection."}, 400)
+                    try:
+                        app.queue.add_matches(b.get("matches"), b.get("batch_id"))
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
+                    return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
                 if url.path in ("/api/run", "/api/queue/add"):
                     app.queue.add(b["path"], b["steamid"], b.get("name", ""),
                                   [int(r) for r in b.get("rounds") or []], b.get("map", ""),

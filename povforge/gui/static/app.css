@@ -608,9 +608,14 @@ input[type="range"]::-moz-range-thumb { width: 15px; height: 15px; border: 0; bo
 .library-search input { background: transparent; border: 0; color: var(--label); font: inherit; width: 100%; min-width: 0; outline: none; }
 .library-search:focus-within { outline: 2px solid var(--accent); }
 .library-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-.library-caption { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; padding: 0 2px; }
+.library-caption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding: 0 2px; }
 .library-caption b { font-size: 14px; font-weight: 600; }
 .library-caption > span { font-size: 12px; color: var(--label-2); }
+.library-caption > b { margin-inline-end: auto; }
+.match-batch .group { margin: 12px 0; }
+.match-batch .row { flex-wrap: wrap; }
+.match-batch .row-main { min-width: 12ch; }
+.match-batch .row-main small { overflow-wrap: anywhere; }
 .library-list { border-radius: 14px; background: var(--group); box-shadow: var(--shadow); overflow: hidden; }
 .demo-card { display: flex; align-items: center; width: 100%; gap: 18px; min-height: 100px; padding: 18px 22px; text-align: left; border: 0; background: transparent; cursor: pointer; }
 .demo-card + .demo-card { border-top: 1px solid var(--separator); }

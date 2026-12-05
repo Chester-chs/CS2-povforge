@@ -111,7 +111,8 @@ def workspace_site():
                                          'events':[{'round':1,'tick':100,'time':10,'attacker':'a','victim':'b','weapon':'ak47','headshot':True,'pov':True},
                                                    {'round':1,'tick':150,'time':15,'attacker':'a','victim':'c','weapon':'m4a1','headshot':False,'pov':True}]}, 'teams': [
                                          {'name': 'Team A', 'score': 1, 'players': [player]},
-                                         {'name': 'Team B', 'score': 1, 'players': []}], 'duels': []})
+                                         {'name': 'Team B', 'score': 1, 'players': []}], 'duels': [],
+                                     **state.get('inspection_overrides', {}).get(body['path'], {})})
             if self.path == '/api/player-look':
                 state.setdefault('look_posts', []).append(body)
                 look = state.get('looks', {}).get(body['steamid']) or {'state': 'missing', 'url': ''}

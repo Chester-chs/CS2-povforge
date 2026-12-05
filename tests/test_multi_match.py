@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 from pathlib import Path
 from uuid import uuid4
 
@@ -46,6 +48,22 @@ def test_twelve_full_matches_queue_together_and_survive_restart(http_app, tmp_pa
     assert app.job.started == [r['name'] for r in rows]
 
 
+def test_batch_save_failure_keeps_queue_unchanged_and_can_be_retried(tmp_path, monkeypatch):
+    from povforge import queue_store
+    queue = server.Queue(FakeJob(), {}, store=tmp_path / 'queue.json')
+    demo = tmp_path / 'match.dem'
+    demo.touch()
+    rows, batch_id = [{'path': str(demo), 'steamid': '1'}], str(uuid4())
+    with monkeypatch.context() as patch:
+        patch.setattr(queue_store, 'save', lambda *_: 'Cannot save the queue.')
+        with pytest.raises(OSError, match='Cannot save'):
+            queue.add_matches(rows, batch_id)
+    assert queue.snapshot()['items'] == []
+    assert not queue.job.started
+    queue.add_matches(rows, batch_id)
+    assert [i['id'] for i in queue.snapshot()['items']] == [1]
+
+
 def test_picker_remembers_files_and_folders_across_restarts(http_app, tmp_path, monkeypatch):
     app, _, authority, request = http_app
     monkeypatch.setenv('POVFORGE_STATE', str(tmp_path / 'state'))
@@ -86,12 +104,43 @@ def test_clutches_allow_the_same_round_number_in_twelve_matches(tmp_path):
         queue.add_reel('Mixed modes', [*rows, {'mode': 'kills', 'demo': 'other.dem', 'round': 1, 'steamid': '1'}])
 
 
+@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='FFmpeg required')
+def test_exported_clutch_movie_includes_each_of_twelve_sources(tmp_path, monkeypatch):
+    from povforge import pipeline, reel, reel_events, video_index
+    from povforge.config import Config
+    from povforge.media import probe
+    from test_coop_auto import sample
+
+    cfg = Config(output_dir=tmp_path / 'output')
+    cfg.record.width, cfg.record.height, cfg.record.fps = 160, 90, 24
+    cfg.compose.preset = 'ultrafast'
+    paths = [tmp_path / f'match-{i:02}.dem' for i in range(12)]
+    sources = {str(path): sample(path) for path in paths}
+    monkeypatch.setattr(reel_events, 'load_sources', lambda *_: sources)
+    rows = [{'demo': str(path), 'round': 1, 'mode': 'coop', 'steamid': '11', 'teammate': '12'} for path in paths]
+    task = server.Queue(FakeJob(), {}).add_reel('Twelve matches', rows, fx={'camera': {'victim': False}})
+    spec = tmp_path / 'reel.json'
+    spec.write_text(json.dumps({'title': task['name'], 'items': task['reel'], 'effects': task['effects']}))
+    title, items = reel.load_spec(spec)
+    movie = reel.run(cfg, title, items, placeholder=True, fx=reel.load_effects(spec))
+    events = video_index.read(movie, pipeline.work_root(cfg))
+    rounds = [e for e in events if e['kind'] == 'round']
+    assert [e['source'] for e in rounds] == [p.name for p in paths]
+    assert 0 < rounds[-1]['at'] < probe(movie).duration
+    subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', str(movie), '-f', 'null', '-'], check=True)
+
+
 @pytest.mark.skipif(cdp.find_browser() is None, reason='Edge/Chrome required')
 def test_twelve_matches_from_sidebar_to_recording_requests(clutch_site):
     url, state = clutch_site
     paths = [f'C:/Demos/match-{i:02}.dem' for i in range(1, 13)]
+    paths[-2:] = ['C:/Demos/qualifier/game.dem', 'C:/Demos/final/game.dem']
     state['demos'] = [{'path': path, 'name': path.split('/')[-1], 'map': 'Dust2'} for path in paths]
     state['picked'] = [*paths, paths[-1]]
+    player = {'steamid': 'a', 'name': 'Alpha', 'rounds_k': [3, 1], 'rounds_died': [False, True]}
+    opponents = {'teams': [{'players': [player]}, {'players': [{'steamid': 'b', 'name': 'Bravo'}]}],
+                 'duels': [{'round': 1, 'tick': 100, 'attacker': 'a', 'victim': 'b'}]}
+    state['inspection_overrides'] = dict.fromkeys(paths, opponents)
     with cdp.Browser(size=(1264, 812)) as browser:
         page = browser.page()
         try:
@@ -105,18 +154,21 @@ def test_twelve_matches_from_sidebar_to_recording_requests(clutch_site):
             assert page.wait_for("document.querySelectorAll('.batch-player').length===12 && document.querySelector('.batch-common')?.options.length>1", 8)
             page.evaluate("let common=document.querySelector('.batch-common'); common.value='a'; common.dispatchEvent(new Event('change',{bubbles:true}))")
             assert page.wait_for("document.querySelector('.queue-matches')?.disabled===false", 8)
+            page.evaluate("let last=Array.from(document.querySelectorAll('.batch-player')).at(-1);last.value='b';last.dispatchEvent(new Event('change',{bubbles:true}))")
             page.evaluate("document.querySelector('.queue-matches').click()")
             assert page.wait_for("!document.querySelector('.queue-matches')?.checkVisibility()", 5)
             assert [row['path'] for row in state['submitted'][0]['matches']] == paths
-            assert all(row['steamid'] == 'a' for row in state['submitted'][0]['matches'])
+            assert [row['steamid'] for row in state['submitted'][0]['matches']] == ['a'] * 11 + ['b']
             for label, mode in [('Demo击杀视角', 'kill_events'), ('Demo击杀和死亡视角', 'kills_deaths'),
-                                ('高光集锦', 'kills'), ('残局配合', 'coop')]:
+                                ('双人对位数据', 'duel'), ('高光集锦', 'kills'), ('残局配合', 'coop')]:
                 page.evaluate(f"clickMode({json.dumps(label)})")
                 if mode == 'kill_events':
                     page.evaluate("document.querySelector('.library-head button').click()")
                     assert page.wait_for("app.reel.sources.length === 12", 8)
                     page.evaluate("document.querySelector('.library-bottom .primary').click()")
                 assert page.wait_for("app.reel.sources.length===12 && app.reel.sources.every(s=>s.info && !s.loading)", 10)
+                if mode == 'duel':
+                    page.evaluate("document.querySelectorAll('.duel-row select').forEach(s=>{s.value='b';s.dispatchEvent(new Event('change',{bubbles:true}))})")
                 if mode == 'coop':
                     assert page.wait_for("document.querySelectorAll('.coop-round-pick').length===12", 5)
                     labels = page.evaluate("Array.from(document.querySelectorAll('.coop-round-pick'),el=>el.innerText)")

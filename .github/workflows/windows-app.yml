@@ -116,12 +116,12 @@ jobs:
           }
           exit 0
 
-      - name: Test editing and samples with bundled FFmpeg
+      - name: Test editing, samples and multi-match export with bundled FFmpeg
         shell: pwsh
         run: |
           $bundle = (Resolve-Path "packaging/dist/PovForge/ffmpeg").Path
           $env:PATH = "$bundle;$env:PATH"
-          python -m pytest -q tests/test_cut_review.py tests/test_movie_edit.py tests/test_editor_browser.py tests/test_recording_trial.py tests/test_trial_browser.py
+          python -m pytest -q tests/test_cut_review.py tests/test_movie_edit.py tests/test_editor_browser.py tests/test_recording_trial.py tests/test_trial_browser.py tests/test_multi_match.py
 
       - name: Smoke test
         shell: pwsh

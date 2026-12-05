@@ -46,6 +46,13 @@ async function test() {
   app.setReelContent('kills');
   app.reel.steamid='a'; src.steamid='a'; app.recompute();
   assert.deepStrictEqual(Array.from(app.reel.items,x=>x.round),[3],'default highlights stay intact');
+  app.removeReelItem(0);
+  app.addReelItem(app.reelCandidates.find(c=>c.round===1));
+  app.post=async()=>info; app.loadDemos=()=>{};
+  await app.addSources(Array.from({length:11},(_,i)=>'additional-'+i+'.dem'),app.reel);
+  assert.strictEqual(new Set(app.reel.items.map(c=>c.path)).size,12);
+  assert.deepStrictEqual(Array.from(app.reel.items.filter(c=>c.path===src.path),c=>c.round),[1],
+    'adding more matches must preserve the rounds already chosen in the first one');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});
 '''

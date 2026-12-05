@@ -119,7 +119,7 @@
         <h1 x-text="currentModeTitle"></h1>
         <p x-text="currentModeHelp"></p>
       </div>
-      <button class="btn primary" @click="browse()"><svg><use href="#i-plus"/></svg><span x-text="t('uploadDemo')"></span></button>
+      <button class="btn primary" @click="browse()" :disabled="batchSubmitting"><svg><use href="#i-plus"/></svg><span x-text="t('uploadDemo')"></span></button>
     </header>
     <button class="library-notice" x-show="setupNeedsAttention" @click="openSetup()">
       <svg><use href="#i-circle-alert"/></svg><span x-text="t('checkEnvironment')"></span><svg><use href="#i-chevron-right"/></svg>
@@ -128,22 +128,29 @@
       <label class="library-search"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" x-model="libraryQuery" :placeholder="t('searchDemos')" :aria-label="t('searchDemos')"></label>
       <div class="library-actions">
         <button class="btn" @click="$refs.recordingOptions.scrollIntoView({behavior: 'smooth'})" x-text="t('recordingSettings')"></button>
+        <button class="btn match-batch-toggle" x-show="!reelOpen" :aria-pressed="!!matchBatch" :disabled="batchSubmitting"
+                @click="toggleMatchBatch()" x-text="t(matchBatch ? 'batchCancel' : 'batchSelect')"></button>
         <button class="btn" @click="chooseFolder('demos')"><svg><use href="#i-folder"/></svg><span x-text="t('demoFolder')"></span></button>
         <button class="icon-btn" @click="loadDemos()" :title="t('refresh')" :aria-label="t('refresh')"><svg><use href="#i-refresh-cw"/></svg></button>
       </div>
     </div>
-    <div class="library-caption"><b x-text="t('demos')"></b><span x-text="t('demoCount', {n: libraryDemos.length})"></span></div>
+    <div class="library-caption"><b x-text="t('demos')"></b>
+      <button class="link small" x-show="libraryDraft && libraryDemos.length" :disabled="batchSubmitting || libraryDemos.every(d => reelSrc(d.path, libraryDraft))"
+              @click="addSources(libraryDemos.map(d => d.path), libraryDraft)" x-text="lang==='zh' ? '选中当前列表全部比赛' : 'Select all listed matches'"></button>
+      <button class="link small" x-show="libraryDraft?.sources.length" @click="reelOpen ? editReel() : $refs.batchOptions?.scrollIntoView({block:'start'})"
+              x-text="t(reelOpen ? 'continueReel' : 'configureBatch', {n:libraryDraft?.sources.length || 0})"></button>
+      <span x-text="t('demoCount', {n: libraryDemos.length})"></span></div>
     <p class="footnote err" x-show="libraryError" x-text="libraryError"></p>
     <div class="library-list">
       <template x-for="d in libraryDemos" :key="d.path">
-        <button class="demo-card" :class="{selected: reelOpen && !!reelSrc(d.path)}" :aria-pressed="reelOpen ? !!reelSrc(d.path) : null"
-                @click="reelOpen ? toggleSource(d.path) : pickDemo(d.path)">
+        <button class="demo-card" :class="{selected: !!reelSrc(d.path, libraryDraft)}" :aria-pressed="libraryDraft ? !!reelSrc(d.path, libraryDraft) : null"
+                @click="selectLibraryDemo(d.path)" :disabled="batchSubmitting">
           <span class="demo-art"><svg><use href="#i-film"/></svg><span x-text="d.faceit ? 'FACEIT' : 'DEMO'"></span></span>
-          <span class="demo-description"><b x-text="d.map || niceDemoName(d)"></b><small class="demo-filename" :title="d.name" x-text="d.name || d.path.split(/[\\/]/).pop()"></small><small x-text="[d.mtime ? ago(d.mtime) : '', d.size ? mb(d.size) : ''].filter(Boolean).join(' · ')"></small></span>
+          <span class="demo-description"><b x-text="d.map || niceDemoName(d)"></b><small class="demo-filename" :title="d.path" x-text="sourceFilename(d.path, demos, d.name)"></small><small x-text="[d.mtime ? ago(d.mtime) : '', d.size ? mb(d.size) : ''].filter(Boolean).join(' · ')"></small></span>
           <span class="demo-score" x-text="d.score || '—'"></span>
           <span class="demo-cache" :class="{saved: d.cached}"><span class="cache-dot"></span><span x-text="d.cached ? t('cachedDemo') : t('newDemo')"></span></span>
-          <span class="tick" x-show="reelOpen" :class="{on: !!reelSrc(d.path)}"><svg><use href="#i-check"/></svg></span>
-          <svg class="demo-chevron" x-show="!reelOpen"><use href="#i-chevron-right"/></svg>
+          <span class="tick" x-show="libraryDraft" :class="{on: !!reelSrc(d.path, libraryDraft)}"><svg><use href="#i-check"/></svg></span>
+          <svg class="demo-chevron" x-show="!libraryDraft"><use href="#i-chevron-right"/></svg>
         </button>
       </template>
       <div class="library-empty" x-show="!demosLoaded"><span class="spinner small"></span><p x-text="t('loadingLibrary')"></p></div>
@@ -157,6 +164,41 @@
       <p class="hint"><svg><use href="#i-circle-check"/></svg><span x-text="t('cacheHelp')"></span></p>
       <button class="btn primary" x-show="reelOpen" @click="editReel()" :disabled="!reel.sources.length" x-text="t('continueReel', {n: reel.sources.length})"></button>
     </div>
+    <template x-if="matchBatch && !reelOpen && matchBatch.sources.length">
+      <section class="match-batch" x-ref="batchOptions">
+        <h2 class="group-title" x-text="t('demoCount',{n:matchBatch.sources.length})"></h2>
+        <p class="hint" x-text="t('batchPick')"></p>
+        <div class="group">
+          <label class="row" x-show="matchBatch.sources.length > 1">
+            <span class="row-main" x-text="t('batchCommon')"></span>
+            <select class="select batch-common" :value="matchBatch.steamid" @change="applyBatchPlayer($event.target.value)" :disabled="batchSubmitting">
+              <option value="" x-text="t('reelPick')"></option>
+              <template x-for="p in playersFor(matchBatch.sources)" :key="p.steamid">
+                <option :value="p.steamid" x-text="t('reelPlayerIn',{name:p.name,n:p.n})"></option>
+              </template>
+            </select>
+          </label>
+          <template x-for="src in matchBatch.sources" :key="src.path">
+            <div class="row">
+              <span class="row-main"><b x-text="sourceLabel(src)"></b><small :title="src.path" x-text="sourceSub(src,matchBatch.sources)"></small></span>
+              <span class="spinner small" x-show="src.loading"></span>
+              <small class="err" x-show="src.error" x-text="src.error"></small>
+              <button class="btn small" x-show="src.error" @click="inspectReelSource(src,matchBatch)" x-text="t('retry')"></button>
+              <select class="select batch-player" x-model="src.steamid" :aria-label="t('reelPlayer') + ' · ' + src.path"
+                      :disabled="!src.info || src.loading || !!src.error || batchSubmitting">
+                <option value="" x-text="t('reelPick')"></option>
+                <template x-for="p in playersOf(src.info)" :key="p.steamid">
+                  <option :value="p.steamid" :selected="p.steamid===src.steamid" x-text="p.name"></option>
+                </template>
+              </select>
+              <button class="icon-btn" :disabled="batchSubmitting" @click="toggleSource(src.path,matchBatch)" :aria-label="t('remove') + ' · ' + src.path"><svg><use href="#i-x"/></svg></button>
+            </div>
+          </template>
+        </div>
+        <p class="hint" x-show="whyNotSetup" x-text="whyNotSetup"></p>
+        <button class="btn primary queue-matches" :disabled="!batchReady" @click="queueMatchBatch()" x-text="t('batchQueue',{n:matchBatch.sources.length})"></button>
+      </section>
+    </template>
   </section>
 
   <!-- setup / nothing picked yet -->
@@ -376,7 +418,7 @@
     <h3 class="group-title" x-text="t('reelName')"></h3>
     <div class="group"><input class="text-input" x-model="reel.title" @input="reel.titleEdited = true" :aria-label="t('reelName')"></div>
 
-    <div class="group-title with-control"><h3 x-text="t('reelSources')"></h3><span class="hint" x-show="reel.content !== 'coop'" x-text="t('reelSourcesHelp')"></span></div>
+    <div class="group-title with-control"><h3 x-text="t('reelSources')"></h3><span class="hint" x-text="t('reelSourcesHelp')"></span></div>
     <ul class="group">
       <template x-for="x in reel.sources" :key="x.path">
         <li class="row">
@@ -385,9 +427,9 @@
           <span class="src-state">
             <span class="spinner small" x-show="x.loading"></span>
             <small class="err" x-show="x.error" x-text="x.error"></small>
-            <button class="btn small" x-show="x.error && reel.content === 'coop'" @click="inspectReelSource(x)" x-text="t('retry')"></button>
-            <small class="muted" x-show="reel.mode === 'same' && x.info && !playerIn(x.info, reel.steamid)" x-text="t('reelNotIn')"></small>
-            <select class="select" x-show="reel.mode === 'each' && x.info" x-model="x.steamid" @change="recompute()">
+            <button class="btn small" x-show="x.error" @click="inspectReelSource(x)" x-text="t('retry')"></button>
+            <small class="muted" x-show="(reel.content !== 'coop' || !reel.autoDirector) && reel.mode === 'same' && x.info && !playerIn(x.info, reel.steamid)" x-text="t('reelNotIn')"></small>
+            <select class="select" x-show="(reel.content !== 'coop' || !reel.autoDirector) && reel.mode === 'each' && x.info" x-model="x.steamid" @change="recompute()" :aria-label="t('reelPlayer') + ' · ' + x.path">
               <option value="" x-text="t('reelPick')"></option>
               <template x-for="p in playersOf(x.info)" :key="p.steamid">
                 <option :value="p.steamid" x-text="p.name" :selected="p.steamid === x.steamid"></option>
@@ -412,12 +454,12 @@
     </div>
     <div class="group-title with-control" x-show="reel.content !== 'coop' || !reel.autoDirector">
       <h3 x-text="t(reel.content === 'coop' ? 'coopPrimary' : 'reelPlayer')"></h3>
-      <div class="segmented" role="radiogroup" x-show="reel.content !== 'coop'" :aria-label="t('reelPlayer')">
+      <div class="segmented" role="radiogroup" x-show="reel.content !== 'coop' || reel.sources.length > 1" :aria-label="t('reelPlayer')">
         <button role="radio" :aria-checked="reel.mode === 'same'" @click="setMode('same')" x-text="t('reelSame')"></button>
         <button role="radio" :aria-checked="reel.mode === 'each'" @click="setMode('each')" x-text="t('reelEach')"></button>
       </div>
     </div>
-    <p class="hint below" x-show="reel.mode === 'each'" x-text="t('reelEachHelp')"></p>
+    <p class="hint below" x-show="reel.mode === 'each' && (reel.content !== 'coop' || !reel.autoDirector)" x-text="t('reelEachHelp')"></p>
     <div class="group" x-show="reel.mode === 'same' && (reel.content !== 'coop' || !reel.autoDirector)">
       <div class="row">
         <select class="select wide" x-model="reel.steamid" @change="recompute()" :disabled="!reelPlayers.length" :aria-label="t(reel.content === 'coop' ? 'coopPrimary' : 'reelPlayer')">
@@ -448,22 +490,23 @@
         <h3 class="group-title" x-show="!reel.autoDirector" x-text="t('coopMate')"></h3>
         <template x-for="src in (reel.autoDirector ? [] : reel.sources)" :key="src.path">
           <div class="group"><div class="row">
-            <select class="select wide" x-model="src.teammate" @change="recompute()" :disabled="!coopTeammates(src).length" :aria-label="t('coopMate')">
+            <span class="row-main" x-show="reel.sources.length > 1" :title="src.path" x-text="sourceFilename(src.path)"></span>
+            <select class="select" x-model="src.teammate" @change="recompute()" :disabled="!coopTeammates(src).length" :aria-label="t('coopMate') + ' · ' + src.path">
               <option value="" x-text="t('coopPickMate')"></option>
               <template x-for="p in coopTeammates(src)" :key="p.steamid">
                 <option :value="p.steamid" :selected="src.teammate === p.steamid" x-text="p.name"></option>
               </template>
             </select>
-          </div></div>
+          </div><p class="hint pad" x-show="src.info?.coop_rounds && !coopTeammates(src).length" x-text="t('coopNoMate')"></p></div>
         </template>
-        <p class="hint below" x-show="!reel.autoDirector && reel.sources[0]?.info?.coop_rounds && !coopTeammates(reel.sources[0]).length" x-text="t('coopNoMate')"></p>
         <h3 class="group-title" x-text="t('coopRounds')"></h3>
-        <p class="hint below" x-show="reel.sources[0]?.info && !reelCandidates.length" x-text="t(reel.autoDirector ? 'coopEmpty' : 'coopNoRound')"></p>
+        <p class="hint below" x-show="reel.sources.length && reel.sources.every(s => s.info && !s.loading && !s.error) && !reelCandidates.length" x-text="t(reel.autoDirector ? 'coopEmpty' : 'coopNoRound')"></p>
         <div class="group" x-show="reelCandidates.length">
           <template x-for="c in reelCandidates" :key="c.key">
             <label class="row coop-round-pick">
               <input type="checkbox" :checked="reel.items.some(i => i.key === c.key)" @change="toggleCoopRound(c)">
               <span class="row-main"><b x-text="t('roundN',{r:c.round})"></b>
+                <small x-show="reel.sources.length > 1" :title="c.path" x-text="sourceFilename(c.path)"></small>
                 <small x-text="[c.name,c.teammate_name].filter(Boolean).join(' &amp; ')"></small></span>
               <span class="hint num" x-text="t('coopClutchLength',{allies:c.clutchRound.players.length,n:c.clutchRound.opponents,time:clock(c.auto_director ? c.clutchRound.body_seconds : (c.clutchRound.end_tick-c.clutchRound.start_tick)/c.tickrate)})"></span>
             </label>
@@ -472,6 +515,7 @@
         <template x-for="item in reel.items" :key="item.key">
           <section class="coop-round">
             <h3 class="group-title" x-text="t('roundN',{r:item.round}) + ' · ' + t(item.auto_director ? 'coopDirector' : 'coopShots')"></h3>
+            <p class="hint" x-show="reel.sources.length > 1" :title="item.path" x-text="sourceFilename(item.path)"></p>
             <p class="hint below" x-show="item.auto_director" x-text="t('coopTiming',{name:item.name,lead:Math.round((item.clutchRound.start_tick-item.clutchRound.body_start_tick)/item.tickrate*10)/10,hold:Math.round((item.clutchRound.banner_end_tick-item.clutchRound.round_end_tick)/item.tickrate*10)/10})"></p>
             <div class="group pad" x-show="!item.auto_director">
               <p class="hint" x-text="t('coopShotsHelp')"></p>
@@ -528,6 +572,7 @@
     </div>
     <aside class="group pad preflight" aria-live="polite">
       <h3 x-text="lang === 'zh' ? '预计结果' : 'Before recording'"></h3><b class="estimate-main" x-text="estimateText(reelEstimate)"></b>
+      <p class="hint" x-show="reel.sources.length > 1" x-text="t('includedMatches',{used:reelMatchCount,total:reel.sources.length})"></p>
       <p class="hint" x-text="estimateResources(reelEstimate,reel.content)"></p>
       <p class="hint" x-text="reel.content === 'coop' ? t('coopMainEstimate') : lang === 'zh' ? '按事件时间和合并后的主体片段估算；不含额外重放、片头片尾、慢动作及转场。实际成片会随这些设置变化。工作文件需要额外空间。' : 'Estimated from event times and merged main clips; excludes extra replays, intros/outros, slow motion and transitions. These settings change the final duration. Work files need extra space.'"></p>
     </aside>

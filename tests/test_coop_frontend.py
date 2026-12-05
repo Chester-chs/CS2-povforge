@@ -34,14 +34,16 @@ async function run() {
       primary:'b',teammate:'a',body_seconds:82.5,body_start_tick:20,banner_end_tick:740,round_end_tick:699}))};
   };
   await app.setReelContent('coop');
-  assert.equal(inspectCount,1);
+  assert.equal(inspectCount,2);
+  const clutchSource=app.reel.sources[0];
+  assert.equal(source.info.coop_version,undefined,'clutch analysis and player picks belong to their own draft');
   assert.equal(app.reel.autoDirector,true);
   app.toggleCoopRound(app.reelCandidates[0]);
   assert.equal(app.reel.items[0].steamid,'b');
   assert.equal(app.reelEstimate.seconds,82.5);
   app.setCoopDirector(false);
-  assert.deepEqual(Array.from(app.coopTeammates(source),p=>p.steamid),['b']);
-  source.teammate='b'; app.recompute();
+  assert.deepEqual(Array.from(app.coopTeammates(clutchSource),p=>p.steamid),['b']);
+  clutchSource.teammate='b'; app.recompute();
   assert.deepEqual(Array.from(app.reelCandidates,c=>c.round),[1,3]);
   assert.equal(app.reel.items.length,0);
   app.toggleCoopRound(app.reelCandidates[0]); app.toggleCoopRound(app.reelCandidates[1]);
@@ -62,8 +64,8 @@ async function run() {
   app.setReelContent('kills');
   assert.equal(app.reel.sources.length,2,'switching to a clutch must not discard other matches');
   await app.setReelContent('coop');
-  assert.equal(inspectCount,1,'returning to an already analyzed clutch does not reparse');
-  assert.equal(app.reel.sources.length,1);
+  assert.equal(inspectCount,2,'returning to already analyzed clutches does not reparse');
+  assert.equal(app.reel.sources.length,2);
   assert.equal(app.reel.items[0].switches.length,2);
   app.fx={camera:{placement:'after_kill',victim:false}};
   let submitted;
@@ -77,7 +79,7 @@ async function run() {
   assert.equal(app.fx.camera.placement,'after_kill');
   app.reel.steamid='x'; app.recompute();
   assert.equal(app.reel.items.length,0);
-  assert.equal(source.teammate,'');
+  assert.equal(clutchSource.teammate,'');
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
 """

@@ -7,6 +7,7 @@ import secrets
 SETTINGS = ('output','record_res','record_fps','minimap','keyboard','show_enemies',
             'intro','upload','by_player','player_folders','check_video','player_look','player_look_urls')
 MAX_BYTES = 8*1024*1024
+MAX_ITEMS = 2000
 
 
 def settings(prefs):
@@ -20,7 +21,7 @@ def load(path):
         if Path(path).stat().st_size > MAX_BYTES:
             raise ValueError('Task snapshot is too large.')
         data=json.loads(Path(path).read_text(encoding='utf-8'))
-        if data.get('version') != 1 or not isinstance(data.get('items'),list) or len(data['items'])>2000:
+        if data.get('version') != 1 or not isinstance(data.get('items'),list) or len(data['items'])>MAX_ITEMS:
             raise ValueError('Unsupported task snapshot.')
         from .reel import ReelItem
         ids=set(); items=[]
@@ -63,7 +64,7 @@ def save(path,items):
     path=Path(path); temporary=path.with_name(path.name+'.'+secrets.token_hex(8)+'.tmp')
     try:
         body=json.dumps({'version':1,'items':items},ensure_ascii=False,allow_nan=False)
-        if len(body.encode('utf-8'))>MAX_BYTES or len(items)>2000:
+        if len(body.encode('utf-8'))>MAX_BYTES or len(items)>MAX_ITEMS:
             raise ValueError('Task snapshot is too large.')
         path.parent.mkdir(parents=True,exist_ok=True)
         with temporary.open('w',encoding='utf-8') as stream:
