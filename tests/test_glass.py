@@ -50,3 +50,46 @@ def test_displacement_bends_the_rim_and_preserves_the_centre(workspace_site, tmp
                 page.evaluate(f"{node}.setAttribute('scale', '{scale}')")
         finally:
             page.close()
+
+
+@pytest.mark.skipif(cdp.find_browser() is None, reason="Chromium required")
+def test_library_and_source_sheets_show_the_workspace_through_their_rows(workspace_site, tmp_path):
+    url, state = workspace_site
+    state["demos"] = [dict(path=f"C:/Demos/match-{i}.dem", name=f"match-{i}.dem") for i in range(80)]
+    with cdp.Browser(size=(1280, 860)) as browser:
+        page = browser.page()
+        try:
+            page.call("Page.navigate", url=url)
+            assert page.wait_for("document.querySelectorAll('.demo-card').length === 80", 15)
+            page.evaluate("document.querySelectorAll('.modes button')[1].click()")
+            for stage, selector in [("library", ".library-list"), ("sources", ".reel .workspace-sheet")]:
+                if stage == "sources":
+                    page.evaluate("document.querySelector('.demo-card').click()")
+                    assert page.wait_for("!document.querySelector('.library-bottom button').disabled", 5)
+                    page.evaluate("document.querySelector('.library-bottom button').click()")
+                assert page.wait_for(f"document.querySelector('{selector}').checkVisibility() && document.querySelector('{selector}').hasAttribute('data-glass-ready')", 10)
+                page.evaluate(f"window.sheet = document.querySelector('{selector}');window.work = document.querySelector('.glass-workspace')")
+                assert page.evaluate("getComputedStyle(work).backgroundImage.includes('gradient')")
+                # An 80-match list has the same small optical texture as a one-row source list.
+                lip = page.evaluate("getComputedStyle(sheet, '::before').height")
+                texture = page.evaluate("document.getElementById(sheet.style.getPropertyValue('--glass-filter').slice(5,-1)).querySelector('feImage').getAttribute('height')")
+                assert 0 < float(texture) == float(lip.removesuffix("px")) < 32
+                clip = page.evaluate("""(()=>{const r=sheet.getBoundingClientRect();
+                  return {x:Math.round(r.left+r.width*.64),y:Math.round(r.top+20),width:12,height:10}})()""")
+                for theme in ("light", "dark"):
+                    page.evaluate(f"Alpine.$data(document.body).setAppearance('{theme}')")
+                    # Changing only the light behind the sheet must change the
+                    # row pixels. An opaque list would produce identical crops.
+                    crops = []
+                    for color in ("#203040", "#e0c0a0"):
+                        page.evaluate(f"work.style.background='{color}'")
+                        page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))", await_promise=True)
+                        with Image.open(page.screenshot(tmp_path / "sheet.png", clip)) as image:
+                            crops.append(image.convert("RGB"))
+                    delta = ImageChops.difference(*crops)
+                    assert all(high > 15 for _, high in delta.getextrema()), (stage, theme)
+                    page.evaluate("work.style.removeProperty('background')")
+            page.call("Emulation.setEmulatedMedia", features=[dict(name="prefers-reduced-transparency", value="reduce")])
+            assert page.evaluate("getComputedStyle(sheet,'::before').content==='none' && getComputedStyle(work).backgroundImage==='none'")
+        finally:
+            page.close()

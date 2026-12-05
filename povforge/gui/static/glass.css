@@ -60,6 +60,85 @@
   .library-controls.glass-surface .library-search { flex-basis: 100%; max-width: none; }
 }
 .glass-filter-definitions { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+
+/* Fixed lighting gives the moving sheets something to transmit and refract. */
+.glass-workspace {
+  --workspace-base: light-dark(#e4e8f0, #171c2a);
+  --workspace-warm: color-mix(in srgb, var(--accent) 31%, transparent);
+  --workspace-cool: light-dark(rgb(123 163 213 / .51), rgb(68 105 158 / .51));
+  --workspace-light: light-dark(rgb(255 255 255 / .74), rgb(189 210 244 / .14));
+  --sheet-tint: light-dark(rgb(250 252 255 / .52), rgb(29 36 49 / .55));
+  --sheet-stroke: light-dark(rgb(74 88 114 / .21), rgb(209 223 253 / .23));
+  --sheet-glint: light-dark(rgb(255 255 255 / .94), rgb(231 240 255 / .40));
+  --sheet-shadow: light-dark(rgb(64 73 103 / .13), rgb(0 4 16 / .27));
+  background-color: var(--workspace-base);
+  background-image:
+    radial-gradient(ellipse 100% 118% at 110% -35%, transparent 72%, var(--workspace-light) 72.3%, transparent 74.4%),
+    radial-gradient(ellipse 105% 127% at 112% -36%, transparent 66%, var(--workspace-light) 71%, transparent 78%),
+    radial-gradient(ellipse 81% 115% at 108% 66%, var(--workspace-cool), transparent 77%),
+    radial-gradient(ellipse 76% 98% at -6% 9%, var(--workspace-warm), transparent 80%);
+}
+.glass-workspace .library-controls {
+  --glass-base: color-mix(in srgb, var(--group) 81%, var(--workspace-base));
+  --glass-tint: color-mix(in srgb, var(--group) 50%, transparent);
+  border: 1px solid var(--sheet-stroke);
+}
+.glass-workspace .library-search { background: color-mix(in srgb, var(--group) 60%, transparent); }
+.glass-workspace .group, .glass-workspace .workspace-sheet {
+  background: linear-gradient(115deg, light-dark(rgb(255 255 255 / .28), rgb(204 222 255 / .06)), transparent 52%),
+              var(--sheet-tint);
+  box-shadow: inset 0 1px 0 var(--sheet-glint), 0 3px 14px var(--sheet-shadow);
+  border: 1px solid var(--sheet-stroke);
+}
+.workspace-sheet {
+  --glass-lip-height: 12px;
+  --glass-rim: 6px;
+  --glass-depth: 9px;
+  position: relative;
+  border-radius: 17px;
+}
+.workspace-sheet::before, .workspace-sheet::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+  left: 0; right: 0;
+  height: var(--glass-lip-height);
+  border-radius: inherit;
+  background: linear-gradient(to bottom, var(--sheet-glint), transparent 35%);
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+.workspace-sheet::before { top: 0; }
+.workspace-sheet::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--sheet-glint), transparent 30%);
+  mask-image: linear-gradient(to top, black, transparent);
+}
+.workspace-sheet[data-glass-ready]::before, .workspace-sheet[data-glass-ready]::after {
+  backdrop-filter: var(--glass-filter);
+}
+.glass-workspace .demo-art {
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  background: linear-gradient(143deg, color-mix(in srgb, var(--accent) 21%, transparent), transparent 74%),
+              color-mix(in srgb, var(--group) 44%, transparent);
+  box-shadow: inset 0 1px 0 var(--sheet-glint), 0 2px 4px var(--sheet-shadow);
+}
+.glass-workspace .demo-order-row:has(.demo-card.selected) {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 20%, transparent), transparent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.glass-workspace .demo-card.selected { background: transparent; }
+.glass-workspace .demo-card:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .glass-workspace { background: var(--window); }
+  .glass-workspace .workspace-sheet::before, .glass-workspace .workspace-sheet::after { content: none; }
+  .glass-workspace .workspace-sheet, .glass-workspace .group, .glass-workspace .library-search,
+  .glass-workspace .demo-art { background: var(--group); box-shadow: none; }
+  .glass-workspace .demo-order-row:has(.demo-card.selected) {
+    background: color-mix(in srgb, var(--accent) 15%, var(--group));
+    outline: 2px solid var(--accent); outline-offset: -2px;
+  }
+}
 @media (max-width: 760px) {
   .toolbar.glass-surface { margin-inline: 5px; padding-inline: 11px; }
 }

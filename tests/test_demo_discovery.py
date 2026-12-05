@@ -8,6 +8,70 @@ from povforge.gui import server
 from test_gui_security import http_app, session_token
 
 
+def test_picked_match_pack_orders_its_maps_even_with_a_renamed_loose_copy(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path / 'state'))
+    source = tmp_path / 'final-bo3.zip'
+    names = ['falcons-vs-100-thieves-m3-nuke.dem', 'falcons-vs-100-thieves-m1-cache.dem',
+             'falcons-vs-100-thieves-m2-mirage.dem', 'extra.dem']
+    with zipfile.ZipFile(source, 'w') as pack:
+        for name in names:
+            pack.writestr(name, b'PBDEMS2\x00' + name.encode())
+    renamed = tmp_path / 'first recording.dem'
+    renamed.write_bytes(b'PBDEMS2\x00' + names[1].encode())
+
+    scan = server.scan_demos([str(tmp_path)], files=[source], selected=[source], extract=True)
+    rows = scan['demos']
+    assert [r['name'] for r in rows] == [renamed.name, names[2], names[0], names[3]]
+    assert [r.get('map_number') for r in rows] == [1, 2, 3, None]
+    assert scan['paths'] == [r['path'] for r in rows]
+    assert server.find_demos([str(tmp_path)]) == rows
+
+
+def test_loose_series_keep_the_newest_series_first_and_numbered_maps_together(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path / 'state'))
+    names = ['Alpha-vs-Beta-M2-nuke.DEM.ZST', 'solo-match730_72727.dem', 'Alpha-vs-Beta-m1-dust2.dem',
+             '决赛-图三-cache.dem', '决赛-第一张图-mirage.dem', '决赛-图2-ancient.dem',
+             'Alpha-vs-Beta-map_03-inferno.dem.gz']
+    for i, name in enumerate(names):
+        path = tmp_path / name
+        path.touch()
+        os.utime(path, (1_700_000_000 + i, 1_700_000_000 + i))
+    rows = server.find_demos([str(tmp_path)])
+    assert [r['name'] for r in rows] == [names[i] for i in (2, 0, 6, 4, 5, 3, 1)]
+    assert [r.get('map_number') for r in rows] == [1, 2, 3, 1, 2, 3, None]
+
+
+def test_different_packs_with_same_filename_keep_independent_map_orders(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path / 'state'))
+    packs = []
+    for stage in ('qualifier', 'final'):
+        folder = tmp_path / stage
+        folder.mkdir()
+        source = folder / 'series.zip'
+        with zipfile.ZipFile(source, 'w') as pack:
+            for name in ('03-cache.dem', '02-nuke.dem', '01-mirage.dem'):
+                pack.writestr(name, b'PBDEMS2\x00' + (stage + name).encode())
+        packs.append(source)
+    scan = server.scan_demos([], files=packs, selected=packs, extract=True)
+    assert [r.get('map_number') for r in scan['demos']] == [1, 2, 3, 1, 2, 3]
+    assert all(r['archives'] == ['series.zip'] for r in scan['demos'])
+    for start in (0, 3):
+        assert len({Path(r['path']).parents[1] for r in scan['demos'][start:start+3]}) == 1
+    assert scan['paths'] == [r['path'] for r in scan['demos']]
+
+
+def test_pack_order_breaks_map_number_ties_and_preserves_unlabelled_maps(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path / 'state'))
+    source = tmp_path / 'match.zip'
+    names = ['nuke.dem', 'team-m1-first.dem', 'ancient.dem', 'team-m1-second.dem', 'mirage.dem']
+    with zipfile.ZipFile(source, 'w') as pack:
+        for name in names:
+            pack.writestr(name, b'PBDEMS2\x00' + name.encode())
+    rows = server.scan_demos([], files=[source], extract=True)['demos']
+    assert [r['name'] for r in rows] == [names[i] for i in (1, 3, 0, 2, 4)]
+    assert [r.get('map_number') for r in rows] == [1, 1, None, None, None]
+
+
 def test_archive_map_and_verified_single_demo_use_one_selection(tmp_path, monkeypatch):
     monkeypatch.setenv('POVFORGE_STATE', str(tmp_path / 'state'))
     content = b'PBDEMS2\x00same map'

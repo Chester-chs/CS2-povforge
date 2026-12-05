@@ -39,7 +39,11 @@ Click **Add folder** and choose the parent folder for your events. Drop RAR or Z
 
 Each of the six recording and editing modes accepts up to **20 matches per selection**. Use **Select multiple** for whole matches. In a larger library, search or select matches individually, or fill the selection in list order. Deselect one match to choose another.
 
-- **Whole match** offers **Select multiple**. Choose a player for each match, or apply one player across their matches. Queue the selection to produce a separate MP4 for each match in selection order. Open a single match to customize its rounds.
+**Arrange your matches.** Maps with an explicit number in a best-of-three series start in **Map 1 → Map 2 → Map 3** order. For example, `m1-ancient` precedes `m2-dust2` in the same series, even if Dust2 was extracted last. You can arrange unnumbered demos by hand.
+
+Drag the six-dot handle on the left of a row, or focus it and press ↑ or ↓ to move the match. After selecting matches, click **Continue** to adjust their order again under **Demos**. Whole-match batch recording also supports reordering. PovForge saves the custom order on this PC across refreshes and restarts. Click **Restore default order** above the list to go back to map order.
+
+- **Whole match** offers **Select multiple**. Choose a player for each match, or apply one player across their matches. Queue the selection to produce a separate MP4 for each match in the order shown in the batch. Open a single match to customize its rounds.
 - **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data**, **Clutch teamwork** and **Highlight reel** combine selected moments into one video. Select the matches, click **Continue**, and choose the players or rounds. Use **Choose matches** to change the sources.
 
 Frame rate is under **Recording & saving** in the main area; after you pick a player it also shows exactly where this video will be saved (duels go to player A's folder, reels with several players go to “Multi-player reels”). Settings has appearance, general/storage, saving & folders, and about/update pages. **Saving & folders** holds the output folder, the **Create a folder per player ID** switch, every known player folder, and preflight checks. The sidebar grows with large windows. Choose a theme, accent, font and popup corner radius, adjust language and storage, or check for updates.
@@ -97,6 +101,8 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 **Check finished videos** is on by default. It checks video metadata/audio and samples 15 seconds each at the start, middle and end; videos up to 45 seconds are checked throughout. Open the library player and click reported timestamps to review possible black or frozen frames. Intentional still shots may be flagged; sampling cannot guarantee the entire movie is fault-free. Disable automatic checks or use **Check video** manually in the library. Checks run before the next recording, never delete movies or reparse Demos, and stay local. Changing the file invalidates its old report.
 
 ### Glass controls in the workspace
+
+The match list and selected demos sit on translucent panels over a background tinted with your accent color. Map names, scores, map numbers and controls stay in the foreground as you select and scroll. Choose a theme or accent in **Settings → Appearance**.
 
 The sidebar follows your accent color and highlights the current mode with a glass outline. On the match picker, search, add and refresh share a glass bar. As you scroll, its edges bend match names and row dividers passing underneath. In smaller windows, the bar scrolls with the page to leave room for matches. The bottom action bar on the player and highlights screens uses the same effect.
 

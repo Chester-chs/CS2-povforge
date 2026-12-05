@@ -53,6 +53,7 @@ def default_output() -> Path:
 
 ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite")
 FONTS = ("system", "segoe", "yahei", "simsun", "arial")
+_PREFS_WRITE_LOCK = threading.Lock()
 
 
 def update_appearance(prefs: dict, values: dict) -> None:
@@ -67,6 +68,7 @@ def update_appearance(prefs: dict, values: dict) -> None:
 def load_prefs() -> dict:
     f = app_dir() / "app.json"
     prefs = {"output": str(default_output()), "demo_folders": [str(Path.home() / "Downloads")],
+             "demo_order": [],
              "intro": True, "minimap": True, "keyboard": True, "show_enemies": False, "lang": "",
              "upload": True, "appearance": "auto", "accent": "blue", "font": "system", "popup_radius": 14,
              "by_player": True,          # finished videos go into a folder per player
@@ -106,8 +108,11 @@ def save_prefs(prefs: dict) -> None:
     os.close(fd)
     temp = Path(name)
     try:
-        temp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
-        temp.replace(app_dir() / "app.json")
+        # A simultaneous appearance and match-order save share one preferences
+        # object. Snapshot inside the lock so an older write cannot land last.
+        with _PREFS_WRITE_LOCK:
+            temp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
+            temp.replace(app_dir() / "app.json")
     finally:
         temp.unlink(missing_ok=True)
 
@@ -614,6 +619,25 @@ def _library_demo_aliases(paths, cache: Path) -> dict[Path, Path]:
     return {p: original_archives.get(canonical, canonical) for p, canonical in aliases.items()}
 
 
+_MAP_NUMBER = re.compile(
+    r"(?<![a-z0-9])(?:map|m)[ _.\-]*0?([1-9])(?![a-z0-9])"
+    r"|(?:地图|图)\s*0?([1-9一二三四五六七八九])(?![\d十])"
+    r"|第\s*0?([1-9一二三四五六七八九])\s*(?:张)?(?:地图|图)", re.IGNORECASE)
+_PACK_NUMBER = re.compile(r"^0?([1-9])(?=[ _.\-)]|$)")
+
+
+def _map_in_series(name: str, *, packed: bool = False) -> tuple[str, int | None]:
+    stem = name.casefold().rsplit(".dem", 1)[0]
+    marker = _MAP_NUMBER.search(stem)
+    if marker is None and packed:
+        marker = _PACK_NUMBER.match(stem)
+    if marker is None:
+        return "", None
+    digit = next(group for group in marker.groups() if group)
+    number = int(digit) if digit.isascii() else "一二三四五六七八九".index(digit) + 1
+    return stem[:marker.start()].rstrip(" ._-"), number
+
+
 def scan_demos(folders: list[str], limit: int | None = None, *, files=(), extract=False, selected=()) -> dict:
     from ..archive_library import archive_demos
     cache = (app_dir() / "match-archives").resolve()
@@ -641,12 +665,19 @@ def scan_demos(folders: list[str], limit: int | None = None, *, files=(), extrac
         return list(dict.fromkeys(aliases[p] for source in sources for p in members.get(source, ())))
 
     pack_names = {}
-    for source, paths in members.items():
-        if source.suffix.lower() in MATCH_PACK_SUFFIXES:
-            for p in paths:
-                pack_names.setdefault(aliases[p], set()).add(source.name)
+    pack_order = {}
+    for source in sorted(p for p in members if p.suffix.lower() in MATCH_PACK_SUFFIXES):
+        for position, member in enumerate(members[source]):
+            canonical = aliases[member]
+            pack_names.setdefault(canonical, set()).add(source.name)
+            # Keep the original member's map number even when a renamed loose copy
+            # becomes the selectable path. Multiple archives can reference that copy.
+            _, number = _map_in_series(member.name, packed=True)
+            if canonical not in pack_order or (pack_order[canonical][1] is None and number is not None):
+                pack_order[canonical] = (source, number, position)
 
     known = _known_demos()
+    series_order = {}
     out = []
     for p in dict.fromkeys(aliases.values()):
         try:
@@ -656,8 +687,16 @@ def scan_demos(folders: list[str], limit: int | None = None, *, files=(), extrac
             continue
         row = {"path": str(p), "name": p.name, "size": st.st_size, "mtime": st.st_mtime,
                "cached": cached, "faceit": bool(re.search(r"1-[0-9a-f]{8}-", p.name, re.I))}
-        if p in pack_names:
+        if p in pack_order:
             row["archives"] = sorted(pack_names[p])
+            group, number, position = pack_order[p]
+        else:
+            prefix, number = _map_in_series(p.name)
+            group = (p.parent, prefix) if number is not None else p
+            position = 0
+        if number is not None:
+            row["map_number"] = number
+        series_order[row["path"]] = (group, number or 10, position)
         if p in alternate_paths:
             row["aliases"] = sorted(alternate_paths[p])
         k = known.get(row["path"])
@@ -665,10 +704,20 @@ def scan_demos(folders: list[str], limit: int | None = None, *, files=(), extrac
             row["map"], row["score"] = k.get("map", ""), k.get("score", "")
         out.append(row)
     out.sort(key=lambda d: (-d["mtime"], d["path"]))
+    # The newest map establishes its series' position in the library. The pack's
+    # own entry order breaks ties, including among unnumbered bonus recordings.
+    groups = {}
+    for row in out:
+        groups.setdefault(series_order[row["path"]][0], []).append(row)
+    out = []
+    for group in groups.values():
+        out.extend(sorted(group, key=lambda row: series_order[row["path"]][1:]))
+    picked = set(paths_from(selected))
+    picked_paths = [row["path"] for row in out if Path(row["path"]) in picked]
     if limit is not None:
         imported = set(paths_from(imports))
         out = [row for index, row in enumerate(out) if index < limit or Path(row["path"]) in imported]
-    return {"demos": out, "issues": issues, "paths": [str(p) for p in paths_from(selected)]}
+    return {"demos": out, "issues": issues, "paths": picked_paths}
 
 
 def _known_demos() -> dict:
@@ -2262,6 +2311,11 @@ def make_handler(app: App):
                     save_prefs(app.prefs)
                     return self._json(app.prefs)
                 if url.path == "/api/prefs":
+                    if "demo_order" in b:
+                        order = b["demo_order"]
+                        if not isinstance(order, list) or not all(isinstance(path, str) and path for path in order):
+                            return self._json({"error": "Invalid match order."}, 400)
+                        app.prefs["demo_order"] = list(dict.fromkeys(order))
                     for k in ("intro", "minimap", "keyboard", "show_enemies", "lang", "upload"):
                         if k in b:
                             app.prefs[k] = b[k]

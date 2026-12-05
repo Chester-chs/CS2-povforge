@@ -10,6 +10,7 @@
 <link rel="icon" href="/static/icon.png">
 <link rel="stylesheet" href="/static/app.css">
 <link rel="stylesheet" href="/static/glass.css">
+<link rel="stylesheet" href="/static/order.css">
 <link rel="stylesheet" href="/static/sidebar-glass.css">
 <script defer src="/static/glass.js"></script>
 <script defer src="/static/editor.js"></script>
@@ -18,8 +19,26 @@
 <script defer src="/static/app.js"></script>
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
-<body x-data="povforge" x-init="boot()">
+<body x-data="povforge" x-init="boot()" @keydown.escape.window="cancelDemoDrag()">
 <div id="icons" hidden></div>
+<template x-ref="matchOrderControls">
+  <button type="button" class="order-grip" :title="t('moveMatch')" :aria-label="t('moveMatch')+' · '+orderPath.split(/[\\/]/).pop()"
+          aria-keyshortcuts="ArrowUp ArrowDown" :disabled="batchSubmitting || orderRowsList.length < 2"
+          @pointerdown="startDemoDrag($event,orderPath,orderList)" @pointermove="trackDemoDrag($event)" @pointerup="finishDemoDrag($event)"
+          @pointercancel="cancelDemoDrag($event)" @lostpointercapture="cancelDemoDrag($event)"
+          @keydown.up.prevent="shiftDemo(orderPath,-1,orderList,$el)" @keydown.down.prevent="shiftDemo(orderPath,1,orderList,$el)"
+          @click="if(!$event.detail) $el.parentElement.querySelector('.order-up:not(:disabled),.order-down:not(:disabled)')?.focus()">
+    <svg aria-hidden="true"><use href="#i-grip-vertical"/></svg>
+  </button>
+  <template x-for="step in [-1,1]" :key="step">
+    <button type="button" :class="step < 0 ? 'order-up' : 'order-down'" :title="t(step < 0 ? 'matchUp' : 'matchDown')"
+            :aria-label="t(step < 0 ? 'matchUp' : 'matchDown')+' · '+orderPath.split(/[\\/]/).pop()"
+            :disabled="batchSubmitting || orderIndex+step < 0 || orderIndex+step >= orderRowsList.length"
+            @click="shiftDemo(orderPath,step,orderList,$el)">
+      <svg aria-hidden="true"><use :href="step < 0 ? '#i-chevron-up' : '#i-chevron-down'"/></svg>
+    </button>
+  </template>
+</template>
 <template id="media-transport-template">
   <div class="media-transport glass-surface" role="group" data-label="controls">
     <button type="button" class="media-play" data-label="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="play-glyph" d="M7 4.8 19 12 7 19.2Z" fill="currentColor"/><path class="pause-glyph" d="M8.5 5v14M15.5 5v14" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg></button>
@@ -130,7 +149,7 @@
 </nav>
 
 <!-- ================= content ================= -->
-<main class="content">
+<main class="content" :class="{'glass-workspace': booted && !page && !settingsOpen && !videosOpen && !setupOpen && !runVisible && (libraryOpen || reelOpen)}">
 <div class="recording-views" :class="{ 'library-layout': booted && libraryOpen && !setupOpen && !runVisible, 'editor-layout': booted && reelOpen && !libraryOpen && !setupOpen && !runVisible }" x-show="!page && !settingsOpen && !videosOpen">
   <!-- The library is the everyday home; setup is an explicit, separate view. -->
   <section class="page library" x-cloak x-show="booted && libraryOpen && !setupOpen && !runVisible">
@@ -155,27 +174,35 @@
       </div>
     </div>
     <div class="library-caption"><b x-text="t('demos')"></b>
-      <button class="link small" x-show="libraryDraft && libraryDemos.length" :disabled="batchSubmitting || selectionFull || libraryDemos.every(d => reelSrc(d.path, libraryDraft))"
+      <button class="link small select-listed" x-show="libraryDraft && libraryDemos.length" :disabled="batchSubmitting || selectionFull || libraryDemos.every(d => reelSrc(d.path, libraryDraft))"
               @click="addSources(libraryDemos.map(d => d.path), libraryDraft)" x-text="selectListedLabel"></button>
       <button class="link small" x-show="libraryDraft?.sources.length" @click="reelOpen ? editReel() : $refs.batchOptions?.scrollIntoView({block:'start'})"
               x-text="t(reelOpen ? 'continueReel' : 'configureBatch', {n:libraryDraft?.sources.length || 0})"></button>
+      <button class="link small reset-demo-order" x-show="demoOrder.length" :disabled="batchSubmitting" @click="setDemoOrder([])" x-text="t('resetDemoOrder')"></button>
       <span x-show="demosLoaded" x-text="t('demosFound', {n: libraryDemos.length}) + (libraryDraft ? ' · ' + t('matchLimit', {n: matchSelectionLimit}) : '')"></span></div>
     <p class="hint" x-show="libraryRefreshing" role="status"><span class="spinner small"></span><span x-text="t('readingArchives')"></span></p>
     <p class="footnote err" x-show="libraryError" x-text="libraryError"></p>
     <template x-for="(issue, index) in libraryIssues" :key="index">
       <p class="footnote err" x-text="t('archiveFailed', {name:issue.archive, error:issue.error})"></p>
     </template>
-    <div class="library-list">
-      <template x-for="d in libraryDemos" :key="d.path">
-        <button class="demo-card" :class="{selected: !!reelSrc(d.path, libraryDraft)}" :aria-pressed="libraryDraft ? !!reelSrc(d.path, libraryDraft) : null"
-                @click="selectLibraryDemo(d.path)" :disabled="batchSubmitting || (selectionFull && !reelSrc(d.path, libraryDraft))">
-          <span class="demo-art"><svg><use href="#i-film"/></svg><span x-text="d.faceit ? 'FACEIT' : 'DEMO'"></span></span>
-          <span class="demo-description"><b x-text="d.map || niceDemoName(d)"></b><small class="demo-filename" :title="[...(d.archives || []), d.path].join('\n')" x-text="sourceFilename(d.path, demos, d.name)"></small><small x-text="[d.mtime ? ago(d.mtime) : '', d.size ? mb(d.size) : ''].filter(Boolean).join(' · ')"></small></span>
-          <span class="demo-score" x-text="d.score || '—'"></span>
-          <span class="demo-cache" :class="{saved: d.cached}" :title="t('cacheHelp')"><span class="cache-dot"></span><span x-text="d.cached ? t('cachedDemo') : t('newDemo')"></span></span>
-          <span class="tick" x-show="libraryDraft" :class="{on: !!reelSrc(d.path, libraryDraft)}"><svg><use href="#i-check"/></svg></span>
-          <svg class="demo-chevron" x-show="!libraryDraft"><use href="#i-chevron-right"/></svg>
-        </button>
+    <div class="library-list workspace-sheet">
+      <template x-for="(d, orderIndex, orderRowsList) in libraryDemos" :key="d.path">
+        <div class="demo-order-row" :data-order-path="d.path" :data-order-drop="orderDropEdge('library',d.path)">
+          <div class="demo-order-controls" x-data="{orderPath:d.path, orderList:'library'}" x-html="$refs.matchOrderControls.innerHTML"></div>
+          <button class="demo-card" :class="{selected: !!reelSrc(d.path, libraryDraft)}" :aria-pressed="libraryDraft ? !!reelSrc(d.path, libraryDraft) : null"
+                  @click="selectLibraryDemo(d.path)" :disabled="batchSubmitting || (selectionFull && !reelSrc(d.path, libraryDraft))">
+            <span class="demo-art"><svg><use href="#i-film"/></svg><span x-text="d.faceit ? 'FACEIT' : 'DEMO'"></span></span>
+            <span class="demo-description">
+              <span class="demo-map-title"><b x-text="d.map || niceDemoName(d)"></b><small class="series-map-number" x-show="d.map_number" x-text="t('seriesMap',{n:d.map_number})"></small></span>
+              <small class="demo-filename" :title="[...(d.archives || []), d.path].join('\n')" x-text="sourceFilename(d.path, demos, d.name)"></small>
+              <small x-text="[d.mtime ? ago(d.mtime) : '', d.size ? mb(d.size) : ''].filter(Boolean).join(' · ')"></small>
+            </span>
+            <span class="demo-score" x-text="d.score || '—'"></span>
+            <span class="demo-cache" :class="{saved: d.cached}" :title="t('cacheHelp')"><span class="cache-dot"></span><span x-text="d.cached ? t('cachedDemo') : t('newDemo')"></span></span>
+            <span class="tick" x-show="libraryDraft" :class="{on: !!reelSrc(d.path, libraryDraft)}"><svg><use href="#i-check"/></svg></span>
+            <svg class="demo-chevron" x-show="!libraryDraft"><use href="#i-chevron-right"/></svg>
+          </button>
+        </div>
       </template>
       <div class="library-empty" x-show="!demosLoaded && !libraryRefreshing"><span class="spinner small"></span><p x-text="t('loadingLibrary')"></p></div>
       <div class="library-empty" x-show="demosLoaded && !libraryDemos.length && !libraryRefreshing">
@@ -191,7 +218,7 @@
       <section class="match-batch" x-ref="batchOptions">
         <h2 class="group-title" x-text="t('demoCount',{n:matchBatch.sources.length})"></h2>
         <p class="hint" x-text="t('batchPick')"></p>
-        <div class="group">
+        <div class="group workspace-sheet">
           <label class="row" x-show="matchBatch.sources.length > 1">
             <span class="row-main" x-text="t('batchCommon')"></span>
             <select class="select batch-common" :value="matchBatch.steamid" @change="applyBatchPlayer($event.target.value)" :disabled="batchSubmitting">
@@ -201,9 +228,10 @@
               </template>
             </select>
           </label>
-          <template x-for="src in matchBatch.sources" :key="src.path">
-            <div class="row">
-              <span class="row-main"><b x-text="sourceLabel(src)"></b><small :title="src.path" x-text="sourceSub(src,matchBatch.sources)"></small></span>
+          <template x-for="(src, orderIndex, orderRowsList) in matchBatch.sources" :key="src.path">
+            <div class="row match-source-row" :data-order-path="src.path" :data-order-drop="orderDropEdge('batch',src.path)">
+              <div class="demo-order-controls" x-data="{orderPath:src.path, orderList:'batch'}" x-html="$refs.matchOrderControls.innerHTML"></div>
+              <span class="row-main"><span class="demo-map-title"><b x-text="sourceLabel(src)"></b><small class="series-map-number" x-show="seriesMapLabel(src.path)" x-text="seriesMapLabel(src.path)"></small></span><small :title="src.path" x-text="sourceSub(src,matchBatch.sources)"></small></span>
               <span class="spinner small" x-show="src.loading"></span>
               <small class="err" x-show="src.error" x-text="src.error"></small>
               <button class="btn small" x-show="src.error" @click="inspectReelSource(src,matchBatch)" x-text="t('retry')"></button>
@@ -442,11 +470,12 @@
     <div class="group"><input class="text-input" x-model="reel.title" @input="reel.titleEdited = true" :aria-label="t('reelName')"></div>
 
     <div class="group-title with-control"><h3 x-text="t('reelSources')"></h3><span class="hint" x-text="t('reelSourcesHelp')"></span></div>
-    <ul class="group">
-      <template x-for="x in reel.sources" :key="x.path">
-        <li class="row">
+    <ul class="group workspace-sheet">
+      <template x-for="(x, orderIndex, orderRowsList) in reel.sources" :key="x.path">
+        <li class="row reel-source-row" :data-order-path="x.path" :data-order-drop="orderDropEdge('reel',x.path)">
+          <div class="demo-order-controls" x-data="{orderPath:x.path, orderList:'reel'}" x-html="$refs.matchOrderControls.innerHTML"></div>
           <svg class="row-ic"><use href="#i-film"/></svg>
-          <span class="row-main"><b x-text="sourceLabel(x)"></b><small x-text="sourceSub(x)"></small></span>
+          <span class="row-main"><span class="demo-map-title"><b x-text="sourceLabel(x)"></b><small class="series-map-number" x-show="seriesMapLabel(x.path)" x-text="seriesMapLabel(x.path)"></small></span><small x-text="sourceSub(x)"></small></span>
           <span class="src-state">
             <span class="spinner small" x-show="x.loading"></span>
             <small class="err" x-show="x.error" x-text="x.error"></small>

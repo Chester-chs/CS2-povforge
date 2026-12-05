@@ -1,0 +1,34 @@
+.demo-order-row { display: flex; align-items: center; min-width: 0; }
+.demo-order-row + .demo-order-row { border-top: 1px solid var(--separator); }
+[data-order-drop="before"] { box-shadow: inset 0 2px 0 var(--accent); }
+[data-order-drop="after"] { box-shadow: inset 0 -2px 0 var(--accent); }
+.demo-order-row .demo-card { flex: 1; min-width: 0; width: auto; padding-inline-start: 6px; }
+.demo-map-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.demo-map-title > b { min-width: 0; }
+.demo-map-title .series-map-number {
+  flex: none; padding: 1px 5px; border-radius: 4px; font-size: 11px; font-weight: 500;
+  color: var(--label); background: var(--fill);
+}
+.demo-order-controls {
+  position: relative; flex: 0 0 26px; height: 58px;
+  display: grid; place-items: center; color: var(--label);
+}
+.demo-order-row > .demo-order-controls { margin-inline: 6px 2px; }
+.demo-order-controls button {
+  display: grid; place-items: center; width: 25px; height: 20px;
+  padding: 0; border: 0; border-radius: 6px; color: inherit; background: transparent;
+}
+.demo-order-controls button:hover:not(:disabled) { background: var(--fill-strong); }
+.demo-order-controls button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.demo-order-controls button svg { width: 14px; height: 14px; pointer-events: none; }
+.demo-order-controls .order-grip { cursor: grab; touch-action: none; user-select: none; }
+.demo-order-controls .order-grip:active { cursor: grabbing; }
+.demo-order-controls :is(.order-up,.order-down) { position: absolute; visibility: hidden; }
+.demo-order-controls .order-up { top: 0; }
+.demo-order-controls .order-down { bottom: 0; }
+[data-order-path]:hover > .demo-order-controls :is(.order-up,.order-down),
+.demo-order-controls:focus-within :is(.order-up,.order-down) { visibility: visible; }
+.demo-order-controls button:disabled { opacity: .35; }
+@media (hover: none) {
+  .demo-order-controls :is(.order-up,.order-down) { visibility: visible; }
+}

@@ -5,7 +5,7 @@
   if (!chromium || !window.ResizeObserver || !window.CSS?.supports("backdrop-filter", "url(#lens)")) return;
 
   const svgNS = "http://www.w3.org/2000/svg";
-  const selector = ".glass-surface";
+  const selector = ".glass-surface, .workspace-sheet";
   const lenses = new Map();
   let serial = 0;
 
@@ -53,9 +53,13 @@
   function fit(host) {
     const lens = lenses.get(host);
     if (!lens || !host.isConnected) return;
-    const {width, height} = host.getBoundingClientRect();
-    if (width < 2 || height < 2) return; // Alpine can mount a hidden view.
+    const bounds = host.getBoundingClientRect();
+    if (bounds.width < 2 || bounds.height < 2) return; // Alpine can mount a hidden view.
     const style = getComputedStyle(host);
+    const width = bounds.width;
+    // Long lists lens only their two narrow lips. Both use one width-matched
+    // map, even as hundreds of rows are added or their order changes.
+    const height = parseFloat(style.getPropertyValue("--glass-lip-height")) || bounds.height;
     const radius = Math.min(parseFloat(style.borderTopLeftRadius) || 0, width / 2, height / 2);
     const rim = Math.min(parseFloat(style.getPropertyValue("--glass-rim")) || 8, width / 2, height / 2);
     const depth = parseFloat(style.getPropertyValue("--glass-depth")) || 11;

@@ -32,6 +32,8 @@ const TEXT = {
     libraryReelHelp: "选择一场或多场比赛，继续挑选选手和集锦内容。",
     searchDemos: "搜索地图或文件名", demoCount: "{n} 场比赛", demosFound: "已找到 {n} 场比赛", cachedDemo: "已保存解析", newDemo: "待解析",
     matchLimit: "单次最多选 {n} 场", fillSelection: "按列表顺序选满 {n} 场", selectListed: "选中当前列表全部比赛",
+    moveMatch: "拖动调整比赛顺序，也可按 ↑ 或 ↓", matchUp: "上移比赛", matchDown: "下移比赛",
+    resetDemoOrder: "恢复默认顺序", seriesMap: "图 {n}", orderSaveError: "比赛顺序未能保存",
     selectionFull: "本次已选满 {n} 场。取消一场后可以换选。",
     cacheHelp: "解析结果自动保存，重启后也可复用。文件或解析规则变化时会重新读取。",
     continueReel: "继续 · 已选 {n} 场", backLibrary: "返回比赛列表", chooseDemos: "选择比赛",
@@ -78,9 +80,9 @@ const TEXT = {
     rep_outro: "结尾：{kind}（约 {s} 秒）", rep_music: "有背景音乐（约 {bpm} BPM）",
     look_natural: "自然", look_vivid: "鲜艳", look_muted: "偏淡", look_warm: "偏暖", look_cool: "偏冷", look_bw: "黑白",
     reelNav: "高光集锦", makeReel: "做集锦", reelTitle: "高光集锦", reelBody: "选择多杀、残局或自选回合，制作第一人称高光集锦。可指定参考成片里的特效，并让背景音乐按 Demo 击杀时间自动卡点。",
-    reelName: "名称", reelSources: "素材", reelSourcesHelp: "在比赛列表选择比赛，可以多选", reelPlayer: "选手",
+    reelName: "名称", reelSources: "素材", reelSourcesHelp: "拖动手柄或用上下箭头调整比赛顺序", reelPlayer: "选手",
     reelSame: "同一个人", reelEach: "每场分别选", reelEachHelp: "在上面每场 demo 的右边选这场用哪位选手。", reelPlayerIn: "{name}（{n} 场）", reelNotIn: "这场没有这名选手", reelPick: "选择选手",
-    reelItems: "集锦内容", reelItemsHelp: "已自动挑出 3 杀以上和残局获胜的回合，按精彩程度排好，最强的放最后。拖动或用箭头调整顺序。",
+    reelItems: "集锦内容", reelItemsHelp: "自动挑出 3 杀以上和残局获胜的回合，按素材顺序排列，每场最精彩的回合放在该场最后。拖动或用箭头可调整片段顺序。",
     reelEmpty: "还没有回合。先勾选 demo 和选手，或从下面“其他回合”里加。", reelMore: "其他回合（{n}）",
     reelCount: "{n} 段", roundN: "第 {r} 回合", tagClutch: "1v{n} 残局", tagHs: "{n} 爆头", kills1: "{n} 杀",
     reelMake: "开始制作", reelQueue: "加入队列", reelNeedItems: "至少加一个回合。", up: "上移", down: "下移", add: "加入",
@@ -179,6 +181,8 @@ const TEXT = {
     libraryReelHelp: "Choose one or more matches, then pick players and moments for your reel.",
     searchDemos: "Search maps or filenames", demoCount: "{n} matches", demosFound: "Matches found: {n}", cachedDemo: "Analysis saved", newDemo: "Needs analysis",
     matchLimit: "Up to {n} per selection", fillSelection: "Select up to {n} in list order", selectListed: "Select all listed matches",
+    moveMatch: "Drag to reorder, or press ↑ or ↓", matchUp: "Move match up", matchDown: "Move match down",
+    resetDemoOrder: "Restore default order", seriesMap: "Map {n}", orderSaveError: "Could not save match order",
     selectionFull: "You have selected {n} matches. Deselect one to choose another.",
     cacheHelp: "Analysis is saved across restarts. Changed files or parsing rules require a fresh read.",
     continueReel: "Continue with {n} matches", backLibrary: "Back to matches", chooseDemos: "Choose matches",
@@ -225,9 +229,9 @@ const TEXT = {
     rep_outro: "Ending: {kind} (about {s} s)", rep_music: "Background music (about {bpm} BPM)",
     look_natural: "natural", look_vivid: "vivid", look_muted: "muted", look_warm: "warm", look_cool: "cool", look_bw: "black and white",
     reelNav: "Highlight reel", makeReel: "Make a reel", reelTitle: "Highlight reel", reelBody: "Build a first-person highlight reel from multi-kills, clutches or hand-picked rounds. Add reference effects and optionally sync music to Demo kill times.",
-    reelName: "Name", reelSources: "Demos", reelSourcesHelp: "Choose one or more matches in the match list", reelPlayer: "Player",
+    reelName: "Name", reelSources: "Demos", reelSourcesHelp: "Drag a handle or use the arrows to reorder matches", reelPlayer: "Player",
     reelSame: "Same player", reelEach: "Per demo", reelEachHelp: "Choose the player for each demo on its row above.", reelPlayerIn: "{name} ({n} demos)", reelNotIn: "This player isn't in this demo", reelPick: "Choose a player",
-    reelItems: "In the reel", reelItemsHelp: "Rounds with 3+ kills and won clutches are picked for you, best last. Drag or use the arrows to change the order.",
+    reelItems: "In the reel", reelItemsHelp: "Rounds with 3+ kills and won clutches follow the match order, with each match’s best rounds last. Drag or use the arrows to reorder clips.",
     reelEmpty: "No rounds yet. Tick demos and a player, or add some from Other rounds below.", reelMore: "Other rounds ({n})",
     reelCount: "{n} rounds", roundN: "Round {r}", tagClutch: "1v{n} clutch", tagHs: "{n} HS", kills1: "{n} kill",
     reelMake: "Make the reel", reelQueue: "Add to queue", reelNeedItems: "Add at least one round.", up: "Move up", down: "Move down", add: "Add",
@@ -313,6 +317,7 @@ document.addEventListener("alpine:init", () => {
     player: null, chosenRounds: [], lastRun: null, setupOpen: false, customRounds: false, lastPath: "",
     libraryOpen: true, libraryQuery: "", booted: false, inspectRequest: 0, libraryRequest: 0, libraryError: "",
     libraryRefreshing: false, libraryIssues: [], demoAliases: {}, matchSelectionLimit: 20,
+    demoOrder: [], orderSave: Promise.resolve(), orderDrag: null, orderScrollFrame: 0,
     settingsOpen: false, settingsTab: 'appearance', popupRadiusDraft: null, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
     reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [] },
@@ -346,6 +351,7 @@ document.addEventListener("alpine:init", () => {
       });
       fetch("/static/vendor/icons.svg").then(r => r.text()).then(s => { document.getElementById("icons").innerHTML = s; });
       await this.refresh();
+      if (Array.isArray(this.prefs.demo_order)) this.demoOrder = this.prefs.demo_order;
       this.applyTheme();
       window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
         if ((this.prefs.appearance || 'auto') === 'auto') this.applyTheme();
@@ -812,14 +818,141 @@ document.addEventListener("alpine:init", () => {
       if (!this.batchSubmitting) return this.toggleSource(path, this.libraryDraft);
     },
     editReel() { if (this.reel.sources.length) { this.libraryOpen = false; this.scrollContentTop(); } },
-    get libraryDemos() {
-      const query = this.libraryQuery.trim().toLocaleLowerCase();
+    get orderedLibrary() {
       const rows = this.demos.slice();
       for (const src of this.libraryDraft?.sources || []) {
         if (!rows.some(d => this.demoKey(d.path) === this.demoKey(src.path)))
           rows.push({path: src.path, name: src.path.split(/[\\/]/).pop(), map: src.info?.map_pretty, size: 0, mtime: 0});
       }
-      return rows.filter(d => !query || [d.name, d.map, ...(d.archives || []), d.faceit ? 'FACEIT' : ''].join(' ').toLocaleLowerCase().includes(query));
+      if (!this.demoOrder.length) return rows;
+      // Keep new maps in their server-provided slots (including new BO3 packs).
+      const rank = this.orderRanks(this.demoOrder);
+      const known = rows.filter(d => rank.has(this.demoKey(d.path))).sort((a,b) => rank.get(this.demoKey(a.path)) - rank.get(this.demoKey(b.path)));
+      let index = 0;
+      return rows.map(row => rank.has(this.demoKey(row.path)) ? known[index++] : row);
+    },
+    get libraryDemos() {
+      const query = this.libraryQuery.trim().toLocaleLowerCase();
+      return this.orderedLibrary.filter(d => !query || [d.name, d.map, ...(d.archives || []), d.faceit ? 'FACEIT' : ''].join(' ').toLocaleLowerCase().includes(query));
+    },
+    orderRanks(paths) { return new Map(paths.map((path, i) => [this.demoKey(path), i])); },
+    orderRows(list) { return list === 'library' ? this.libraryDemos : this.libraryDraft?.sources || []; },
+    seriesMapLabel(path) {
+      const number = this.demos.find(d => this.demoKey(d.path) === this.demoKey(path))?.map_number;
+      return number ? this.t('seriesMap', {n:number}) : '';
+    },
+    alignSources(draft, rank, groupClips=true) {
+      if (!draft?.sources.length) return;
+      const key = row => rank.get(this.demoKey(row.path)) ?? rank.size;
+      const ordered = draft.sources.slice().sort((a,b) => key(a) - key(b));
+      if (ordered.some((row, i) => row !== draft.sources[i])) {
+        draft.sources = ordered;
+        // Sorting sources must preserve the user's choices and edits inside each match.
+        if (groupClips && draft.items) draft.items = draft.items.slice().sort((a,b) => key(a) - key(b));
+      }
+    },
+    setDemoOrder(paths) {
+      this.demoOrder = paths;
+      this.alignDraftsWithLibrary();
+      // Serialize writes and keep the optimistic view independent of background state polling.
+      this.orderSave = this.orderSave.then(() => this.post('/api/prefs', {demo_order:paths}))
+        .catch(() => this.toast(this.t('orderSaveError')));
+    },
+    alignDraftsWithLibrary() {
+      const rank = this.orderRanks(this.orderedLibrary.map(d => d.path));
+      for (const draft of new Set([this.reel, this.matchBatch, this.otherReel, this.coopDraft]))
+        this.alignSources(draft, rank);
+    },
+    moveDemo(path, targetPath, list) {
+      if (this.batchSubmitting) return;
+      const visible = this.orderRows(list).map(d => this.demoKey(d.path));
+      const from = visible.indexOf(this.demoKey(path)), to = visible.indexOf(this.demoKey(targetPath));
+      if (from < 0 || to < 0 || from === to) return;
+      const slots = new Set(visible);
+      visible.splice(to, 0, visible.splice(from, 1)[0]);
+      let index = 0;
+      this.setDemoOrder(this.orderedLibrary.map(d => {
+        const key = this.demoKey(d.path);
+        return slots.has(key) ? visible[index++] : key;
+      }));
+    },
+    shiftDemo(path, step, list, control) {
+      const rows = this.orderRows(list);
+      const index = rows.findIndex(d => this.demoKey(d.path) === this.demoKey(path));
+      if (index < 0 || !rows[index + step]) return;
+      const focused = document.activeElement === control;
+      this.moveDemo(path, rows[index + step].path, list);
+      if (focused) this.$nextTick(() => {
+        const next = control.disabled ? control.parentElement.querySelector('.order-grip') : control;
+        next.focus();
+      });
+    },
+    startDemoDrag(event, path, list) {
+      if (this.batchSubmitting || !event.isPrimary || event.button !== 0) return;
+      const handle = event.currentTarget, row = handle.closest('[data-order-path]');
+      const pane = handle.closest('main.content');
+      const scroller = pane && pane.scrollHeight > pane.clientHeight ? pane : document.scrollingElement;
+      handle.setPointerCapture(event.pointerId);
+      this.orderDrag = {path, list, handle, row, scroller, id:event.pointerId, active:false,
+        startX:event.clientX, startY:event.clientY, x:event.clientX, y:event.clientY, target:null, edge:null};
+    },
+    locateDemoDrop() {
+      const drag = this.orderDrag;
+      const row = document.elementFromPoint(drag.x, drag.y)?.closest('[data-order-path]');
+      if (!row || row.parentElement !== drag.row.parentElement) {
+        drag.target = null;
+        return;
+      }
+      drag.target = row.dataset.orderPath;
+      drag.edge = drag.row.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING ? 'before' : 'after';
+    },
+    trackDemoDrag(event) {
+      const drag = this.orderDrag;
+      if (drag?.id !== event.pointerId) return;
+      drag.x = event.clientX; drag.y = event.clientY;
+      if (!drag.active && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 5) return;
+      drag.active = true;
+      this.locateDemoDrop();
+      if (!this.orderScrollFrame) this.scrollDemoDrag(performance.now());
+    },
+    scrollDemoDrag(previous) {
+      const drag = this.orderDrag;
+      const bounds = drag.scroller.getBoundingClientRect();
+      const top = Math.max(0, bounds.top), bottom = Math.min(innerHeight, bounds.bottom);
+      const up = drag.y - top, down = bottom - drag.y;
+      const speed = Math.max(0, 1 - Math.max(0, Math.min(up, down)) / 52);
+      if (!speed) return;
+      this.orderScrollFrame = requestAnimationFrame(now => {
+        this.orderScrollFrame = 0;
+        if (!this.orderDrag?.active) return;
+        const before = drag.scroller.scrollTop;
+        drag.scroller.scrollTop += (up < down ? -1 : 1) * speed * Math.min(32, now - previous);
+        this.locateDemoDrop();
+        if (drag.scroller.scrollTop !== before) this.scrollDemoDrag(now);
+      });
+    },
+    orderDropEdge(list, path) {
+      const drag = this.orderDrag;
+      return drag?.list === list && drag.target === path && path !== drag.path ? drag.edge : null;
+    },
+    finishDemoDrag(event) {
+      const drag = this.orderDrag;
+      if (drag?.id !== event.pointerId) return;
+      if (drag.active) {
+        drag.x = event.clientX; drag.y = event.clientY;
+        this.locateDemoDrop();
+      }
+      const target = drag.target;
+      this.cancelDemoDrag();
+      if (drag.active && target) this.moveDemo(drag.path, target, drag.list);
+    },
+    cancelDemoDrag(event) {
+      const drag = this.orderDrag;
+      if (!drag || (event?.pointerId != null && event.pointerId !== drag.id)) return;
+      this.orderDrag = null;
+      cancelAnimationFrame(this.orderScrollFrame);
+      this.orderScrollFrame = 0;
+      if (drag.handle.hasPointerCapture(drag.id)) drag.handle.releasePointerCapture(drag.id);
     },
     sourceLabel(x) { return x.info?.map_pretty || this.niceDemoName(this.demos.find(d => d.path === x.path) || { path: x.path }) || x.path.split(/[\\/]/).pop(); },
     sourceFilename(path, sources=this.reel.sources, displayName="") {
@@ -868,7 +1001,9 @@ document.addEventListener("alpine:init", () => {
     },
     async addSources(paths, draft) {
       const added = [];
-      for (const path of paths) {
+      const rank = this.orderRanks(this.orderedLibrary.map(d => d.path));
+      const position = path => rank.get(this.demoKey(path)) ?? rank.size;
+      for (const path of paths.slice().sort((a,b) => position(a) - position(b))) {
         if (this.reelSrc(path, draft)) continue;
         if (draft.sources.length >= this.matchSelectionLimit) {
           this.toast(this.t('selectionFull', {n: this.matchSelectionLimit}));
@@ -877,6 +1012,7 @@ document.addEventListener("alpine:init", () => {
         draft.sources.push({path, info:null, loading:true, error:"", steamid:draft.steamid});
         added.push(draft.sources.at(-1));
       }
+      this.alignSources(draft, rank, false);
       await Promise.all(added.map(src => this.inspectReelSource(src, draft)));
     },
     inspectReelSource(src, draft=this.reel) {
@@ -1025,6 +1161,20 @@ document.addEventListener("alpine:init", () => {
       const rank = new Map(this.reel.sources.map((x, i) => [x.path, i]));
       return items.sort((a, b) => (rank.get(a.path) - rank.get(b.path)) || a.round - b.round);
     },
+    addHighlights(kept, additions, keepEdits) {
+      const rank = new Map(this.reel.sources.map((s, i) => [s.path, i]));
+      if (!keepEdits) return kept.concat(additions).sort((a,b) => rank.get(a.path) - rank.get(b.path) || a.score - b.score);
+      // A late inspection can add rounds after the user rearranged existing clips.
+      // Insert each new group without sorting the clips the user already placed.
+      const items = kept.slice();
+      for (const source of this.reel.sources) {
+        const group = additions.filter(i => i.path === source.path).sort((a,b) => a.score - b.score);
+        if (!group.length) continue;
+        const last = items.findLastIndex(i => rank.get(i.path) <= rank.get(source.path));
+        items.splice(last + 1, 0, ...group);
+      }
+      return items;
+    },
     // every round of the chosen player(s) in the chosen demos
     get reelCandidates() {
       const out = [];
@@ -1130,9 +1280,8 @@ document.addEventListener("alpine:init", () => {
           const events = candidates.filter(c => c.mode === "duel" || c.k > 0 || (c.mode === "kills_deaths" && c.died));
           this.reel.items = this.sortReelItems(kept.concat(events));
         } else {
-          const byScore = (a, b) => a.score - b.score;
           const suggested = candidates.filter(c => this.reel.weapons?.length || c.k >= 3 || c.clutch >= 1);
-          this.reel.items = changed && this.reel.reordered ? kept.concat(suggested.sort(byScore)) : kept.concat(suggested).sort(byScore);
+          this.reel.items = this.addHighlights(kept, suggested, changed && this.reel.reordered);
         }
       }
       if (!changedPaths) this.reel.reordered = false;
@@ -1165,8 +1314,7 @@ document.addEventListener("alpine:init", () => {
     addReelItem(c) {
       const items = this.reel.items;
       if (this.chronologicalReel) { items.push(c); this.sortReelItems(items); return; }
-      const at = this.reel.reordered ? items.length : items.findIndex(i => i.score > c.score);
-      items.splice(at < 0 ? items.length : at, 0, c);
+      this.reel.items = this.addHighlights(items, [c], this.reel.reordered);
     },
     removeReelItem(i) { this.reel.items.splice(i, 1); },
     moveReelItem(i, d) {
@@ -1820,6 +1968,7 @@ document.addEventListener("alpine:init", () => {
         for (const path of row.aliases || []) aliases[this.folderKey(path)] = this.folderKey(row.path);
       this.demoAliases = aliases;
       this.demos = rows;
+      this.alignDraftsWithLibrary();
     },
     async loadDemos(extract = false) {
       if (!extract && this.libraryRefreshing) return;
@@ -1875,7 +2024,7 @@ document.addEventListener("alpine:init", () => {
         if (!paths.length || this.batchSubmitting) return;
         if (!this.libraryDraft && paths.length === 1) return this.pickDemo(paths[0]);
         if (!this.libraryDraft) this.toggleMatchBatch();
-        if (!r.demos) this.loadDemos();
+        if (!r.demos) await this.loadDemos();
         await this.addSources(paths, this.libraryDraft);
       } catch (e) {
         if (request === this.libraryRequest) this.libraryRefreshing = false;
@@ -1917,7 +2066,12 @@ document.addEventListener("alpine:init", () => {
       this.prefs = await this.post("/api/folder", { which });
       if (which === "demos") this.loadDemos(true);
     },
-    async savePrefs() { this.prefs = await this.post("/api/prefs", this.prefs); },
+    async savePrefs() {
+      // Match order has its own serialized writer. A theme or language save may
+      // still hold an older copy of it from the last background state poll.
+      const {demo_order, ...settings} = this.prefs;
+      this.prefs = await this.post("/api/prefs", settings);
+    },
 
     pickPlayer(p) { this.player = p; },
     get roundList() { return Array.from({ length: this.demo?.rounds || 0 }, (_, i) => i + 1); },
