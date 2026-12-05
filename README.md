@@ -100,7 +100,7 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 
 The sidebar follows your accent color and highlights the current mode with a glass outline. On the match picker, search, add and refresh share a glass bar. As you scroll, its edges bend match names and row dividers passing underneath. In smaller windows, the bar scrolls with the page to leave room for matches. The bottom action bar on the player and highlights screens uses the same effect.
 
-Playback controls in the library, cut editor, recording samples and reference previews also use this finish. The effect is drawn in the desktop interface. Exported MP4s keep their original picture. Both themes use a frosted finish when SVG refraction is unavailable and a solid background when reduced transparency is requested.
+Playback controls in the library, cut editor, recording samples and reference previews also use this finish. The timecode uses the same foreground color as the icons in both themes. The effect is drawn in the desktop interface. Exported MP4s keep their original picture. Controls use a frosted finish when SVG refraction is unavailable and a solid background when reduced transparency is requested.
 
 Move the pointer over a playing video or use Tab to bring its controls back. Drag the timeline to seek. With the player focused, Space or K plays and pauses, the left and right arrows jump five seconds, M toggles mute and F toggles full screen. When a button has focus, Space activates that button.
 
