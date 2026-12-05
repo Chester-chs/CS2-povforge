@@ -1,0 +1,131 @@
+import json
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+from povforge import cdp
+from povforge.gui import server
+from test_gui import FakeJob
+from test_gui_security import http_app, session_token
+from test_workspace_browser import clutch_site, workspace_site
+
+
+def test_twelve_full_matches_queue_together_and_survive_restart(http_app, tmp_path):
+    app, _, authority, request = http_app
+    store = tmp_path / 'queue.json'
+    app.job = FakeJob()
+    app.queue = server.Queue(app.job, app.prefs, store=store)
+    rows = []
+    for i in range(12):
+        demo = tmp_path / f'match-{i}.dem'
+        demo.touch()
+        rows.append({'path': str(demo), 'steamid': str(i + 1), 'name': f'Player {i}', 'map': 'Mirage'})
+    headers = {'Origin': 'http://' + authority, 'X-Povforge-Token': session_token(request)}
+    url = '/api/queue/add-matches'
+    batch = {'matches': rows, 'batch_id': str(uuid4())}
+    assert request(url, 'POST', {}, json.dumps(batch))[0] == 403
+    for invalid in ({**rows[-1], 'steamid': ''}, rows[0]):
+        bad = {**batch, 'matches': rows[:-1] + [invalid]}
+        assert request(url, 'POST', headers, json.dumps(bad))[0] == 400
+        assert app.queue.snapshot()['items'] == []
+        assert not app.job.started
+    status, payload = request(url, 'POST', headers, json.dumps(batch))
+    assert status == 200, payload
+    items = json.loads(payload)['queue']['items']
+    assert [item['path'] for item in items] == [r['path'] for r in rows]
+    assert all(item['kind'] == 'match' and item['rounds'] == [] for item in items)
+    assert app.job.started == ['Player 0']
+    app.job = FakeJob()
+    app.queue = server.Queue(app.job, app.prefs, store=store)
+    assert request(url, 'POST', headers, json.dumps(batch))[0] == 200
+    assert len(app.queue.snapshot()['items']) == 12
+    app.queue.resume()
+    for _ in rows:
+        app.job.finish()
+    assert app.job.started == [r['name'] for r in rows]
+
+
+def test_picker_remembers_files_and_folders_across_restarts(http_app, tmp_path, monkeypatch):
+    app, _, authority, request = http_app
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path / 'state'))
+    app.prefs = server.load_prefs()
+    app.prefs['demo_folders'] = []
+    files = []
+    for i in range(12):
+        folder = tmp_path / f'match-{i}'
+        folder.mkdir()
+        demo = folder / 'game.dem'
+        demo.touch()
+        files.append(str(demo))
+    headers = {'Origin': 'http://' + authority, 'X-Povforge-Token': session_token(request)}
+    monkeypatch.setattr(server, 'pick_file', lambda initial, *, multiple: files if multiple else None)
+    status, body = request('/api/browse', 'POST', headers, json.dumps({'multiple': True}))
+    assert status == 200, body
+    assert json.loads(body)['paths'] == files
+    app.prefs = server.load_prefs()
+    assert {row['path'] for row in json.loads(request('/api/demos')[1])} == set(files)
+    for file in files:
+        monkeypatch.setattr(server, 'pick_folder', lambda initial: str(Path(file).parent))
+        assert request('/api/folder', 'POST', headers, json.dumps({'which': 'demos'}))[0] == 200
+    assert len(server.load_prefs()['demo_folders']) == 12
+    assert len(json.loads(request('/api/demos')[1])) == 12
+
+
+def test_clutches_allow_the_same_round_number_in_twelve_matches(tmp_path):
+    store = tmp_path / 'queue.json'
+    queue = server.Queue(FakeJob(), {}, store=store)
+    rows = [{'demo': f'match-{i}.dem', 'mode': 'coop', 'round': 7,
+             'steamid': '1', 'teammate': '2', 'switches': []} for i in range(12)]
+    queue.add_reel('Twelve clutches', rows)
+    restored, = server.Queue(FakeJob(), {}, store=store).snapshot()['items']
+    assert [row['demo'] for row in restored['reel']] == [row['demo'] for row in rows]
+    with pytest.raises(ValueError):
+        queue.add_reel('Same round twice', [*rows, rows[-1]])
+    with pytest.raises(ValueError):
+        queue.add_reel('Mixed modes', [*rows, {'mode': 'kills', 'demo': 'other.dem', 'round': 1, 'steamid': '1'}])
+
+
+@pytest.mark.skipif(cdp.find_browser() is None, reason='Edge/Chrome required')
+def test_twelve_matches_from_sidebar_to_recording_requests(clutch_site):
+    url, state = clutch_site
+    paths = [f'C:/Demos/match-{i:02}.dem' for i in range(1, 13)]
+    state['demos'] = [{'path': path, 'name': path.split('/')[-1], 'map': 'Dust2'} for path in paths]
+    state['picked'] = [*paths, paths[-1]]
+    with cdp.Browser(size=(1264, 812)) as browser:
+        page = browser.page()
+        try:
+            page.call('Page.enable')
+            page.call('Page.navigate', url=url)
+            assert page.wait_for("document.querySelectorAll('.demo-card').length === 12", 15)
+            page.evaluate("window.app=Alpine.$data(document.body); window.clickMode=label=>Array.from(document.querySelectorAll('.modes button')).find(b=>b.textContent.trim()===label).click()")
+            page.evaluate("document.querySelector('.match-batch-toggle')?.click()")
+            assert page.wait_for("document.querySelector('.match-batch-toggle')?.getAttribute('aria-pressed')==='true'", 3)
+            page.evaluate("document.querySelectorAll('.demo-card').forEach(b=>b.click())")
+            assert page.wait_for("document.querySelectorAll('.batch-player').length===12 && document.querySelector('.batch-common')?.options.length>1", 8)
+            page.evaluate("let common=document.querySelector('.batch-common'); common.value='a'; common.dispatchEvent(new Event('change',{bubbles:true}))")
+            assert page.wait_for("document.querySelector('.queue-matches')?.disabled===false", 8)
+            page.evaluate("document.querySelector('.queue-matches').click()")
+            assert page.wait_for("!document.querySelector('.queue-matches')?.checkVisibility()", 5)
+            assert [row['path'] for row in state['submitted'][0]['matches']] == paths
+            assert all(row['steamid'] == 'a' for row in state['submitted'][0]['matches'])
+            for label, mode in [('Demo击杀视角', 'kill_events'), ('Demo击杀和死亡视角', 'kills_deaths'),
+                                ('高光集锦', 'kills'), ('残局配合', 'coop')]:
+                page.evaluate(f"clickMode({json.dumps(label)})")
+                if mode == 'kill_events':
+                    page.evaluate("document.querySelector('.library-head button').click()")
+                    assert page.wait_for("app.reel.sources.length === 12", 8)
+                    page.evaluate("document.querySelector('.library-bottom .primary').click()")
+                assert page.wait_for("app.reel.sources.length===12 && app.reel.sources.every(s=>s.info && !s.loading)", 10)
+                if mode == 'coop':
+                    assert page.wait_for("document.querySelectorAll('.coop-round-pick').length===12", 5)
+                    labels = page.evaluate("Array.from(document.querySelectorAll('.coop-round-pick'),el=>el.innerText)")
+                    assert len(set(labels)) == 12
+                    page.evaluate("document.querySelectorAll('.coop-round-pick input').forEach(b=>b.click())")
+                assert page.wait_for("!app.reelWhyNot && new Set(app.reel.items.map(i=>i.path)).size===12", 8)
+                page.evaluate("app.startReel(false)", await_promise=True)
+                rows = state['submitted'][-1]['items']
+                assert list(dict.fromkeys(row['demo'] for row in rows)) == paths
+                assert {row['mode'] for row in rows} == {mode}
+        finally:
+            page.close()

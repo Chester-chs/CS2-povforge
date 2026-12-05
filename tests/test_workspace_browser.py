@@ -64,7 +64,7 @@ def workspace_site():
             if self.path == '/api/state':
                 return self.respond(state)
             if self.path == '/api/demos':
-                return self.respond(demos)
+                return self.respond(state.get('demos', demos))
             if self.path == '/api/library':
                 return self.respond(state.get('library', {'items': [{'path':'C:/Videos/A.mp4','name':'Example clip','players':['Example player'],
                     'maps':['Dust2'],'mode':'kill_events','size':1024,'mtime':1792600000,'duration':20,'missing':False}], 'free_bytes':1000000000}))
@@ -91,7 +91,9 @@ def workspace_site():
             if self.path == '/api/diagnostics/export':
                 state['diagnostic_exports']=state.get('diagnostic_exports',0)+1
                 return self.respond({'path':'C:/Chosen/PovForge-diagnostics.json'})
-            if self.path in ('/api/queue/add','/api/queue/add-reel'):
+            if self.path == '/api/browse':
+                return self.respond({'paths': state.get('picked', [])})
+            if self.path in ('/api/queue/add','/api/queue/add-reel','/api/queue/add-matches'):
                 state.setdefault('submitted',[]).append(body)
                 return self.respond({**state['job'],'queue':state['queue']})
             if self.path == '/api/library/check':
