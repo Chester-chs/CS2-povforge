@@ -65,13 +65,6 @@ html[data-native-frame] body {
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
-.window-buttons::before {
-  content: ''; position: absolute; inset: 4px 4px 4px 0; pointer-events: none;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--group) 30%, transparent);
-  border: 1px solid var(--frame-stroke);
-  box-shadow: inset 0 1px 0 var(--frame-highlight), 0 2px 4px rgb(17 23 38 / .11);
-}
 .window-buttons button {
   position: relative; display: grid; place-items: center;
   width: 46px; padding: 0; border: 0; background: transparent; color: var(--label);
@@ -127,6 +120,6 @@ html[data-native-frame] body {
 @media (forced-colors: active) {
   html[data-native-frame] body { background: Canvas; }
   .window-caption::before { content: none; }
-  [data-native-frame] .workspace-frame, .window-caption .caption-lens, .window-buttons::before { border-color: ButtonBorder; box-shadow: none; }
+  [data-native-frame] .workspace-frame, .window-caption .caption-lens { border-color: ButtonBorder; box-shadow: none; }
   .window-buttons button:hover, [data-max-hover] [data-window-maximize] { outline: 1px solid Highlight; outline-offset: -4px; }
 }

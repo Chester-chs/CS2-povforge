@@ -31,6 +31,12 @@ def test_window_controls_require_native_frame_and_keep_inner_corners(workspace_s
                 };
             """)
             assert page.wait_for("bar.checkVisibility() && maxButton.title==='最大化'", 5)
+            assert page.evaluate("bar.querySelectorAll('.glass-surface').length") == 1
+            assert page.evaluate("""(()=>{
+                const group=bar.querySelector('.window-buttons');
+                return getComputedStyle(group).backgroundColor==='rgba(0, 0, 0, 0)' &&
+                    getComputedStyle(group,'::before').content==='none';
+            })()""")
             assert page.wait_for("""(()=>{const logo=bar.querySelector('.window-drag img');
                 return logo.complete && logo.naturalWidth>0 &&
                     document.fonts.check('italic 700 19px "Barlow Semi Condensed"')})()""", 5)

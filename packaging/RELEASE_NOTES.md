@@ -1,9 +1,9 @@
-## PovForge v0.26.2
+## PovForge v0.26.3
 
-### Windows 应用图标
+### Windows 标题栏
 
-桌面快捷方式、开始菜单、任务栏和安装程序现在都使用标题栏的橙红色 P 标志。「关于」和更新窗口也采用相同标志。
+最小化、最大化和关闭按钮现在直接显示在同一层玻璃标题栏上。鼠标悬停或键盘聚焦时，仅高亮对应按钮。
 
-### Windows app icon
+### Windows title bar
 
-The desktop shortcut, Start menu entry, taskbar button and installer now use the red-orange P from the title bar. The same mark appears in the About and update dialogs.
+The minimize, maximize and close buttons now sit directly on the glass title bar. Each button highlights individually on hover or keyboard focus.
