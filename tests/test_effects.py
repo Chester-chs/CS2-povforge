@@ -12,6 +12,26 @@ FFMPEG = shutil.which("ffmpeg")
 needs_ffmpeg = pytest.mark.skipif(FFMPEG is None, reason="needs FFmpeg")
 
 
+@needs_ffmpeg
+@pytest.mark.parametrize("zoom,shake,bars", [(True, False, False), (False, True, False),
+                                              (False, False, True), (True, True, True)])
+def test_highlight_effects_keep_the_top_left_hud_visible(zoom, shake, bars):
+    import numpy as np
+
+    size, fps = (320, 180), 30
+    # A bright HUD marker just inside the top-left edge on a dark game frame.
+    source = "color=c=black:s=320x180:r=30:d=1,drawbox=x=4:y=3:w=8:h=8:c=white:t=fill"
+    filters = [E.zoom_shake_filter([0.4], zoom, shake, size, fps)]
+    if bars:
+        filters.append(E.letterbox_filter(size))
+    pixels = subprocess.check_output([
+        FFMPEG, "-v", "error", "-f", "lavfi", "-i", source, "-vf", ",".join(filter(None, filters)),
+        "-frames:v", "30", "-pix_fmt", "gray", "-f", "rawvideo", "-",
+    ])
+    frames = np.frombuffer(pixels, np.uint8).reshape((30, size[1], size[0]))
+    assert ((frames[:, :60, :100] > 180).sum(axis=(1, 2)) >= 24).all()
+
+
 # --- settings -----------------------------------------------------------------
 
 def test_normalize_fills_in_and_clamps():
