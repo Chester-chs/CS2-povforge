@@ -284,16 +284,12 @@ def zoom_shake_filter(kills: list[float], zoom: bool, shake: bool, size: tuple[i
     if zoom:
         z_terms.append(f"{ZOOM_AMOUNT}*min(1,{_pulse_sum(kills, 'it', 0.06, 0.22)})")
     env = f"min(1,{_after_sum(kills, 'it', 0.14)})"
-    dx = dy = "0"
     if shake:
-        z_terms.append(f"{2.6 * SHAKE_AMOUNT:.4f}*{env}")
-        dx = f"iw*{SHAKE_AMOUNT}*{env}*sin(2*PI*31*it)"
-        dy = f"ih*{SHAKE_AMOUNT * 0.7:.4f}*{env}*sin(2*PI*23*it+1)"
+        # Oscillate the scale to jolt the gameplay around the fixed HUD corner.
+        z_terms.append(f"{2.6 * SHAKE_AMOUNT:.4f}*{env}*(1+0.35*sin(2*PI*23*it))")
     z = "1+" + "+".join(z_terms)
-    x = f"clip(iw/2-iw/zoom/2+{dx},0,iw-iw/zoom)"
-    y = f"clip(ih/2-ih/zoom/2+{dy},0,ih-ih/zoom)"
     w, h = size
-    return f"zoompan=z='{z}':x='{x}':y='{y}':d=1:s={w}x{h}:fps={fps}"
+    return f"zoompan=z='{z}':x=0:y=0:d=1:s={w}x{h}:fps={fps}"
 
 
 def flash_filter(kills: list[float]) -> str:
@@ -323,11 +319,14 @@ def grade_filter(fx: dict, source_stats: dict | None = None) -> str:
     return out
 
 
-def letterbox_filter(size: tuple[int, int]) -> str:
+def letterbox_filter(size: tuple[int, int], *, gameplay: bool = True) -> str:
     w, h = size
     bar = int(round(h * (1 - (w / h) / 2.35) / 2 / 2)) * 2      # 2.35:1, even number of rows
     if bar <= 0:
         return ""
+    if gameplay:
+        # Fit the complete game frame inside the matte so it also contains the HUD.
+        return f"scale=-2:{h - 2 * bar},pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
     return (f"drawbox=x=0:y=0:w=iw:h={bar}:color=black:t=fill,"
             f"drawbox=x=0:y=ih-{bar}:w=iw:h={bar}:color=black:t=fill")
 
@@ -446,8 +445,7 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
         vf.append(f"setpts='{setpts_expr(parts)}'")
     vf.append(f"fps={fps}")
     for f in (zoom_shake_filter(kt, fx["kill_zoom"], fx["kill_shake"], size, fps),
-              flash_filter(kt if fx["kill_flash"] else []), grade,
-              letterbox_filter(size) if fx["letterbox"] else ""):
+              flash_filter(kt if fx["kill_flash"] else []), grade):
         if f:
             vf.append(f)
     if freeze:
@@ -455,6 +453,9 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
     if fx["kill_counter"]:
         times = [mapped(k, parts) for k in m.kills if 0 <= k < m.length]
         vf.extend(_counter_filters(initial_kills, times, fps, h))
+    matte = letterbox_filter(size) if fx["letterbox"] else ""
+    if matte:
+        vf.append(matte)
     if first and fx["intro"] == "fade":
         vf.append("fade=t=in:st=0:d=0.6")
     if last and fx["outro"] in ("fade", "freeze"):
@@ -493,8 +494,9 @@ def render_card(image: Path, seconds: float, out: Path, size: tuple[int, int], f
                 head: float, tail: float, fade_in: bool, fade_out: bool, letterbox: bool) -> Rendered:
     w, h = size
     vf = [f"scale={w}:{h},setsar=1,fps={fps}"]
-    if letterbox:
-        vf.append(letterbox_filter(size))
+    matte = letterbox_filter(size, gameplay=False) if letterbox else ""
+    if matte:
+        vf.append(matte)
     if fade_in:
         vf.append("fade=t=in:st=0:d=0.5")
     if fade_out:

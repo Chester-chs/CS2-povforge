@@ -1,9 +1,9 @@
-## PovForge v0.26.3
+## PovForge v0.26.4
 
-### Windows 标题栏
+### 录制保留游戏小地图
 
-最小化、最大化和关闭按钮现在直接显示在同一层玻璃标题栏上。鼠标悬停或键盘聚焦时，仅高亮对应按钮。
+高光集锦、击杀、死亡、对手回放及其他录制模式现在自动保留 CS2 自带的小地图。旧预设同样生效。重新录制旧成片时，POVForge 会从原 Demo 补录缺少新版雷达标记的片段。电影黑边和击杀缩放也会为左上角雷达留出空间。
 
-### Windows title bar
+### Native radar in recordings
 
-The minimize, maximize and close buttons now sit directly on the glass title bar. Each button highlights individually on hover or keyboard focus.
+Highlights, kills, deaths, opponent replays and the other recording modes now capture CS2’s own radar automatically, including with older presets. When you record an older video again, POVForge recaptures footage without the new radar marker from the original demo. Cinema bars and kill zoom also keep the radar in view.

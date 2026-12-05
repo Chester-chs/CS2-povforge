@@ -108,6 +108,9 @@ def test_each_player_and_rewind_has_an_isolated_native_capture(tmp_path, monkeyp
     def record(plan, job, settings, ffmpeg, *, extra_shots, shots_only, movie):
         shot, = extra_shots
         assert shots_only and movie.folder.parent == job
+        setup = hlae.build_job(plan, [], job / "raw", settings, extra_shots=[shot])
+        assert [c for c in setup["setup"] if c.startswith("cl_drawhud_force_radar ")] == ["cl_drawhud_force_radar 1"]
+        assert "cl_drawhud_force_radar 1" in setup["captureHud"]
         calls.append((settings, movie, shot))
         (job / "shots").mkdir()
         (job / "shots/manifest.json").write_text(json.dumps({

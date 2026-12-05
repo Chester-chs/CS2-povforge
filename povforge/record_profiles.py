@@ -2,7 +2,7 @@
 import copy
 
 MODES = ('match', 'kill_events', 'kills_deaths', 'duel', 'coop', 'kills')
-FLAGS = ('intro', 'minimap', 'keyboard', 'show_enemies', 'upload', 'check_video')
+FLAGS = ('intro', 'keyboard', 'upload', 'check_video')
 RATES = (24, 30, 60, 120, 144, 240)
 
 

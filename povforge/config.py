@@ -13,7 +13,7 @@ from .planner import PlanOptions
 
 @dataclass
 class OverlaySettings:
-    minimap: bool = True
+    minimap: bool = True             # draw a map on placeholder previews; game captures include native radar
     minimap_size: int = 360          # pixels at 1080p; scaled with output height
     show_enemies: bool = False
     keyboard: bool = True

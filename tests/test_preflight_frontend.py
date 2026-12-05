@@ -45,6 +45,8 @@ info.recording_details.events.push({round:1,tick:180,time:18,attacker:'a',victim
 assert.doesNotMatch(app.weaponSummary(app.reel.items[0]),/Kills：[^；]*World/,'suicide is a death, not a kill');
 app.libraryVideos=Array.from({length:3},()=>({missing:false,duration:20,elapsed:80,size:20000000,
  profile:{mode:'kill_events',fps:60,minimap:false}}));
+assert.match(app.estimateResources({seconds:20},'kill_events'),/after 3/,'ignore older footage with an unknown radar setup');
+app.libraryVideos.forEach(v=>{v.profile.native_radar=true;});
 assert.match(app.estimateResources({seconds:20},'kill_events'),/1:04–1:36/);
 app.prefs.record_fps=144;assert.match(app.estimateResources({seconds:20},'kill_events'),/after 3/);
 '''

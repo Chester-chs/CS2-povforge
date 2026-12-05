@@ -182,6 +182,8 @@
 
 	function startRecording(c) {
 		verifiedEnd = null;
+		// Apply the capture HUD after the seek and observer change, once per take.
+		for (const cmd of JOB.captureHud) mirv.exec(cmd);
 		mirv.exec('mirv_streams record name "' + JOB.outDir + '/' + c.id + '"');
 		mirv.exec('mirv_streams record start');
 		log('START ' + c.id + ' tick=' + exactTick().toFixed(3));

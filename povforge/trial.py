@@ -226,7 +226,7 @@ def run_match(cfg, source, player_query, rounds, placeholder=False):
             names = ('plan.json', 'positions.pkl', 'keys.pkl', 'hud.pkl', 'utility.pkl', 'kills.json',
                      'highlights.json', 'victims.json', 'event-index.json', pipeline.FRAG_INDEX_VERSION)
             if not cached:
-                names += ('recorded.json',)
+                names += ('recorded.json', 'record-quality.json')
             for name in names:
                 old = job / name
                 if old.is_file():

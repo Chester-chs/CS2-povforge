@@ -239,11 +239,11 @@ def test_old_kill_pov_clips_only_recapture_round_missing_death(tmp_path, monkeyp
     demo=tmp_path/'test.dem'
     demo.write_bytes(b'demo')
     cfg=Config(output_dir=tmp_path/'output')
-    cfg.overlay.minimap=False  # Legacy fixtures were captured with the native radar hidden.
     data=sample()
     data.deaths=[Death(70,'b','a','awp'),Death(118,'a','c','ak47'),Death(300,'b','a','awp')]
     def job(name,segments):
         path=pipeline.work_root(cfg)/name
+        pipeline.hlae.prepare_quality_cache(path, cfg.record)
         (path/'clips').mkdir(parents=True)
         plan=Plan(str(demo),'de_test',10,Player('a','A'),segments)
         (path/'plan.json').write_text(json.dumps(plan.to_dict()))
@@ -253,7 +253,7 @@ def test_old_kill_pov_clips_only_recapture_round_missing_death(tmp_path, monkeyp
     old,_=job('old',[Segment(1,0,110,'death'),Segment(2,210,345,'round_end')])
     stat=demo.stat()
     (old/'source.json').write_text(json.dumps(dict(demo=str(demo),size=stat.st_size,mtime=stat.st_mtime,
-        player='a',suffix='events',plan_options=asdict(cfg.plan))))
+        player='a',suffix='events-native',plan_options=asdict(cfg.plan))))
     new=pipeline.work_root(cfg)/'new'
     monkeypatch.setattr(reel_events,'load_sources',lambda *a:{str(demo):(data,{})})
     monkeypatch.setattr(reel_events,'probe',lambda *a:SimpleNamespace(duration=20,frames=1200,fps=60))

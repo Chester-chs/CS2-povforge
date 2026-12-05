@@ -64,6 +64,7 @@ def test_unavailable_death_index_preserves_a_take_for_resume(tmp_path, monkeypat
     plan = plan_at(tmp_path)
     fake_game(tmp_path, monkeypatch)
     job = tmp_path / "job"
+    hlae.prepare_quality_cache(job, hlae.RecordSettings())
     take = job / "raw/r01/take0000/video.mp4"
     take.parent.mkdir(parents=True)
     take.write_bytes(b"recorded frames")
@@ -371,6 +372,7 @@ def test_interrupted_raw_take_is_discarded_and_rerecorded(tmp_path, monkeypatch,
     plan = plan_at(tmp_path)
     state, *_ = fake_game(tmp_path, monkeypatch)
     job = tmp_path / "job"
+    hlae.prepare_quality_cache(job, hlae.RecordSettings())
     take = job / "raw" / "r01" / "take0000"
     take.mkdir(parents=True)
     (take / "video.mp4").write_bytes(b"old interrupted recording")
@@ -405,6 +407,7 @@ def test_complete_ordinary_raw_take_can_resume_without_launch(tmp_path, monkeypa
     plan = plan_at(tmp_path)
     state, *_ = fake_game(tmp_path, monkeypatch)
     job = tmp_path / "job"
+    hlae.prepare_quality_cache(job, hlae.RecordSettings())
     take = job / "raw" / "r01" / "take0000"
     take.mkdir(parents=True)
     (take / "video.mp4").write_bytes(b"complete recording")
@@ -421,6 +424,7 @@ def test_output_permission_error_preserves_complete_raw_take(tmp_path, monkeypat
     plan = plan_at(tmp_path)
     state, *_ = fake_game(tmp_path, monkeypatch)
     job = tmp_path / 'job'
+    hlae.prepare_quality_cache(job, hlae.RecordSettings())
     take = job / 'raw/r01/take0000'
     take.mkdir(parents=True)
     video = take / 'video.mp4'

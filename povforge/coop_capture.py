@@ -62,7 +62,7 @@ def player_profile(settings, sid, name):
     original = saved.get("commands") or found.get("commands") or reference_look.get("commands", [])
     allowed = [c for c in original if isinstance(c, str) and hlae.LOOK_COMMAND.fullmatch(c)
                and c.split()[0] in allow]
-    return width, height, scale, allowed + commands + ["cl_show_observer_crosshair 2", "cl_drawhud_force_radar 0"], video
+    return width, height, scale, allowed + commands + ["cl_show_observer_crosshair 2"], video
 
 
 VIEW_FIELDS = {"viewmodel_fov": (54, 68), "viewmodel_offset_x": (-2.5, 2.5),

@@ -22,10 +22,25 @@ def test_quality_change_preserves_old_takes_without_reusing_them(tmp_path):
     assert (job / 'clips' / 'clip_000.mp4').read_bytes() == b'new take'
 
 
-def test_legacy_default_quality_remains_reusable(tmp_path):
-    assert hlae.quality_matches(tmp_path, hlae.RecordSettings())
-    hlae.prepare_quality_cache(tmp_path, hlae.RecordSettings())
-    assert json.loads((tmp_path / 'record-quality.json').read_text()) == {'width': 1920, 'height': 1080, 'fps': 60}
+def test_legacy_and_startup_only_radar_takes_require_new_footage(tmp_path):
+    settings = hlae.RecordSettings()
+    assert not hlae.quality_matches(tmp_path, settings)
+    (tmp_path / 'record-quality.json').write_text(json.dumps(
+        {'width': 1920, 'height': 1080, 'fps': 60, 'native_radar': True}))
+    paths = ('clips/clip_000.mp4', 'shots/victim.mp4', 'parts/part_000.mp4',
+             'overlays/r01.mov', 'shot-cuts.json')
+    for name in paths:
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b'old')
+    assert not hlae.quality_matches(tmp_path, settings)
+    hlae.prepare_quality_cache(tmp_path, settings)
+    archive, = (tmp_path / 'previous-quality').iterdir()
+    for name in paths:
+        assert (archive / name).read_bytes() == b'old'
+        assert not (tmp_path / name).exists()
+    assert hlae.quality_matches(tmp_path, settings)
+    assert not hlae.quality_matches(tmp_path, settings, placeholder=True)
 
 
 def test_corrupt_quality_metadata_is_not_reused(tmp_path):

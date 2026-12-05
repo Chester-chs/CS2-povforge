@@ -34,6 +34,7 @@ from .model import Plan, Segment
 
 CFG_NAME = "povforge_job"
 _MUX_VERSION = 2  # Preserve all video frames when the recorded WAV ends early.
+_NATIVE_RADAR_VERSION = 2  # Earlier takes requested radar only before loading the demo.
 
 
 @dataclass
@@ -47,7 +48,7 @@ class RecordSettings:
     video_options: str = "-c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 16"
     preroll_seconds: float = 2.0  # time spent at the clip start before recording
     spec_mode: str = ""           # optional spec_mode value, if a CS2 update needs it
-    game_hud: str = "full"        # full = keep CS2's own HUD; killfeed = only the kill feed, povforge draws a HUD
+    game_hud: str = "full"        # killfeed keeps the native radar and kill notices alongside a drawn HUD
     extra_setup: str = ""         # extra console commands, separated by ;
     timeout_factor: float = 3.0   # give up after this many times the video length (+10 min)
     player_hud: bool = False      # try cl_spec_stats 0 (on its own it doesn't replace the spectator card)
@@ -61,10 +62,11 @@ class RecordSettings:
     game_height: int = 0
     fit: str = "stretch"          # stretch | pad
     look_commands: list = field(default_factory=list)
-    native_radar: bool | None = None  # solo event reels explicitly select CS2's radar during capture
+    native_radar: bool = True     # Accepted in older TOML files; every new take includes CS2's radar.
 
     def limit_output(self) -> None:
         from .media import bounded_size, bounded_fps
+        self.native_radar = True
         self.width, self.height = bounded_size(self.width, self.height)
         self.fps = int(bounded_fps(self.fps))
         if self.game_width and self.game_height:
@@ -110,37 +112,36 @@ def for_player(s: RecordSettings, steamid: str, crosshair_code: str = "") -> Rec
 
 # --- finding things -------------------------------------------------------------
 
-def quality_key(settings: RecordSettings) -> dict:
-    """What a take's picture depends on. Plain takes keep the legacy keys."""
+def quality_key(settings: RecordSettings, *, placeholder: bool = False) -> dict:
+    """Picture settings and capture method required to reuse this take."""
     key = {"width": settings.width, "height": settings.height, "fps": settings.fps}
-    if settings.native_radar:
-        key["native_radar"] = True
+    if placeholder:
+        key["placeholder"] = True
+    else:
+        key["native_radar"] = _NATIVE_RADAR_VERSION
     if settings.game_width or settings.look_commands or settings.player_look:
         key["look"] = {"game": list(game_size(settings)), "fit": settings.fit,
                        "commands": list(settings.look_commands), "player_look": settings.player_look}
     return key
 
 
-def quality_matches(job: Path, settings: RecordSettings) -> bool:
-    """Legacy takes were produced with the former 1080p/60 defaults."""
-    metadata = job / "record-quality.json"
-    previous = {"width": 1920, "height": 1080, "fps": 60}
-    if metadata.exists():
-        try:
-            previous = json.loads(metadata.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-    return previous == quality_key(settings)
+def quality_matches(job: Path, settings: RecordSettings, *, placeholder: bool = False) -> bool:
+    try:
+        previous = json.loads((job / "record-quality.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return previous == quality_key(settings, placeholder=placeholder)
 
 
-def prepare_quality_cache(job: Path, settings: RecordSettings) -> None:
+def prepare_quality_cache(job: Path, settings: RecordSettings, *, placeholder: bool = False) -> None:
     """Keep analysis, but move incompatible takes aside before a new recording."""
     job.mkdir(parents=True, exist_ok=True)
-    if not quality_matches(job, settings):
+    if not quality_matches(job, settings, placeholder=placeholder):
         archive = job / "previous-quality" / str(time.time_ns())
         if job.resolve() not in archive.resolve().parents:
             raise ValueError("Recording archive path escapes the job folder")
-        for name in ("clips", "raw", "recorded.json", "cs2_console.log"):
+        for name in ("clips", "raw", "shots", "parts", "overlays", "recorded.json",
+                     "shot-cuts.json", "cs2_console.log", "record-quality.json"):
             source = job / name
             if source.exists():
                 if source.resolve().parent != job.resolve():
@@ -149,7 +150,7 @@ def prepare_quality_cache(job: Path, settings: RecordSettings) -> None:
                 source.replace(archive / name)
     metadata = job / "record-quality.json"
     temp = metadata.with_suffix(".tmp")
-    temp.write_text(json.dumps(quality_key(settings)), encoding="utf-8")
+    temp.write_text(json.dumps(quality_key(settings, placeholder=placeholder)), encoding="utf-8")
     temp.replace(metadata)
 
 def find_hlae(s: RecordSettings) -> Path:
@@ -290,14 +291,17 @@ def clip_id(seg: Segment) -> str:
     return f"r{seg.round_number:02d}"
 
 
+def _capture_hud(s: RecordSettings) -> list[str]:
+    return ["cl_drawhud 1", f"cl_draw_only_deathnotices {int(s.game_hud == 'killfeed')}",
+            "cl_drawhud_force_radar 1"]
+
+
 def setup_commands(s: RecordSettings) -> list[str]:
     s.limit_output()
     cmds = [
         "sv_cheats 1",
         "demo_timescale 1",
         "demo_ui_mode 0",                       # no demo playback bar
-        f"cl_draw_only_deathnotices {1 if s.game_hud == 'killfeed' else 0}",
-        *(["cl_drawhud_force_radar -1"] if s.native_radar is None else []),
         "spec_show_xray 0",
         "mp_display_kill_assists 1",
         "cl_demo_predict 1",
@@ -319,9 +323,7 @@ def setup_commands(s: RecordSettings) -> list[str]:
     ]
     cmds += [c.strip() for c in s.extra_setup.split(";") if c.strip()]
     cmds += [c for c in s.look_commands if LOOK_COMMAND.fullmatch(c)]
-    if s.native_radar is not None:
-        cmds.append(f"cl_drawhud_force_radar {1 if s.native_radar else -1}")
-    return cmds
+    return cmds + _capture_hud(s)
 
 
 def _validated_shots(extra_shots: list[dict] | None) -> list[dict]:
@@ -386,6 +388,7 @@ def build_job(plan: Plan, segments: list[Segment], raw_dir: Path, s: RecordSetti
         "prerollTicks": int(round(s.preroll_seconds * plan.tickrate)),
         "specMode": s.spec_mode,
         "setup": setup,
+        "captureHud": _capture_hud(s),
         "frameStage": 12,          # FRAME_RENDER_PASS in CS2 (HLAE docs)
         "bootFrames": 300,
         "loadTimeoutFrames": 20000,
@@ -618,8 +621,6 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         demo = Path(plan.demo_path)
         stat = demo.stat()
         capture_settings = asdict(s)
-        if not s.native_radar:
-            capture_settings.pop("native_radar")  # Keep existing hidden-radar and clutch shot signatures.
         identity = {"demo": str(demo.resolve()), "size": stat.st_size, "mtime": stat.st_mtime_ns,
                     "tickrate": plan.tickrate, "settings": capture_settings, "mux_version": _MUX_VERSION,
                     "director": hashlib.sha256(Path(__file__).with_name("director.js").read_bytes()).hexdigest()}

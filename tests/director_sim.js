@@ -12,6 +12,7 @@ function runScenario(name, opts) {
 	const job = Object.assign({
 		player: 'donk666', steamid: '76561198386265483', demo: 'D:/demos/x.dem', outDir: 'D:/out',
 		tickrate: 64, prerollTicks: 128, specMode: '', setup: ['sv_cheats 1'], frameStage: 12,
+		captureHud: ['cl_drawhud 1', 'cl_draw_only_deathnotices 0', 'cl_drawhud_force_radar 1'],
 		bootFrames: 5, loadTimeoutFrames: 500, seekRetryFrames: 50, finishFrames: 3, quitWhenDone: true,
 		clips: [{ id: 'r01', start: 1000, end: 1300 }, { id: 'r02', start: 2000, end: 2200 }],
 	}, opts.job || {});
@@ -21,7 +22,7 @@ function runScenario(name, opts) {
 		observed: opts.observed || 2, recording: null, takes: [], log: [], cmds: [], quit: false,
 		seekWorks: opts.seekWorks !== false, stage: opts.stage === undefined ? 12 : opts.stage,
 		loadFrames: 0,
-		mode: opts.mode || 2, hud: 1, recordId: null, views: [], viewListener: null, cameraReadTicks: [],
+		mode: opts.mode || 2, hud: 1, radar: -1, recordId: null, views: [], viewListener: null, cameraReadTicks: [],
 	};
 	// entity 7 is donk's controller; 2 and 3 are other players
 	const controllers = { 2: '111', 3: '222', 7: job.steamid };
@@ -46,12 +47,16 @@ function runScenario(name, opts) {
 			game.cmds.push(c);
 			let m;
 			if ((m = c.match(/^playdemo "(.*)"$/))) { game.loadFrames = 20; }
-			else if ((m = c.match(/^demo_gototick (\d+)$/))) { if (game.seekWorks) game.tick = Number(m[1]); }
+			else if ((m = c.match(/^demo_gototick (\d+)$/))) {
+				if (game.seekWorks) game.tick = Number(m[1]);
+				if (opts.resetHud) { game.hud = 0; game.radar = -1; }
+			}
 			else if ((m = c.match(/^spec_player (\d+)$/))) {
 				if (game.tick >= (opts.rejectSpecBefore || 0)) game.observed = Number(m[1]);
 			}
 			else if ((m = c.match(/^spec_mode (\d+)$/))) { game.mode = Number(m[1]); }
 			else if ((m = c.match(/^cl_drawhud (\d+)$/))) { game.hud = Number(m[1]); }
+			else if ((m = c.match(/^cl_drawhud_force_radar (-?\d+)$/))) { game.radar = Number(m[1]); }
 			else if ((m = c.match(/^mirv_streams record name ".*\/([^/]+)"$/))) { game.recordId = m[1]; }
 			else if (c === 'mirv_streams record start') { game.recording = { id: game.recordId, start: game.tick, frames: 0, views: [] }; }
 			else if (c === 'mirv_streams record end') { if (game.recording) game.takes.push(game.recording); game.recording = null; }
@@ -92,6 +97,7 @@ function runScenario(name, opts) {
 			game.tick++;
 			if (game.recording) {
 				game.recording.frames++;
+				if (game.radar !== 1) game.recording.hiddenRadar = true;
 				const clip = job.clips.find((c) => c.id === game.recording.id);
 				const target = Object.keys(controllers).find((i) => controllers[i] === (clip.steamid || job.steamid));
 				if (game.observed !== Number(target)) game.recording.wrongCam = (game.recording.wrongCam || 0) + 1;
@@ -112,13 +118,16 @@ function check(name, cond, info) {
 
 // 1. normal run
 {
-	const { game } = runScenario('normal', {});
+	const { game } = runScenario('normal', {resetHud:true});
 	check('normal: quits', game.quit, game.log);
 	check('normal: two takes', game.takes.length === 2, game.takes);
 	check('normal: take 1 starts at its tick', game.takes[0] && game.takes[0].start === 1000, game.takes[0]);
 	check('normal: take 1 length', game.takes[0] && game.takes[0].frames === 300, game.takes[0]);
 	check('normal: take 2 starts at its tick', game.takes[1] && game.takes[1].start === 2000, game.takes[1]);
 	check('normal: camera on player while recording', game.takes.every((t) => !t.wrongCam), game.takes);
+	check('normal: each seek and camera lock restores the HUD and radar before capture',
+		game.takes.every(t => !t.wrongMode && !t.hiddenRadar) &&
+		game.cmds.filter(c => c === 'cl_drawhud_force_radar 1').length === 2, game.takes);
 	check('normal: setup and demo loaded', game.cmds.includes('sv_cheats 1') && game.cmds.some((c) => c.startsWith('playdemo')), game.cmds.slice(0, 5));
 	check('normal: START/END logged', game.log.filter((l) => /START|END/.test(l)).length === 4, game.log);
 	check('normal: record name per clip', game.cmds.includes('mirv_streams record name "D:/out/r02"'), game.cmds);
@@ -191,7 +200,7 @@ for (const cam of ['follow','orbit','wide']) {
     const {game} = runScenario('victim after death', {job:{clips:[victim]}, loseTargetAt:1230});
     const take = game.takes[0];
     check('after death: one take that ends when the camera leaves the victim',
-        game.quit && game.takes.length === 1 && take.frames === 230 &&
+        game.quit && game.takes.length === 1 && take.frames === 230 && !take.hiddenRadar &&
         game.log.some(l => l.includes('END victim') && l.includes('why=after_death')) &&
         !game.log.some(l => l.includes('why=camera_error')), game.log);
     const lastTick = game.cmds.lastIndexOf('mirv_streams record start');

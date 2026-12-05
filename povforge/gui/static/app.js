@@ -52,7 +52,7 @@ const TEXT = {
     stylePlain: "不加效果", styleUnsaved: "{name}（未命名）", styleMix: "混搭", mixHelp: "也可以按项挑：每一项都来自你导入过的成片。",
     fromList: "来自 {list}",
     fxCamera: "视角重放",
-    nativeRadar: "游戏原版雷达", nativeRadarHelp: "录下 CS2 自带的小地图。切换后，缺少对应素材的回合会重新录制。",
+    nativeRadarHelp: "所有录制模式均保留 CS2 原版小地图。",
     cameraHelp: "主画面始终使用所选玩家的第一人称视角。",
     cameraVictimAppend: "受害者视角", cameraVictimHelp: "为每次击杀额外录制对手阵亡前 5 秒和倒地后最多 3 秒的画面。观战镜头离开对手时直接接下一段。可在对应击杀后回放，也可统一放在片尾。",
     presetNameLabel: "给这组效果起个名字，存成你的预设", presetSaveRef: "存成预设", presetSaved: "已存为预设「{name}」，以后在上面的预设里直接选。",
@@ -107,8 +107,8 @@ const TEXT = {
     someRounds: "选择回合", won: "胜", change: "更改…", failedTitle: "录制没有完成", notDemo: "这不是 CS2 的 demo 文件（.dem、.dem.zst、.dem.gz）。",
     playerCol: "选手", readyAll: "就绪", notReady: "未就绪", pickTitle: "选择选手", roundsHelp: "点一下选中或取消。小点是击杀数，红线表示这回合阵亡。",
     legendPicked: "要录", optsTitle: "成片内容", recordShort: "开始录制",
-    optIntroHelp: "FACEIT 计分板截图和比赛时间", optMinimapHelp: "左上角雷达和队友位置",
-    optKeyboardHelp: "画面下方显示按键和鼠标", optEnemiesHelp: "雷达上也画出敌人",
+    optIntroHelp: "FACEIT 计分板截图和比赛时间",
+    optKeyboardHelp: "画面下方显示按键和鼠标",
     optHighlightsHelp: "另存一个只有击杀片段的短视频", optUploadHelp: "生成封面图、投稿标题和章节",
     queueTitle: "录制队列", clearDone: "清除已完成", resume: "继续队列", remove: "移除",
     queueIt: "把 {name} 加入队列", addQueue: "加入队列，接着选", queuedNote: "{name} 已加入队列。", nRounds: "{n} 个回合", wholeMatch: "整场",
@@ -136,12 +136,12 @@ const TEXT = {
     pickPlayer: "点一位选手，录他的第一人称视角。", playerPicked: "默认录整场，也可以只选其中几个回合。",
     roundsTitle: "要录的回合", all: "全选", none: "清空",
     legendKill: "这回合的击杀", legendDied: "这回合阵亡",
-    optIntro: "片头", optMinimap: "小地图", optKeyboard: "键鼠显示", optEnemies: "小地图显示敌人",
+    optIntro: "片头", optKeyboard: "键鼠显示",
     saveTo: "保存到", record: "录制 {name} 的 POV",
     needRounds: "至少选一个回合。", needTools: "先下载录制组件（左下角一键下载）。", needCs2: "没找到 CS2。",
     needAntiCheat: "请先彻底退出 {list}（托盘图标 → 退出），它会阻止录制。", needWindows: "录制需要在 Windows 上运行。",
     recording: "正在录制 {name}", recorded: "录好了", failed: "没能完成", stopped: "已停止",
-    stage_read: "读取 demo", stage_record: "在 CS2 里录制回合", stage_overlays: "生成小地图和键鼠画面",
+    stage_read: "读取 demo", stage_record: "在 CS2 里录制回合", stage_overlays: "生成叠加画面",
     stage_intro: "制作片头", stage_compose: "合成视频",
     openMissing: "找不到这个文件，可能已被移动或删除。", openFailed: "没能打开：{e}",
     play: "播放视频", showFolder: "打开所在文件夹", another: "再录一个", retry: "重试", back: "返回",
@@ -201,7 +201,7 @@ const TEXT = {
     stylePlain: "No effects", styleUnsaved: "{name} (unnamed)", styleMix: "Mixed", mixHelp: "Or pick item by item; every choice comes from a video you imported.",
     fromList: "from {list}",
     fxCamera: "Perspective replays",
-    nativeRadar: "CS2 radar", nativeRadarHelp: "Capture the in-game radar. Rounds without matching footage are recorded again.",
+    nativeRadarHelp: "All recording modes keep the original CS2 radar.",
     cameraHelp: "The main footage always uses the selected player's first-person view.",
     cameraVictimAppend: "Victim perspective", cameraVictimHelp: "Record each opponent from 5 seconds before death through up to 3 seconds afterward. When the spectator camera leaves the opponent, the next clip starts. Play each replay after its kill or collect them at the end.",
     presetNameLabel: "Name these effects to keep them as your preset", presetSaveRef: "Save preset", presetSaved: "Saved as \u201c{name}\u201d; pick it from the presets above any time.",
@@ -256,8 +256,8 @@ const TEXT = {
     someRounds: "Pick rounds", won: "Won", change: "Change…", failedTitle: "The recording didn't finish", notDemo: "Not a CS2 demo file (.dem, .dem.zst, .dem.gz).",
     playerCol: "Player", readyAll: "Ready", notReady: "Not ready", pickTitle: "Choose a player", roundsHelp: "Click to select or clear. Dots are kills; a red line means they died.",
     legendPicked: "to record", optsTitle: "What goes in the video", recordShort: "Start recording",
-    optIntroHelp: "FACEIT scoreboard and match time", optMinimapHelp: "Radar with teammates, top left",
-    optKeyboardHelp: "Keys and mouse along the bottom", optEnemiesHelp: "Draw enemies on the radar too",
+    optIntroHelp: "FACEIT scoreboard and match time",
+    optKeyboardHelp: "Keys and mouse along the bottom",
     optHighlightsHelp: "A short extra video of just the kills", optUploadHelp: "Cover image, upload title and chapters",
     queueTitle: "Queue", clearDone: "Clear finished", resume: "Resume queue", remove: "Remove",
     queueIt: "Add {name} to the queue", addQueue: "Queue and pick another", queuedNote: "{name} added to the queue.", nRounds: "{n} rounds", wholeMatch: "Whole match",
@@ -285,12 +285,12 @@ const TEXT = {
     pickPlayer: "Click a player to record their first-person view.", playerPicked: "The whole match is recorded unless you pick rounds.",
     roundsTitle: "Rounds to record", all: "All", none: "None",
     legendKill: "kill this round", legendDied: "died this round",
-    optIntro: "Intro", optMinimap: "Minimap", optKeyboard: "Keys and mouse", optEnemies: "Enemies on minimap",
+    optIntro: "Intro", optKeyboard: "Keys and mouse",
     saveTo: "Save to", record: "Record {name}'s POV",
     needRounds: "Choose at least one round.", needTools: "Download the recording add-on in Environment check first.", needCs2: "CS2 wasn't found.",
     needAntiCheat: "Quit {list} completely first (tray icon → Exit); it blocks recording.", needWindows: "Recording needs Windows.",
     recording: "Recording {name}", recorded: "Done", failed: "Didn't finish", stopped: "Stopped",
-    stage_read: "Read the demo", stage_record: "Record rounds in CS2", stage_overlays: "Draw minimap and keys",
+    stage_read: "Read the demo", stage_record: "Record rounds in CS2", stage_overlays: "Render overlays",
     stage_intro: "Make the intro", stage_compose: "Put the video together",
     openMissing: "This file wasn't found; it may have been moved or deleted.", openFailed: "Couldn't open it: {e}",
     play: "Play video", showFolder: "Show in folder", another: "Record another", retry: "Try again", back: "Back",
@@ -337,8 +337,7 @@ document.addEventListener("alpine:init", () => {
     referenceRequest: 0,
     accents: ["blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite"],
     options: [
-      { key: "intro", label: "optIntro" }, { key: "minimap", label: "optMinimap" }, { key: "keyboard", label: "optKeyboard" },
-      { key: "show_enemies", label: "optEnemies" }, { key: "upload", label: "optUpload" },
+      { key: "intro", label: "optIntro" }, { key: "keyboard", label: "optKeyboard" }, { key: "upload", label: "optUpload" },
     ],
     queue: { items: [], paused: false }, auto: null, autoBusy: false, page: '', looks: {}, lookBusy: {}, lookUrlDraft: {}, update: null, showRun: false, viewId: null, toasts: [], toastSeq: 0,
 
@@ -1572,9 +1571,8 @@ document.addEventListener("alpine:init", () => {
     },
     estimateResources(estimate, mode) {
       if (!estimate.seconds) return '';
-      const usesMinimap = ['match', 'kill_events', 'kills_deaths'].includes(mode);
       const samples = this.libraryVideos.filter(v => !v.missing && v.duration > 0 && v.elapsed > 0 && v.profile?.mode === mode &&
-        v.profile.fps === (this.prefs.record_fps || 60) && (!usesMinimap || v.profile.minimap === !!this.prefs.minimap) &&
+        v.profile.fps === (this.prefs.record_fps || 60) && v.profile.native_radar === true &&
         (mode !== 'match' || v.profile.keyboard === !!this.prefs.keyboard)).slice(0,10);
       if (samples.length < 3) return this.lang === 'zh' ? '本机完成 3 次同类录制后，可估算制作耗时和成片大小。' : 'Time and output-size estimates become available after 3 similar recordings on this PC.';
       const rates = samples.map(v => v.elapsed/v.duration).sort((a,b)=>a-b), sizes = samples.map(v=>v.size/v.duration).sort((a,b)=>a-b);

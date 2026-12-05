@@ -234,6 +234,14 @@ class Misc(unittest.TestCase):
         self.assertTrue(cfg.overlay.show_enemies)
         self.assertEqual(cfg.record.fps, 30)
 
+    def test_legacy_minimap_settings_keep_native_radar_in_new_captures(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "old.toml"
+            config.write_text("[record]\nnative_radar = false\n[overlay]\nminimap = false\n")
+            cfg = load_config(config)
+        self.assertIs(cfg.record.native_radar, True)
+        self.assertIs(cfg.overlay.minimap, False)  # The drawn map is a preview option.
+
 
 if __name__ == "__main__":
     unittest.main()

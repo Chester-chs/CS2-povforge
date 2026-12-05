@@ -109,11 +109,11 @@ def crosshair_png(path: Path, scale: float = 1.0, color=(80, 255, 200)) -> Path:
     return path
 
 
-def scope_png(path: Path, width: int, height: int) -> Path:
-    """Sniper scope: black around a circular lens with thin cross lines."""
+def scope_png(path: Path, width: int, height: int, *, opaque_surround: bool = False) -> Path:
+    """Draw the lens rim and reticle, leaving the recorded HUD visible outside the lens."""
     ss = 2
     W, H = width * ss, height * ss
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 255 if opaque_surround else 0))
     d = ImageDraw.Draw(im)
     r = H * 0.49
     cx, cy = W / 2, H / 2

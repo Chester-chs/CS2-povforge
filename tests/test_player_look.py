@@ -52,14 +52,14 @@ def test_recording_settings_for_one_player():
     assert hlae.game_size(one) == (1440, 1080) and (one.width, one.height) == (1920, 1080)
     assert one.look_commands == ['viewmodel_fov 60', 'cl_show_observer_crosshair 2', f'apply_crosshair_code {CODE}']
     cmds = hlae.setup_commands(one)
-    assert cmds[-3:] == one.look_commands
+    assert [cmd for cmd in cmds if cmd in one.look_commands] == one.look_commands
     launch = hlae.launch_command(Path('HLAE.exe'), Path('cs2.exe'), one)
     assert '-width 1440 -height 1080' in launch[-1]
     other = hlae.for_player(s, '999', '')
     assert hlae.game_size(other) == (1920, 1080) and other.look_commands == ['cl_show_observer_crosshair 2']
     plain = hlae.RecordSettings()
     assert hlae.for_player(plain, '765', CODE) is plain
-    assert hlae.quality_key(plain) == {'width': 1920, 'height': 1080, 'fps': 60}, 'existing takes stay reusable'
+    assert hlae.quality_key(plain)['native_radar'] == 2
     assert hlae.quality_key(one) != hlae.quality_key(other), 'a different look is a different take'
     assert hlae.fit_filter((1440, 1080), (1920, 1080), 'stretch') == 'scale=1920:1080:flags=lanczos,setsar=1'
     assert 'pad=1920:1080' in hlae.fit_filter((1440, 1080), (1920, 1080), 'pad')

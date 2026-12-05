@@ -227,7 +227,7 @@ def recording_jobs(cfg: Config, demo: str | Path, steamid: str, suffix: str):
         if not root.is_dir():
             continue
         for f in root.glob("*/plan.json"):
-            if f.parent.name.endswith("__reel"):
+            if not suffix and f.parent.name.endswith("__reel"):
                 continue
             try:
                 plan = load_plan(f.parent)
@@ -485,11 +485,11 @@ def load_meta(job: Path) -> dict:
 
 # --- overlays -----------------------------------------------------------------
 
-def _renderers(cfg: Config, plan: Plan):
+def _renderers(cfg: Config, plan: Plan, *, placeholder: bool):
     scale = cfg.record.height / 1080
     o = cfg.overlay
     minimap = keyboard = hud = None
-    if o.minimap and not cfg.record.native_radar:
+    if placeholder and o.minimap:
         try:
             assets = get_map(plan.map_name)
             minimap = MinimapRenderer(assets.info, assets.radar, assets.radar_lower,
@@ -517,7 +517,8 @@ def static_images(cfg: Config, job: Path) -> dict[str, Path]:
     if cfg.overlay.crosshair:
         imgs["crosshair"] = crosshair_png(out_dir / "crosshair.png", scale)
     if cfg.overlay.scope:
-        imgs["scope"] = scope_png(out_dir / "scope.png", cfg.record.width, cfg.record.height)
+        imgs["scope"] = scope_png(out_dir / "scope.png", cfg.record.width, cfg.record.height,
+                                  opaque_surround=hlae.quality_matches(job, cfg.record, placeholder=True))
     return imgs
 
 
@@ -525,7 +526,8 @@ def make_overlays(cfg: Config, job: Path, clips: list[Path] | None = None) -> li
     """Render overlays for each clip, matched to the recorded clip's real
     start tick and length when a recording exists."""
     plan, track = load_plan(job), load_track(job)
-    minimap, keyboard, hud = _renderers(cfg, plan)
+    placeholder = hlae.quality_matches(job, cfg.record, placeholder=True)
+    minimap, keyboard, hud = _renderers(cfg, plan, placeholder=placeholder)
     kf = job / "kills.json"
     kills = [(int(t), bool(hs)) for t, hs in json.loads(kf.read_text())] if kf.exists() else []
     starts = hlae.actual_starts(job)
@@ -539,10 +541,11 @@ def make_overlays(cfg: Config, job: Path, clips: list[Path] | None = None) -> li
             frames = probe(clips[i], cfg.compose.ffmpeg).frames
         done = out_dir / f"{cid}.done"
         stem = out_dir / cid
-        stamp = f"{start}+{frames}@{cfg.record.fps}/{cfg.record.height} {cfg.overlay} {cfg.record.game_hud} v3"
+        stamp = f"{start}+{frames}@{cfg.record.fps}/{cfg.record.height} {cfg.overlay} {cfg.record.game_hud} {placeholder} v4"
         if done.exists() and done.read_text() == stamp:
-            layers = {k: Path(f"{stem}_{k}.mov") for k in ("minimap", "keyboard", "hud")
-                      if Path(f"{stem}_{k}.mov").exists()}
+            renderers = {"minimap": minimap, "keyboard": keyboard, "hud": hud}
+            layers = {k: Path(f"{stem}_{k}.mov") for k, renderer in renderers.items()
+                      if renderer is not None and Path(f"{stem}_{k}.mov").exists()}
             layers["static"] = Path(f"{stem}_static.json")
         else:
             _log(f"Overlays {i + 1}/{len(plan.segments)} (round {seg.round_number})")
@@ -698,7 +701,7 @@ def make_extras(cfg: Config, job: Path, plan: Plan, clips: list[Path], final: Pa
 def make_recording(cfg: Config, job: Path, placeholder: bool = False) -> list[Path]:
     cfg.record.limit_output()
     if placeholder:
-        hlae.prepare_quality_cache(job, cfg.record)
+        hlae.prepare_quality_cache(job, cfg.record, placeholder=True)
         return make_placeholder_clips(cfg, job)
     return hlae.record(load_plan(job), job, cfg.record, cfg.compose.ffmpeg)
 

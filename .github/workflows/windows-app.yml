@@ -121,7 +121,7 @@ jobs:
         run: |
           $bundle = (Resolve-Path "packaging/dist/PovForge/ffmpeg").Path
           $env:PATH = "$bundle;$env:PATH"
-          python -m pytest -q tests/test_cut_review.py tests/test_movie_edit.py tests/test_editor_browser.py tests/test_recording_trial.py tests/test_trial_browser.py tests/test_multi_match.py
+          python -m pytest -q tests/test_effects.py::test_highlight_effects_keep_the_top_left_hud_visible tests/test_cut_review.py tests/test_movie_edit.py tests/test_editor_browser.py tests/test_recording_trial.py tests/test_trial_browser.py tests/test_multi_match.py
 
       - name: Smoke test
         shell: pwsh

@@ -20,14 +20,15 @@ window_mode = "windowed"         # or "fullscreen" if your screen is smaller tha
 video_options = "-c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 16"
 preroll_seconds = 2.0            # wait this long at each clip start before recording
 spec_mode = ""                   # only if a CS2 update needs it
-game_hud = "full"                # full: keep CS2's own HUD (demo bar and game radar are hidden)
-                                 # killfeed: game shows only the kill feed, povforge draws a HUD
+game_hud = "full"                # keep CS2's HUD and radar, hide the demo playback bar
+                                 # killfeed: keep the kill feed and radar, draw a custom HUD
 player_hud = false               # experimental: cl_spec_stats 0 (alone it keeps the spectator card)
 extra_setup = ""                 # extra console commands, e.g. "cl_hud_color 3; safezonex 0.9"
 timeout_factor = 3.0
 
 [overlay]
-minimap = true                    # native CS2 radar in Kill POV / Kills + deaths, rendered map in whole-match POV
+# These map drawing options apply to generated previews. CS2 recordings always use the game's radar.
+minimap = true
 minimap_size = 360               # pixels at 1080p (scaled for other heights)
 show_enemies = false             # true = enemies on the minimap too
 keyboard = true

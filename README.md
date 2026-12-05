@@ -137,9 +137,9 @@ Choose a player, rounds and recording settings, then use **Try a 10s sample**. P
 
 **Kill POV** starts 5 seconds before a kill and keeps overlapping multikills continuous. Each sequence ends about 2 seconds after its last kill. If the player dies within 5 seconds of that kill, including exactly 5 seconds, the camera stays through the death and briefly holds. **Kills + deaths** keeps 3 seconds after an event by default. Highlights preserve the full time between the first and last kills and offer an adjustable pace.
 
-In **Kill POV** and **Kills + deaths**, turn on **Perspective replays → CS2 radar** to record the game's own radar in the main POV and opponent replays. Older recordings hid the radar. PovForge records the missing footage from the demo and retains the old cache.
+**Every recording includes the native CS2 radar.** This applies to Highlights, Kill POV, Kills + deaths, opponent replays, whole matches, head-to-heads, clutches and trial recordings. To add the radar to an older video, record it again from the original demo. POVForge skips cached footage from older captures that could have hidden the radar.
 
-Enable **Show kill count** in the camera settings of these three modes to display **1K** on the first kill. The total increases on each main-view kill across rounds and maps. Opponent replays retain the current count. With the top-left minimap enabled, the count appears beneath it.
+Enable **Show kill count** in the camera settings of these three modes to display **1K** beneath the radar on the first kill. The total increases on each main-view kill across rounds and maps. Opponent replays retain the current count.
 
 Solo event reels always use the selected player's own first-person view. Posthumous grenade or fire kills are excluded because the attacker's living POV is no longer available; their death can still appear in **Kills + deaths**. A round with no supported events is rejected before recording. Across multiple demos, source-list order is preserved, with events ordered within each demo.
 
@@ -152,8 +152,8 @@ Opponent replays soften the white flash when a player is blinded. The timing of 
 ## Video options
 
 - **Fixed 1080P output, with 24, 30, 60, 120, 144 or 240 FPS selectable from a menu.** Higher frame rates require more processing time and disk space. The game's HUD is kept and demo playback controls are hidden. Choose where finished videos are saved; by default a folder named after the player's in-game ID is created on first use and reused later.
-- **Whole-match overlays:** optional synchronized minimap, keyboard/mouse display, intro and round chapters. Keyboard information depends on the demo's data. FACEIT demos with a recognizable match ID can use a match-room intro; other demos can use a scoreboard.
-- **Highlight editing:** transitions, grading, slow motion, kill effects, titles and background music. Kill POV and Kills + deaths can record the native CS2 radar.
+- **Whole-match overlays:** optional keyboard/mouse display, intro and round chapters. Keyboard information depends on the demo's data. FACEIT demos with a recognizable match ID can use a match-room intro; other demos can use a scoreboard.
+- **Highlight editing:** transitions, grading, slow motion, kill effects, titles and background music. Cinema bars fit the game picture and its radar inside the frame.
 - **Reference effects:** import a local video or supported Bilibili/YouTube link, preview it, select up to 60 seconds and describe one effect. Review the proposal before applying it. Supported effects are template approximations; object-tracked effects such as a ring around a moving knife are not supported. Use a local file if a site blocks downloading.
 - **Music sync:** provide a song and optionally align a continuous excerpt with the final kill timeline. Beat/energy analysis does not guarantee every kill lands on a beat. Reference-video audio is not copied.
 - **Upload materials:** the cover image, description and `chapters.txt` for a whole match are kept in its job folder under **工作文件**.

@@ -20,7 +20,7 @@ def test_highlight_effects_keep_the_top_left_hud_visible(zoom, shake, bars):
 
     size, fps = (320, 180), 30
     # A bright HUD marker just inside the top-left edge on a dark game frame.
-    source = "color=c=black:s=320x180:r=30:d=1,drawbox=x=4:y=3:w=8:h=8:c=white:t=fill"
+    source = "color=c=black:s=320x180:r=30:d=1,drawbox=x=1:y=1:w=8:h=8:c=white:t=fill"
     filters = [E.zoom_shake_filter([0.4], zoom, shake, size, fps)]
     if bars:
         filters.append(E.letterbox_filter(size))

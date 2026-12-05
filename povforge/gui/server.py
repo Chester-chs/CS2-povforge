@@ -69,7 +69,7 @@ def load_prefs() -> dict:
     f = app_dir() / "app.json"
     prefs = {"output": str(default_output()), "demo_folders": [str(Path.home() / "Downloads")],
              "demo_order": [],
-             "intro": True, "minimap": True, "keyboard": True, "show_enemies": False, "lang": "",
+             "intro": True, "keyboard": True, "lang": "",
              "upload": True, "appearance": "auto", "accent": "blue", "font": "system", "popup_radius": 14,
              "by_player": True,          # finished videos go into a folder per player
              "record_res": "1080",       # fixed app output size
@@ -88,6 +88,8 @@ def load_prefs() -> dict:
         except Exception:
             pass
     prefs.pop("upload_4k", None)
+    prefs.pop("minimap", None)
+    prefs.pop("show_enemies", None)
     prefs["record_res"] = "1080"
     prefs["record_fps"] = record_fps(prefs)
     if prefs.get("font") not in FONTS:
@@ -128,9 +130,7 @@ def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None
         videos.mkdir(parents=True, exist_ok=True)
         lines.append(f"videos = {_toml_str(str(videos))}")
     lines += ["",
-             "[overlay]", f"minimap = {str(bool(prefs['minimap'])).lower()}",
-             f"keyboard = {str(bool(prefs['keyboard'])).lower()}",
-             f"show_enemies = {str(bool(prefs['show_enemies'])).lower()}", "",
+             "[overlay]", f"keyboard = {str(bool(prefs['keyboard'])).lower()}", "",
              "[intro]", f"enabled = {str(bool(prefs['intro'])).lower()}", "",
              "[highlights]", "enabled = false", "",      # highlights are made as a reel now
              "[upload]", f"enabled = {str(bool(prefs.get('upload', True))).lower()}"]
@@ -2316,7 +2316,7 @@ def make_handler(app: App):
                         if not isinstance(order, list) or not all(isinstance(path, str) and path for path in order):
                             return self._json({"error": "Invalid match order."}, 400)
                         app.prefs["demo_order"] = list(dict.fromkeys(order))
-                    for k in ("intro", "minimap", "keyboard", "show_enemies", "lang", "upload"):
+                    for k in ("intro", "keyboard", "lang", "upload"):
                         if k in b:
                             app.prefs[k] = b[k]
                     if isinstance(b.get("music_library"), list):

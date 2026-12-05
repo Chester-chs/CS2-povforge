@@ -320,7 +320,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--rounds", help="only these rounds, e.g. 1-3,7 (handy for a quick test)")
     s.set_defaults(func=_cmd_plan)
 
-    s = sub.add_parser("overlays", help="render minimap and keyboard layers for a job")
+    s = sub.add_parser("overlays", help="render the configured overlay layers for a job")
     s.add_argument("job", help="job folder created by 'plan'")
     s.set_defaults(func=_cmd_overlays)
 

@@ -87,6 +87,13 @@ def test_restored_settings_do_not_replace_current_app_preferences(tmp_path,monke
     prefs=server.load_prefs();prefs['output']=str(tmp_path/'videos');prefs['record_fps']=120
     store=tmp_path/'queue.json';first=Queue(FakeJob(),prefs,store=store)
     first.add('x.dem','1','A',[],'');prefs['record_fps']=60;server.save_prefs(prefs)
+    # Old installations could disable the radar in both preferences and queued tasks.
+    pref_file = server.app_dir()/'app.json'
+    pref_file.write_text(json.dumps({**prefs, 'minimap':False, 'show_enemies':True}), encoding='utf-8')
+    prefs = server.load_prefs()
+    snapshot = json.loads(store.read_text(encoding='utf-8'))
+    snapshot['items'][0]['settings'].update(minimap=False, show_enemies=True)
+    store.write_text(json.dumps(snapshot), encoding='utf-8')
     captured={};original=server.write_job_config
     def config(settings,videos,looks=None):
         captured.update(settings);return original(settings,videos,looks)
@@ -95,6 +102,8 @@ def test_restored_settings_do_not_replace_current_app_preferences(tmp_path,monke
     monkeypatch.setattr(server.subprocess,'Popen',fail)
     restored=Queue(server.Job(),prefs,store=store);restored.resume()
     assert captured['record_fps']==120
+    assert 'minimap' not in captured and 'show_enemies' not in captured
+    assert 'minimap' not in (server.app_dir()/'last-run.toml').read_text(encoding='utf-8')
     assert server.load_prefs()['record_fps']==60
     assert restored.snapshot()['items'][0]['state']=='error'
 

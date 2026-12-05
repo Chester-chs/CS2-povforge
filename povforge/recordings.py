@@ -56,7 +56,7 @@ def _read(root):
 
 def signature(prefs, mode):
     return {'fps': prefs.get('record_fps', 60), 'mode': mode,
-            'minimap': bool(prefs.get('minimap')) if mode in ('match', 'kill_events', 'kills_deaths') else False,
+            'native_radar': True,
             'keyboard': bool(prefs.get('keyboard')) if mode == 'match' else False}
 
 

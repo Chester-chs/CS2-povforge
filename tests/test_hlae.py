@@ -16,6 +16,19 @@ PLAN = Plan("D:/demos/match.dem", "de_dust2", 64.0, Player("76561198386265483", 
 
 
 class Job(unittest.TestCase):
+    def test_every_capture_restores_native_radar_after_profile_and_extra_commands(self):
+        for hud in ("full", "killfeed"):
+            with self.subTest(hud=hud):
+                settings = hlae.RecordSettings(game_hud=hud, native_radar=False,
+                                              extra_setup="cl_drawhud 0; cl_drawhud_force_radar -1",
+                                              look_commands=["cl_drawhud_force_radar 0"])
+                job = hlae.build_job(PLAN, PLAN.segments, Path("out/raw"), settings)
+                expected = ["cl_drawhud 1", f"cl_draw_only_deathnotices {int(hud == 'killfeed')}",
+                            "cl_drawhud_force_radar 1"]
+                self.assertEqual(job["setup"][-len(expected):], expected)
+                self.assertEqual(job["captureHud"], expected)
+                self.assertTrue(settings.native_radar)
+
     def test_job_and_director(self):
         s = hlae.RecordSettings(fps=60, preroll_seconds=2, extra_setup="cl_hud_color 3; ")
         job = hlae.build_job(PLAN, PLAN.segments[1:], Path("out/raw"), s)

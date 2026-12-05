@@ -156,11 +156,7 @@ def cut_view(view: View, plan, clip: Path, actual: float, duration: float) -> tu
 
 def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=None):
     from . import reel
-    if items and items[0].mode in ("kill_events", "kills_deaths"):
-        cfg = replace(cfg, record=replace(cfg.record, native_radar=cfg.overlay.minimap))
-    job_suffix = "events-native" if cfg.record.native_radar else "events"
-    if placeholder:
-        job_suffix += "-preview"  # A grey preview must not satisfy a subsequent real capture.
+    job_suffix = "events-native-preview" if placeholder else "events-native"
     fx = effects.normalize(fx) if trial_views and items[0].mode == "kills" else effects.for_event_reel(fx)
     effects.check_music(fx)
     if items and items[0].mode == "duel":

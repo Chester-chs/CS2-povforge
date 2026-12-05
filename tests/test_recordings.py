@@ -2,15 +2,12 @@ import json
 import pytest
 
 
-@pytest.mark.parametrize('mode,radar,keyboard', [
-    ('match', True, True), ('kill_events', True, False), ('kills_deaths', True, False),
-    ('kills', False, False), ('duel', False, False), ('coop', False, False),
-])
-def test_recording_profile_tracks_the_overlays_used_by_each_mode(mode, radar, keyboard):
+@pytest.mark.parametrize('mode', ['match', 'kill_events', 'kills_deaths', 'kills', 'duel', 'coop'])
+def test_new_recording_profile_always_tracks_native_radar(mode):
     from povforge.recordings import signature
-    profile = signature({'minimap': True, 'keyboard': True}, mode)
-    assert (profile['minimap'], profile['keyboard']) == (radar, keyboard)
-    assert signature({'minimap': False}, mode)['minimap'] is False
+    profile = signature({'minimap': False, 'keyboard': True}, mode)
+    assert profile['native_radar'] is True
+    assert profile['keyboard'] == (mode == 'match')
 
 
 def test_catalog_survives_restart_dedupes_and_marks_missing(tmp_path, monkeypatch):
