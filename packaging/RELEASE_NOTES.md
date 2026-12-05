@@ -1,13 +1,11 @@
-## PovForge v0.26.0
+## PovForge v0.26.1
 
-### 比赛顺序与素材列表
+### Windows 玻璃标题栏与工作区
 
-- BO3 包里的地图按原始图号排列。例如 Falcons 对 NIP 默认先列图一 Ancient，再列图二 Dust2。
-- 在 Demo 比赛列表拖动排序手柄，或用上下按钮移位。点「继续」后可在「素材」里调整已选比赛，整场录制也可在批量配置里调整。本机会记住手动顺序。
-- 比赛列表和已选素材面板改用随主题色变化的玻璃背景。深浅主题均保留清晰的比分、文件名和选中状态。
+- 窗口标题和右上角的最小化、最大化、还原与关闭按钮融入玻璃背景。拖动标题栏可以移动窗口，双击可以最大化或还原。
+- 标题栏左侧采用橙红色 P 标志和新的 POVForge 斜体字标。标题栏与两块面板之间留出 7 像素间距。工作区四角对称，窗口最大化后仍然可见。
 
-### Match and source order
+### Glass title bar and rounded workspace on Windows
 
-- Maps from a best-of-three series appear in numbered order. For Falcons vs NIP, Ancient (Map 1) comes before Dust2 (Map 2).
-- Drag the handle or use the up and down buttons in the match list. Reorder selected demos again after Continue or in whole-match batch setup. The app remembers your custom order on this PC.
-- Translucent match and source panels pick up the workspace accent in light and dark themes. Scores, filenames and selections stay legible above the glass.
+- The window title and minimize, maximize, restore and close buttons share the glass background. Drag the title bar to move the window, or double-click it to maximize or restore.
+- A red-orange P emblem and italic POVForge wordmark identify the window. A 7 px gap separates the title bar from the panels below. The workspace retains all four rounded corners at both normal and maximized sizes.

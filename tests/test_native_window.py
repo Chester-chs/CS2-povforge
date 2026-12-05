@@ -1,4 +1,4 @@
-"""The Windows shell must own its caption, without changing game configuration."""
+"""The Windows shell keeps native controls available while the app page loads."""
 import importlib
 import sys
 import json
@@ -28,6 +28,59 @@ def test_no_webview_runtime_keeps_browser_fallback(monkeypatch):
     monkeypatch.setattr(native.sys, 'platform', 'win32')
     monkeypatch.setattr(native, 'runtime_available', lambda: False)
     assert native.create('http://127.0.0.1:8765/') is None
+
+
+def test_caption_messages_are_scoped_to_the_active_app_document():
+    from povforge.gui.desktop_frame import DesktopFrame
+    url = 'http://127.0.0.1:8765/'
+    host = DesktopFrame(None, url)
+    sent, forwarded = [], []
+    host.core = SimpleNamespace(Source=url)
+    host.user = SimpleNamespace(PostMessageW=lambda *args: sent.append(args), IsZoomed=lambda _: False)
+    host._pywebview_message = lambda _, args: forwarded.append(args.WebMessageAsJson)
+    def post(source, action):
+        host._message(None, SimpleNamespace(Source=source, WebMessageAsJson=json.dumps('povforge:window:' + action)))
+    post(url, 'close')
+    host.active = True
+    post('http://127.0.0.1:8766/', 'close')
+    post(url + 'other', 'maximize')
+    post(url, 'unknown')
+    host.core.Source = 'https://example.org/'
+    post(url, 'minimize')
+    assert not sent
+    host.core.Source = url
+    post(url, 'minimize')
+    host._message(None, SimpleNamespace(Source=url, WebMessageAsJson='["test","null",1]'))
+    assert sent == [(None, 0x112, 0xf020, 0)]
+    assert forwarded == ['["test","null",1]']
+
+
+def test_native_maximize_hit_zone_invokes_on_pointer_release_inside():
+    from ctypes import wintypes, memmove, sizeof
+    from unittest.mock import Mock
+    from povforge.gui import desktop_frame as frame
+    host = frame.DesktopFrame(None, 'http://127.0.0.1:8765/')
+    host.hwnd, host.max_hit = 1, 2
+    cursor = wintypes.POINT(101, 8)
+    bounds = wintypes.RECT(0, 0, 46, 38)
+    host.user = Mock()
+    host.user.GetCursorPos.side_effect = lambda out: memmove(out, bytes(cursor), sizeof(cursor))
+    host.user.GetWindowRect.side_effect = lambda _, out: memmove(out, bytes(bounds), sizeof(bounds))
+    def pointer(msg):
+        host._wndproc(host.max_hit, msg, 9, 0, 2, 0)
+    pointer(frame.WM_NCLBUTTONDOWN)
+    host.user.SetCapture.assert_called_once_with(host.max_hit)
+    pointer(frame.WM_LBUTTONUP)
+    host.user.PostMessageW.assert_not_called()
+    cursor.x = 23
+    host.user.IsZoomed.return_value = False
+    pointer(frame.WM_NCLBUTTONDOWN)
+    pointer(frame.WM_LBUTTONUP)
+    host.user.PostMessageW.assert_called_once_with(1, frame.WM_SYSCOMMAND, frame.COMMANDS['maximize'], 0)
+    host.user.IsZoomed.return_value = True
+    pointer(frame.WM_NCLBUTTONDOWN)
+    pointer(frame.WM_LBUTTONUP)
+    host.user.PostMessageW.assert_called_with(1, frame.WM_SYSCOMMAND, frame.COMMANDS['restore'], 0)
 
 
 def test_closing_native_window_stops_counting_as_a_live_browser(monkeypatch):
@@ -67,8 +120,9 @@ def test_failed_async_initialization_requests_fallback_but_user_close_does_not(u
     assert host.poll() == 0
 
 
+@pytest.mark.parametrize('custom', [False, True])
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows native integration')
-def test_real_native_host_loads_page_and_quits_with_server(tmp_path):
+def test_real_native_host_loads_page_and_quits_with_server(tmp_path, custom):
     if not module().runtime_available():
         pytest.skip('WebView2 runtime unavailable')
     pytest.importorskip('webview')
@@ -76,7 +130,7 @@ def test_real_native_host_loads_page_and_quits_with_server(tmp_path):
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     script = r'''
-import json, sys, time
+import ctypes, json, sys, time
 from http.server import BaseHTTPRequestHandler
 from types import SimpleNamespace
 from povforge.gui import server, native_window, window_chrome
@@ -94,14 +148,46 @@ def make_handler(app):
         def log_message(self, *args): pass
         def do_GET(self):
             if self.path == '/':
-                body = b'<html><title>Native host probe</title><body>Isolated fixture</body></html>'
+                titlebar = '<header data-window-titlebar data-controls-ready>Probe title</header>' if sys.argv[2] == '1' else '<header data-window-titlebar></header>'
+                body = ('<html><title>Native host probe</title><body>' + titlebar + 'Isolated fixture</body></html>').encode()
                 ctype = 'text/html'
             elif self.path == '/probe':
                 host = app.window
                 if not isinstance(host, native_window.NativeWindow) or not host.window.events.loaded.is_set():
                     self.send_error(503); return
+                if sys.argv[2] == '1' and not host.frame.active:
+                    self.send_error(503); return
+                marked = host.window.evaluate_js("document.documentElement.hasAttribute('data-native-frame')")
+                toggled = False
+                if marked:
+                    hwnd = host.window.native.Handle.ToInt64()
+                    from ctypes import wintypes
+                    def size():
+                        rect = wintypes.RECT(); ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                        return rect.right-rect.left, rect.bottom-rect.top
+                    before = size()
+                    host.window.evaluate_js("window.povforgeWindowAction('minimize')")
+                    for _ in range(30):
+                        if ctypes.windll.user32.IsIconic(hwnd): break
+                        time.sleep(.03)
+                    ctypes.windll.user32.ShowWindowAsync(hwnd, 9)
+                    for _ in range(30):
+                        if not ctypes.windll.user32.IsIconic(hwnd): break
+                        time.sleep(.03)
+                    first_restore = size()
+                    for wanted in (True, False, True, False):
+                        host.window.evaluate_js("window.povforgeWindowAction('maximize')")
+                        for _ in range(60):
+                            state = host.window.evaluate_js("document.documentElement.hasAttribute('data-window-maximized')")
+                            if state == wanted and bool(ctypes.windll.user32.IsZoomed(hwnd)) == wanted:
+                                break
+                            time.sleep(.05)
+                        else: raise AssertionError('Title-bar maximize/restore failed')
+                    toggled = True
+                    final = size()
                 body = json.dumps({'native_type': host.window.native.GetType().FullName,
                     'title': host.window.evaluate_js('document.title'),
+                    'marked': marked, 'toggled': toggled, 'size': (before,first_restore,final) if marked else [],
                     'dark': window_chrome.apply(host, True),
                     'light': window_chrome.apply(host, False)}).encode()
                 ctype = 'application/json'
@@ -121,14 +207,14 @@ server.main(int(sys.argv[1]))
 '''
     env = {**os.environ, 'POVFORGE_STATE': str(tmp_path), 'PYTHONIOENCODING': 'utf-8'}
     with (tmp_path / 'probe.log').open('w', encoding='utf-8') as log:
-        proc = subprocess.Popen([sys.executable, '-c', script, str(port)], env=env,
+        proc = subprocess.Popen([sys.executable, '-c', script, str(port), str(int(custom))], env=env,
                                 stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             result = None
             deadline = time.monotonic() + 45
             while time.monotonic() < deadline and proc.poll() is None:
                 try:
-                    with urllib.request.urlopen(f'http://127.0.0.1:{port}/probe', timeout=2) as response:
+                    with urllib.request.urlopen(f'http://127.0.0.1:{port}/probe', timeout=10) as response:
                         result = json.load(response)
                         break
                 except OSError:
@@ -136,6 +222,9 @@ server.main(int(sys.argv[1]))
             assert result, (tmp_path / 'probe.log').read_text(encoding='utf-8')
             assert result['native_type'] == 'System.Windows.Forms.Form'
             assert result['title'] == 'Native host probe'
+            assert result['marked'] == result['toggled'] == custom
+            if custom:
+                assert result['size'][0] == result['size'][1] == result['size'][2]
             if sys.getwindowsversion().build >= 22000:
                 assert result['dark'] and result['light']
             with urllib.request.urlopen(f'http://127.0.0.1:{port}/quit', timeout=3) as response:

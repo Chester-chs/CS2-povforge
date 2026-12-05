@@ -1,4 +1,4 @@
-"""Windows-owned caption with WebView2 content, instead of Edge's painted frame."""
+"""Windows-owned resizable frame with a WebView2 application title bar."""
 import os
 import sys
 import threading
@@ -47,7 +47,7 @@ class NativeWindow:
         failed = threading.Event()
         def ready():
             if self.window.events.loaded.wait(30):
-                print('Native WebView2 ready (Windows-owned titlebar)', flush=True)
+                print('Native WebView2 ready', flush=True)
             elif not self.closed.is_set():
                 failed.set()
                 self.close()
@@ -79,7 +79,11 @@ def create(url: str):
         window = webview.create_window('PovForge', url, width=1280, height=820,
                                       min_size=(760, 520), background_color='#f5f5f7',
                                       text_select=True)
-        return NativeWindow(window, webview, storage)
+        host = NativeWindow(window, webview, storage)
+        from .desktop_frame import DesktopFrame
+        host.frame = DesktopFrame(window, url)
+        window.events.before_show += host.frame.attach
+        return host
     except Exception as exc:
         print(f'Native window unavailable; using browser window: {exc}', flush=True)
         return None

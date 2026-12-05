@@ -102,6 +102,8 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 
 ### Glass controls in the workspace
 
+The glass title bar runs from the red-orange P emblem and italic **POVForge** wordmark to the window controls at the top right. Drag the empty part of the bar to move the window, or double-click it to maximize or restore. A narrow gap separates the title bar from the panels below. The workspace keeps all four rounded corners when maximized.
+
 The match list and selected demos sit on translucent panels over a background tinted with your accent color. Map names, scores, map numbers and controls stay in the foreground as you select and scroll. Choose a theme or accent in **Settings → Appearance**.
 
 The sidebar follows your accent color and highlights the current mode with a glass outline. On the match picker, search, add and refresh share a glass bar. As you scroll, its edges bend match names and row dividers passing underneath. In smaller windows, the bar scrolls with the page to leave room for matches. The bottom action bar on the player and highlights screens uses the same effect.
