@@ -543,10 +543,20 @@ def is_demo(p: Path) -> bool:
     return p.is_file() and p.name.lower().endswith(DEMO_SUFFIXES)
 
 
-def find_demos(folders: list[str], limit: int = 40, *, files=()) -> list[dict]:
+def demo_source(path: Path) -> Path:
+    """Use the archive for a verified adjacent extraction of that exact revision."""
     from ..demo import is_unpacked_copy
+    if path.suffix.lower() == ".dem":
+        for suffix in (".zst", ".gz", ".bz2"):
+            archive = path.with_name(path.name + suffix)
+            if is_unpacked_copy(path, archive):
+                return archive
+    return path
+
+
+def find_demos(folders: list[str], limit: int = 40, *, files=()) -> list[dict]:
     # Explicit imports remain available even outside the most recent folder results.
-    candidates = list(dict.fromkeys(Path(path) for path in files))
+    candidates = list(dict.fromkeys(demo_source(Path(path)) for path in files))
     imported = set(candidates)
     for folder in folders:
         d = Path(folder).expanduser()
@@ -559,10 +569,7 @@ def find_demos(folders: list[str], limit: int = 40, *, files=()) -> list[dict]:
         try:
             if not is_demo(p):
                 continue
-            # a .dem unpacked next to its .dem.zst is the same demo
-            if p.suffix.lower() == ".dem" and any(is_unpacked_copy(p, p.with_name(p.name + s))
-                                                   for s in (".zst", ".gz", ".bz2")):
-                continue
+            p = demo_source(p)
             key = str(p.resolve()).lower()
             if key in seen:
                 continue
@@ -1213,7 +1220,7 @@ class Queue:
             name, map_name = row.get("name", ""), row.get("map", "")
             if not all(isinstance(v, str) and len(v) <= 160 for v in (name, map_name)):
                 raise ValueError("Invalid player or map name.")
-            key = Path(path).resolve()
+            key = demo_source(Path(path)).resolve()
             if key in seen:
                 raise ValueError("Choose each match once.")
             seen.add(key)
@@ -2070,7 +2077,7 @@ def make_handler(app: App):
                         chosen = pick_file(folder, multiple=True) or []
                         if any(not is_demo(Path(p)) for p in chosen):
                             return self._json({"error": "请选择 CS2 Demo 文件。 Select .dem, .dem.zst, .dem.gz or .dem.bz2 files."}, 400)
-                        paths = [str(p) for p in dict.fromkeys(Path(p).resolve() for p in chosen)]
+                        paths = [str(p) for p in dict.fromkeys(demo_source(Path(p)).resolve() for p in chosen)]
                         if paths:
                             app.prefs["demo_files"] = list(dict.fromkeys([*paths, *app.prefs.get("demo_files", [])]))
                             save_prefs(app.prefs)
