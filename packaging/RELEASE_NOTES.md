@@ -7,9 +7,25 @@
 - CS2 设置备份的清单现在一次写完整；清单损坏时会说明问题和备份文件位置，不删除任何备份，也不改动游戏文件。
 - 官匹自动录制的状态保存失败时不再留下临时文件。
 
+### 更新与输入更稳妥
+
+- 安装包只有与发布页公布的校验值一致才会运行。GitHub API 无法访问时，软件改读发布文件里的 `SHA256SUMS.txt`；读不到校验值就打开发布页，不再直接运行未校验的安装包。
+- 解压后超过 8 GB 的压缩 Demo 会被拒绝，不会写满磁盘。
+- 本地页面与软件之间的请求有了大小上限；浏览器中途停止播放成片不再产生错误。
+- 同时读取多个 Demo 时，软件不会再误判为空闲而退出或开始更新。
+- 结束卡住的游戏或录制进程时不会无限等待；无法确认 CS2 是否已关闭时，保留设置备份而不是还原。
+
 ### Settings and saved tasks are no longer silently replaced
 
 - When the app settings or the task queue file is damaged, POVForge starts with default settings or an empty queue, keeps the old file as `<name>.corrupt-<date>-<time>` and shows a notice in the sidebar. Previously the next save replaced it.
 - If the old file cannot be renamed, the app stops saving and says so instead of overwriting it.
 - The list of backed-up CS2 settings is now written in one step; a damaged list is explained together with the location of the copies, and no backup is deleted and no game file is changed.
 - A failed save of the automatic-matchmaking state no longer leaves a temporary file behind.
+
+### Safer updates and inputs
+
+- An installer runs only after it matches the checksum published with the release. When GitHub's API is unreachable, the app reads `SHA256SUMS.txt` from the release files; without a checksum it opens the release page instead of running an unchecked installer.
+- Compressed demos that would unpack to more than 8 GB are refused instead of filling the disk.
+- Requests between the local page and the app are limited in size, and stopping a video in the library no longer produces an error.
+- While several demos are being read, the app no longer mistakes itself for idle and quits or starts an update.
+- Ending a stuck game or recording process no longer waits forever; when the app cannot tell whether CS2 has closed, it keeps the settings backup instead of restoring.

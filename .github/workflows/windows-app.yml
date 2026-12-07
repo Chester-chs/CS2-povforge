@@ -245,12 +245,24 @@ jobs:
           if (Test-Path "$desk\PovForge.lnk") { throw "uninstall left the desktop shortcut" }
           Write-Host "Uninstalled OK"
 
+      # SHA256SUMS.txt: the app reads it from the release's download address to check an
+      # installer before running it when GitHub's API (and its asset digests) is unreachable.
+      - name: Checksums
+        shell: pwsh
+        run: |
+          $lines = foreach ($name in @("PovForge-Setup.exe", "PovForge-windows.zip")) {
+            "$((Get-FileHash -Algorithm SHA256 $name).Hash.ToLower())  $name"
+          }
+          [IO.File]::WriteAllText("$PWD/SHA256SUMS.txt", ($lines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+          Get-Content SHA256SUMS.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: PovForge-windows
           path: |
             PovForge-Setup.exe
             PovForge-windows.zip
+            SHA256SUMS.txt
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release != ''
@@ -258,4 +270,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release || github.ref_name }}
         shell: pwsh
-        run: gh release create "$env:TAG" PovForge-Setup.exe PovForge-windows.zip --target "${{ github.sha }}" --title "PovForge $env:TAG" --notes-file packaging/RELEASE_NOTES.md
+        run: gh release create "$env:TAG" PovForge-Setup.exe PovForge-windows.zip SHA256SUMS.txt --target "${{ github.sha }}" --title "PovForge $env:TAG" --notes-file packaging/RELEASE_NOTES.md

@@ -237,6 +237,18 @@ def csgo_dir(cs2_exe: Path) -> Path:
     return cs2_exe.parents[2] / "csgo"
 
 
+PROCESS_TOOL_TIMEOUT = 15      # seconds for tasklist / taskkill
+
+
+def _force_close_cs2() -> None:
+    """Ask Windows to end CS2. The callers check afterwards whether it really closed,
+    so a taskkill that hangs or cannot start is not an error here."""
+    try:
+        subprocess.run(["taskkill", "/im", "cs2.exe", "/f"], capture_output=True, timeout=PROCESS_TOOL_TIMEOUT)
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+
+
 def running_processes() -> set[str]:
     """Lower-case names of running programs. Uses the Windows API directly, so no
     console window flashes up (the app checks this every few seconds)."""
@@ -245,8 +257,11 @@ def running_processes() -> set[str]:
     try:
         return _process_names_win32()
     except Exception:
+        # A stuck tasklist raises after the timeout instead of hanging the caller; "nothing is
+        # running" must never be guessed, because settings are restored only once CS2 has closed.
         out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True,
-                             errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+                             errors="replace", timeout=PROCESS_TOOL_TIMEOUT,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         return {line.split('","')[0].strip('"').lower() for line in out.splitlines() if line}
 
 
@@ -540,7 +555,7 @@ def _put_settings_back(finished: bool) -> None:
     interrupted, the recording CS2 is closed at once (forced, so it doesn't
     save anything) before restoring."""
     if not finished and "cs2.exe" in running_processes():
-        subprocess.run(["taskkill", "/im", "cs2.exe", "/f"], capture_output=True)
+        _force_close_cs2()
     for _ in range(60):  # CS2 writes its settings while closing
         if "cs2.exe" not in running_processes():
             break
@@ -811,7 +826,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         done = set()
         while "cs2.exe" in running_processes():
             if time.time() - began > limit:
-                subprocess.run(["taskkill", "/im", "cs2.exe", "/f"], capture_output=True)
+                _force_close_cs2()
                 raise RuntimeError("Recording took far too long and was stopped. "
                                    f"Check {console_log} for [povforge] lines.")
             events = read_console_log(console_log)

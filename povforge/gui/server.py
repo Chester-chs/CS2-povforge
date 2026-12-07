@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 import webbrowser
-from http import HTTPStatus
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import chain
 from pathlib import Path
@@ -54,6 +54,27 @@ def default_output() -> Path:
 ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite")
 FONTS = ("system", "segoe", "yahei", "simsun", "arial")
 _PREFS_WRITE_LOCK = threading.Lock()
+_INSPECT_LOCK = threading.Lock()
+MAX_BODY_BYTES = 32 * 1024 * 1024        # any request; the largest accepted one is an editor image (24 MiB)
+REJECTED_BODY_BYTES = 1024 * 1024        # how much of a refused request is read before answering
+REJECTED_BODY_SECONDS = 2.0              # ... and for how long in total
+
+
+def _count_inspection(app, step: int) -> None:
+    # Request threads and the matchmaking watcher count together: an unlocked += loses updates,
+    # and a wrong count either keeps the app from quitting or lets an update interrupt a read.
+    with _INSPECT_LOCK:
+        app.inspecting = getattr(app, "inspecting", 0) + step
+
+
+@contextmanager
+def inspecting(app):
+    """Marks a demo being read: the app neither quits nor updates meanwhile."""
+    _count_inspection(app, 1)
+    try:
+        yield
+    finally:
+        _count_inspection(app, -1)
 _PREFS_UNREADABLE: dict[str, str] = {}   # app.json path -> name of the unreadable copy kept beside it
 
 
@@ -1268,19 +1289,26 @@ class Job:
                 # ownership check. A historical backup does not authorize this job.
                 flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
                 subprocess.run(["taskkill", "/pid", str(proc.pid), "/t", "/f"],
-                               capture_output=True, creationflags=flags)
+                               capture_output=True, creationflags=flags, timeout=15)
                 if settings_guard.owned_by(proc.pid):
-                    subprocess.run(["taskkill", "/im", "cs2.exe", "/f"], capture_output=True, creationflags=flags)
+                    subprocess.run(["taskkill", "/im", "cs2.exe", "/f"], capture_output=True,
+                                   creationflags=flags, timeout=15)
             else:
                 proc.terminate()
-        except OSError as e:
+        except (OSError, subprocess.TimeoutExpired) as e:
             self._take(f"Could not stop the recording process: {e}")
         owns_game = settings_guard.owned_by(proc.pid)
+
+        def game_open() -> bool:
+            try:
+                return "cs2.exe" in hlae.running_processes()
+            except (OSError, subprocess.TimeoutExpired):
+                return True     # not knowing counts as open: the settings backup stays
         for _ in range(20):
-            if (not owns_game or "cs2.exe" not in hlae.running_processes()) and proc.poll() is not None:
+            if (not owns_game or not game_open()) and proc.poll() is not None:
                 break
             time.sleep(0.5)
-        if (owns_game and "cs2.exe" in hlae.running_processes()) or proc.poll() is None:
+        if (owns_game and game_open()) or proc.poll() is None:
             self._take("Error: The recording process or CS2 is still open. Your settings backup is kept. "
                        "Close both, then run: povforge restore-settings")
             return
@@ -1548,6 +1576,9 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 DOWNLOADS = "https://github.com/Chester-chs/CS2-povforge/releases/download/"
 SETUP_ASSET = "PovForge-Setup.exe"
 FILES_ASSET = "PovForge-windows.zip"     # the whole app, file by file: updates fetch only what changed
+SUMS_ASSET = "SHA256SUMS.txt"            # "<sha256>  <file>" lines; readable without GitHub's API
+PROJECT_PAGES = "https://github.com/Chester-chs/CS2-povforge/"
+RELEASE_TAG = re.compile(r"v[0-9A-Za-z.-]{1,40}")    # the only tags used to build download addresses
 
 
 def _plain_notes(md: str, limit: int = 900) -> str:
@@ -1558,6 +1589,24 @@ def _plain_notes(md: str, limit: int = 900) -> str:
     md = md.replace("**", "").replace("`", "").replace("\r", "")
     md = re.sub(r"\n{3,}", "\n\n", md).strip()
     return md if len(md) <= limit else md[:limit].rsplit("\n", 1)[0] + "\n…"
+
+
+def _published_sha256(tag: str, name: str) -> str:
+    """The checksum a release lists for one of its files, "" when it lists none."""
+    import urllib.request
+    if not RELEASE_TAG.fullmatch(tag):
+        return ""
+    try:
+        req = urllib.request.Request(f"{DOWNLOADS}{tag}/{SUMS_ASSET}", headers={"User-Agent": "PovForge"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            text = r.read(65536).decode("ascii", "replace")
+    except Exception:
+        return ""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].lstrip("*") == name and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+            return parts[0].lower()
+    return ""
 
 
 def latest_release() -> dict:
@@ -1586,13 +1635,17 @@ def latest_release() -> dict:
         with urllib.request.urlopen(req, timeout=10) as r:
             url = r.geturl()
         tag = url.rstrip("/").rsplit("/", 1)[-1]
-        if not tag.startswith("v"):
+        if not RELEASE_TAG.fullmatch(tag):
             raise RuntimeError("Couldn't find the latest release.")
         info = {"version": tag.lstrip("v"), "url": url, "notes": "",
                 "setup": f"{DOWNLOADS}{tag}/{SETUP_ASSET}", "size": 0, "sha256": "",
                 "zip": f"{DOWNLOADS}{tag}/{FILES_ASSET}"}
     if not info["setup"].startswith(DOWNLOADS):
         info["setup"] = ""        # only ever download our own release assets
+    if info["setup"] and not info["sha256"]:
+        info["sha256"] = _published_sha256(tag, SETUP_ASSET)     # no API answer, or an asset without a digest
+    if not str(info["url"]).startswith(PROJECT_PAGES):
+        info["url"] = RELEASES_PAGE
     if not info.get("zip", "").startswith(DOWNLOADS):
         info["zip"] = ""
     return info
@@ -1704,6 +1757,11 @@ class Updater:
         import tempfile
         import urllib.request
         try:
+            if not info.get("sha256"):
+                # Never run an installer that cannot be compared with what the release published.
+                webbrowser.open(info.get("url") or RELEASES_PAGE)
+                raise RuntimeError("This update could not be checked automatically, so it was not installed. "
+                                   f"The release page was opened: download {SETUP_ASSET} there.")
             folder = Path(tempfile.mkdtemp(prefix="povforge-update-"))
             dest = folder / f"PovForge-Setup-{info['version']}.exe"
             h = hashlib.sha256()
@@ -1720,7 +1778,7 @@ class Updater:
                         self.fraction = done / total if total else -1.0
             if info.get("size") and done != info["size"]:
                 raise RuntimeError("The download is incomplete. Try again.")
-            if info.get("sha256") and h.hexdigest() != info["sha256"]:
+            if h.hexdigest() != info["sha256"]:
                 raise RuntimeError("The download doesn't match the release (checksum differs). Try again.")
             with self.lock:
                 self.state, self.fraction = "installing", 1.0
@@ -1918,11 +1976,8 @@ class App:
         threading.Thread(target=self._check_update, daemon=True).start()
 
     def _auto_inspect(self, path: str) -> dict:
-        self.inspecting += 1
-        try:
+        with inspecting(self):
             return inspect_isolated(path, work_dir(self.prefs), details=True)
-        finally:
-            self.inspecting -= 1
 
     def _game_busy(self) -> str:
         """'' when a queued recording may launch CS2; otherwise why not (the user's own game)."""
@@ -1983,9 +2038,41 @@ def make_handler(app: App):
         def _json(self, data, code: int = 200) -> None:
             self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json")
 
+        def _body_length(self) -> int:
+            """Content-Length as sent, or -1 when it is not a size this app accepts."""
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return -1
+            return n if 0 <= n <= MAX_BODY_BYTES else -1
+
         def _body(self) -> dict:
-            n = int(self.headers.get("Content-Length") or 0)
+            n = self._body_length()
+            if n < 0:
+                raise ValueError("Request is too large.")
             return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+        def _refuse(self, message: str, code: int) -> None:
+            """Answer a request whose body will not be used. What the client already sent
+            is read first (a bounded amount, briefly): closing a socket with unread data
+            makes Windows reset the connection, and the client then never sees the answer."""
+            self.close_connection = True
+            left = min(max(self._body_length(), 0), REJECTED_BODY_BYTES)
+            deadline = time.monotonic() + REJECTED_BODY_SECONDS     # in all, however slowly it arrives
+            try:
+                while left > 0 and (wait := deadline - time.monotonic()) > 0:
+                    self.connection.settimeout(wait)
+                    chunk = self.rfile.read1(min(left, 65536))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+            except OSError:
+                pass
+            try:
+                self.connection.settimeout(5)
+                self._json({"error": message}, code)
+            except OSError:
+                pass    # the client is gone
 
         def _demo_library(self, *, extract=False, selected=()):
             folders = list(app.prefs["demo_folders"])
@@ -1993,13 +2080,13 @@ def make_handler(app: App):
             if replays and replays.is_dir():
                 folders.append(str(replays))
             if extract:
-                app.inspecting = getattr(app, "inspecting", 0) + 1
+                _count_inspection(app, 1)
             try:
                 return scan_demos(folders, files=app.prefs.get("demo_files", []),
                                   extract=extract, selected=selected)
             finally:
                 if extract:
-                    app.inspecting -= 1
+                    _count_inspection(app, -1)
                     app.last_seen = time.time()
 
         def _valid_host(self) -> bool:
@@ -2100,7 +2187,13 @@ def make_handler(app: App):
 
         def do_POST(self) -> None:
             if not self._same_origin():
-                return self._json({"error": "Request rejected. Reopen PovForge and try again."}, 403)
+                return self._refuse("Request rejected. Reopen PovForge and try again.", 403)
+            if self._body_length() < 0:
+                return self._refuse("Request is too large.", 413)
+            if self.headers.get("Transfer-Encoding"):
+                # Only Content-Length bodies are read; an unread chunked body would be
+                # taken for the next request on this connection.
+                return self._refuse("Send the request with a Content-Length.", 411)
             url = urlparse(self.path)
             try:
                 if url.path.startswith('/api/editor/'):
@@ -2229,12 +2322,12 @@ def make_handler(app: App):
                     path = b.get("path", "")
                     if not is_demo(Path(path)):
                         return self._json({"error": "not_a_demo"}, 400)
-                    app.inspecting += 1
+                    _count_inspection(app, 1)
                     try:
                         return self._json(inspect_isolated(path, work_dir(app.prefs), details=True,
                                                            coop=b.get("coop") is True))
                     finally:
-                        app.inspecting -= 1
+                        _count_inspection(app, -1)
                         app.last_seen = time.time()
                 if url.path == "/api/browse":
                     folder = (app.prefs["demo_folders"] or [str(Path.home())])[0]
@@ -2258,15 +2351,15 @@ def make_handler(app: App):
                         start = str(Path.home())
                     return self._json({"path": pick_file(start, kind)})
                 if url.path == "/api/style/analyze":
-                    app.inspecting += 1
+                    _count_inspection(app, 1)
                     try:
                         return self._json(analyze_isolated(b.get("path", "")))
                     finally:
-                        app.inspecting -= 1
+                        _count_inspection(app, -1)
                         app.last_seen = time.time()
 
                 if url.path in ("/api/style/prepare", "/api/style/propose"):
-                    app.inspecting += 1
+                    _count_inspection(app, 1)
                     try:
                         if url.path.endswith("prepare"):
                             return self._json(app.references.prepare(str(b.get("path", ""))))
@@ -2276,7 +2369,7 @@ def make_handler(app: App):
                             "--kind", str(b.get("kind", "auto")), "--description", str(b.get("description", ""))[:500],
                             owner=app.references))
                     finally:
-                        app.inspecting -= 1
+                        _count_inspection(app, -1)
                         app.last_seen = time.time()
 
                 if url.path == "/api/folder":
@@ -2459,9 +2552,9 @@ def make_handler(app: App):
             from ..recordings import list_videos
             from ..tools import find_ffmpeg
             action = url.path.removeprefix('/api/editor/')
-            app.inspecting = getattr(app, 'inspecting', 0) + 1
+            _count_inspection(app, 1)
             try:
-                length = int(self.headers.get('Content-Length') or 0)
+                length = self._body_length()
                 if action == 'image':
                     if not 0 < length <= IMAGE_LIMIT:
                         return self._json({'error':'Image must be 24 MB or smaller.'}, 413)
@@ -2518,7 +2611,7 @@ def make_handler(app: App):
             except (ValueError, TypeError, IndexError, subprocess.CalledProcessError) as exc:
                 return self._json({'error':str(exc)}, 400)
             finally:
-                app.inspecting -= 1
+                _count_inspection(app, -1)
                 app.last_seen = time.time()
 
         def _file(self, f: Path) -> None:
@@ -2554,8 +2647,8 @@ def make_handler(app: App):
                             break
                         self.wfile.write(chunk)
                         left -= len(chunk)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+            except ConnectionError:
+                pass    # the player stopped or seeked: headers are sent, there is nothing to answer
 
     return Handler
 

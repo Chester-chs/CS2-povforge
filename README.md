@@ -177,7 +177,8 @@ POVForge temporarily applies recording settings. Before starting CS2, it backs u
 - **CS2/HLAE cannot start:** check that Steam is open, CS2 and anti-cheat clients are closed, and the recording add-on is up to date. A CS2 update can require a newer HLAE.
 - **Reference link fails:** save the video yourself if permitted, then select the local file.
 - **Low disk space** can be reclaimed by cleaning recording plans, positions, inputs and raw takes. Saved match-list analysis and published videos' round, kill, death and replay markers remain available. Recording again rebuilds the footage. Store your original demos outside the work-files directory.
-- **Updates:** use **Check for updates**, or install a newer `PovForge-Setup.exe` over the existing installation. Uninstall through Windows Settings → Apps.
+- **A compressed demo is refused:** `.dem.gz`, `.dem.bz2` and `.dem.zst` files that would unpack to more than 8 GB are not CS2 demos and are not unpacked, so a damaged or hostile file cannot fill the disk.
+- **Updates:** use **Check for updates**, or install a newer `PovForge-Setup.exe` over the existing installation. A downloaded installer runs only after it matches the checksum published with the release (`SHA256SUMS.txt`, also readable when GitHub's API is not). If no checksum can be read, the app opens the release page instead, where you can download the installer yourself. Uninstall through Windows Settings → Apps.
 
 ## Optional: source installation and command line
 

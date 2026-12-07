@@ -16,7 +16,6 @@ import bz2
 import hashlib
 from itertools import count
 import json
-import shutil
 import tempfile
 
 import numpy as np
@@ -127,15 +126,31 @@ def is_unpacked_copy(raw: Path, archive: Path) -> bool:
         return False
 
 
+MAX_UNPACKED_BYTES = 8 * 1024**3     # as match_archives.MAX_DEMO_BYTES: far above any real demo
+
+
+class DemoTooLarge(RuntimeError):
+    """A compressed demo that would unpack past MAX_UNPACKED_BYTES."""
+
+
 def _unpack_archive(path: Path, target: Path) -> None:
+    """Unpack one compressed demo, stopping at MAX_UNPACKED_BYTES: a small file
+    that expands without end must not fill the disk."""
+    limit, written = MAX_UNPACKED_BYTES, 0
     with path.open("rb") as src, target.open("wb") as dst:
         if path.suffix.lower() == ".zst":
             import zstandard
-            zstandard.ZstdDecompressor().copy_stream(src, dst)
+            # A .zst may hold several frames one after another; all of them are the demo.
+            stream = zstandard.ZstdDecompressor().stream_reader(src, read_across_frames=True)
         else:
-            opener = gzip.open if path.suffix.lower() == ".gz" else bz2.open
-            with opener(src) as stream:
-                shutil.copyfileobj(stream, dst, 1 << 20)
+            stream = (gzip.open if path.suffix.lower() == ".gz" else bz2.open)(src)
+        with stream:
+            while chunk := stream.read(1 << 20):
+                written += len(chunk)
+                if written > limit:
+                    raise DemoTooLarge(f"{path.name} unpacks to a file larger than {limit / 1024**3:g} GB, "
+                                       "so it is not a CS2 demo. It was not unpacked.")
+                dst.write(chunk)
 
 
 def prepare_demo(path: str | Path, work_dir: Path | None = None) -> Path:
@@ -154,6 +169,7 @@ def prepare_demo(path: str | Path, work_dir: Path | None = None) -> Path:
     key = hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()[:24]
     local = path.parent / ".povforge-demos"
     roots = (Path(work_dir), local) if work_dir else (local,)
+    failure: OSError | None = None
     for root in roots:
         try:
             root.mkdir(parents=True, exist_ok=True)
@@ -183,9 +199,10 @@ def prepare_demo(path: str | Path, work_dir: Path | None = None) -> Path:
                             continue
                         raise
                     return out
-        except OSError:
+        except OSError as e:
+            failure = e
             continue
-    raise RuntimeError(f"Could not unpack {path}")
+    raise RuntimeError(f"Could not unpack {path}" + (f": {failure}" if failure else "")) from failure
 
 
 def _parser(path: Path):

@@ -11,8 +11,22 @@ stays until a save; if a file cannot be moved aside, saving is refused.
 /api/state carries prefs_notice for the sidebar. settings_guard writes its
 manifest atomically and validates it before touching any game file; a damaged
 manifest raises a clear RuntimeError and nothing is deleted. Tests:
-tests/test_state_files.py. Not released yet when this note was written. Later
-phases of the plan (input limits and update checksum, push/PR CI, splitting
+tests/test_state_files.py.
+
+Also in v0.27.0 ("Phase 2", same day): compressed demos stop unpacking at 8 GiB
+(demo.MAX_UNPACKED_BYTES; zstd is read across frames). The HTTP handler refuses
+Content-Length outside 0..32 MiB (413) and chunked bodies (411); _refuse reads
+up to 1 MiB of a rejected body within 2 s in total before answering, because
+unread data made Windows reset the connection (the likely cause of the occasional
+test_recording_tools_http failure). server.inspecting(app) counts demo reads
+under a lock. Updater._full never runs an installer without a sha256: the
+fallback for a blocked GitHub API reads SHA256SUMS.txt from the release (the
+workflow now publishes it; releases before v0.27.0 have none, so that case opens
+the release page). tasklist/taskkill have 15 s timeouts; an unknown game state
+counts as "CS2 still open". Tests: tests/test_input_limits.py.
+
+Not released yet when this note was written: a v0.27.0 workflow run was started
+and cancelled before it published anything. Later phases (push/PR CI, splitting
 server.py, docs) are not started. Detailed entries below stop at v0.20.3;
 v0.21-v0.26 are described only by git history and release notes.
 
