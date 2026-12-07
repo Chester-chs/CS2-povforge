@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -605,6 +606,16 @@ def make_intro_clip(cfg: Config, job: Path, clips: list[Path]) -> Path | None:
                       cfg.compose, clips[0] if clips else None, screenshot=image)
 
 
+_DATE_DIRECTIVE = re.compile(r"%[-#]?[A-Za-z%]")
+
+
+def format_date(when: datetime.datetime, pattern: str) -> str:
+    """strftime that keeps the text between the directives as written. Python 3.11 on
+    Windows cannot pass characters outside the system code page through strftime, so
+    "%Y年" failed on an English system."""
+    return _DATE_DIRECTIVE.sub(lambda found: when.strftime(found.group()), pattern)
+
+
 def intro_date(cfg: Config, job: Path, meta: dict) -> str:
     """FACEIT match start in local time if known, else the demo file's date."""
     f = job / "faceit_match.json"
@@ -612,7 +623,7 @@ def intro_date(cfg: Config, job: Path, meta: dict) -> str:
         try:
             t = faceit.match_time(json.loads(f.read_text(encoding="utf-8")), cfg.intro.timezone)
             if t is not None:
-                return t.strftime(cfg.intro.date_format)
+                return format_date(t, cfg.intro.date_format)
         except Exception as e:
             _log(f"Note: could not read the match time ({e})")
     return meta.get("date", "")

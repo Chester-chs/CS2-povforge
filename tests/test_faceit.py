@@ -40,3 +40,19 @@ def test_intro_date_prefers_the_match_time(tmp_path):
     assert pipeline.intro_date(cfg, tmp_path, {"date": "2026-10-18"}) == "2026-10-18"
     (tmp_path / "faceit_match.json").write_text('{"startedAt": "2026-10-16T22:46:18Z"}')
     assert pipeline.intro_date(cfg, tmp_path, {"date": "2026-10-18"}) == "2026年10月16日 23:46"
+
+
+def test_date_text_outside_the_system_code_page_is_kept():
+    """Python 3.11 on an English Windows cannot pass 年 through strftime, so the intro fell
+    back to the file date. Only the directives may reach strftime."""
+    import datetime
+
+    class Clock(datetime.datetime):
+        def strftime(self, pattern):
+            pattern.encode("ascii")
+            return super().strftime(pattern)
+
+    when = Clock(2026, 10, 16, 23, 46)
+    assert pipeline.format_date(when, "%Y年%m月%d日 %H:%M") == "2026年10月16日 23:46"
+    assert pipeline.format_date(when, "100%% · %d/%m") == "100% · 16/10"
+    assert pipeline.format_date(when, "") == ""

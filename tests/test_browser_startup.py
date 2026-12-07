@@ -48,6 +48,28 @@ def test_startup_retries_file_lock_partial_and_invalid_port_then_uses_one_snapsh
     assert proc.terminated and not profile.exists()
 
 
+def test_browser_that_hands_over_to_another_process_is_used_and_asked_to_quit(tmp_path, monkeypatch):
+    """Edge can start the real browser as another process and exit with 0 at once. That
+    was read as "did not start", and the real browser stayed behind in the background."""
+    proc, profile, _ = fake_browser(tmp_path, monkeypatch, ['pending', '9222\n/devtools/browser/id\n'])
+    proc.terminated = True                      # the process started here has already gone
+    asked = []
+    monkeypatch.setattr(cdp.Browser, '_quit_through_devtools', lambda self: asked.append(self.port))
+    with cdp.Browser(timeout=2) as browser:
+        assert browser.port == 9222
+        assert asked == []
+    assert asked == [9222] and not profile.exists()
+
+
+def test_browser_that_fails_to_start_is_reported_at_once(tmp_path, monkeypatch):
+    proc, profile, reads = fake_browser(tmp_path, monkeypatch, ['pending'])
+    proc.poll = lambda: 1
+    monkeypatch.setattr(cdp.Browser, '_quit_through_devtools', lambda self: pytest.fail('there is no browser to ask'))
+    with pytest.raises(RuntimeError, match='did not start'):
+        cdp.Browser(timeout=30)
+    assert len(reads) == 1 and not profile.exists()
+
+
 def test_persistent_port_file_lock_times_out_and_cleans_up(tmp_path, monkeypatch):
     proc, profile, _ = fake_browser(tmp_path, monkeypatch, [PermissionError('locked')])
     with pytest.raises(RuntimeError, match='did not start'):

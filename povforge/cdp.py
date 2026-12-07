@@ -145,7 +145,9 @@ class Browser:
             if 1 <= port <= 65535:
                 self.port = port
                 break
-            if time.monotonic() >= end or self.proc.poll() is not None:
+            # Edge can pass the session to another process and exit with 0 straight away;
+            # the port file still appears. Any other exit code means it did not start.
+            if time.monotonic() >= end or self.proc.poll() not in (None, 0):
                 self.close()
                 raise RuntimeError("The browser for the FACEIT screenshot did not start.")
             time.sleep(0.1)
@@ -160,8 +162,23 @@ class Browser:
                 page = json.load(r)
         return Page(WebSocket(page["webSocketDebuggerUrl"]))
 
+    def _quit_through_devtools(self) -> None:
+        """Ask the browser itself to quit: it is not the process that was started here."""
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/version", timeout=5) as r:
+                ws = WebSocket(json.load(r)["webSocketDebuggerUrl"], timeout=5)
+            try:
+                ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
+                ws.recv()
+            finally:
+                ws.close()
+        except Exception:
+            pass
+
     def close(self) -> None:
         try:
+            if self.proc.poll() is not None and getattr(self, "port", 0):
+                self._quit_through_devtools()
             if self.proc.poll() is None:
                 self.proc.terminate()
                 try:
