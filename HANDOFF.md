@@ -63,6 +63,11 @@ Not verified, or left open:
 - Why Edge sometimes exits its first process at once and continues in another one
   (seen on the owner's PC on 2026-12-07, Edge 158) is not known; `cdp.Browser`
   now handles both cases.
+- tests/test_camera.py turns every warning into an error, so anything a test
+  leaves for the garbage collector can fail it later. tests/conftest.py closes
+  the preview folders of Apps made by tests for that reason. Some tests still
+  leave sockets unclosed (seen with `-W error::ResourceWarning`); they have not
+  failed a run so far.
 - Both workflows now use actions/checkout@v7, actions/setup-python@v7 and
   actions/upload-artifact@v7 (Node 24). ci.yml is checked by the next push;
   windows-app.yml has not been run since the change, so start it once without a
