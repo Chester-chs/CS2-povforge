@@ -31,17 +31,38 @@ def first_person_kills(deaths, sides=None) -> list:
             and d.tick <= died.get(d.attacker_steamid, float('inf'))]
 
 
+def _close_kill_view(view, cut, death, round_stop, rate):
+    """End a kill shot at `cut`. When the player dies after its last kill and before that
+    cut, or shortly after it, the shot stays until they have fallen instead."""
+    last = view.kill_ticks[-1]
+    if death is not None and last <= death <= cut + round(cut_rules.DEATH_AFTER_CUT * rate):
+        # Include the death as a required recording anchor, including for old caches.
+        return replace(view, end_tick=min(round_stop, death + max(1, round(cut_rules.DEATH_TAIL * rate))),
+                       event_ticks=tuple(sorted(set((*view.event_ticks, death)))))
+    return replace(view, end_tick=min(round_stop, cut))
+
+
 def _finish_kill_views(views, death, round_stop, rate):
-    """Trim only after merging kills so the middle of a multikill stays continuous."""
+    """Trim only after merging kills so the middle of a multikill stays continuous.
+    Only the last shot of a round can run into the player's death."""
     for i, view in enumerate(views):
-        last = view.kill_ticks[-1]
-        end = min(view.end_tick, last + max(1, round(cut_rules.KILL_TAIL * rate)))
-        anchors = view.event_ticks
-        if i == len(views) - 1 and death is not None and 0 <= death - last <= cut_rules.DEATH_WITHIN * rate:
-            # Include the death as a required recording anchor, including for old caches.
-            anchors = tuple(sorted(set((*anchors, death))))
-            end = min(round_stop, death + max(1, round(cut_rules.DEATH_TAIL * rate)))
-        views[i] = replace(view, end_tick=end, event_ticks=anchors)
+        cut = min(view.end_tick, view.kill_ticks[-1] + max(1, round(cut_rules.KILL_TAIL * rate)))
+        views[i] = _close_kill_view(view, cut, death if i == len(views) - 1 else None, round_stop, rate)
+
+
+def _open_and_close(views, rounds) -> None:
+    """Give the first shot of the whole video room before its first kill and let the last
+    one play out. Counted once for the finished cut, whichever matches it is joined from;
+    a video of one shot gets both. `rounds`: (demo, player, round) -> (first usable tick,
+    round stop, the player's death or None, tickrate)."""
+    first = views[0]
+    start, _, _, rate = rounds[first.demo, first.steamid, first.round]
+    lead = first.kill_ticks[0] - round(cut_rules.FIRST_LEAD * rate)
+    views[0] = replace(first, start_tick=max(start, min(first.start_tick, lead)))
+    last = views[-1]
+    _, stop, death, rate = rounds[last.demo, last.steamid, last.round]
+    cut = last.kill_ticks[-1] + max(1, round(cut_rules.LAST_TAIL * rate))
+    views[-1] = _close_kill_view(last, cut, death, stop, rate)
 
 
 def duel_events(demo, sides: dict) -> list[dict]:
@@ -78,7 +99,7 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
         raise ValueError("Use one content mode per reel.")
     demo_order = {name: i for i, name in enumerate(dict.fromkeys(it.demo for it in items))}
     ordered = sorted(dict.fromkeys(items), key=lambda i: (demo_order[i.demo], i.round))
-    views = []
+    views, rounds = [], {}
     for item in ordered:
         data, sides = sources[item.demo]
         ids = {p.steamid for p in data.players}
@@ -132,12 +153,16 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
                                        kill_ticks=prev.kill_ticks + kills)
                 else:
                     solo.append(view)
-        if item.mode == "kill_events":
-            _finish_kill_views(solo, death, round_stop, data.tickrate)
         if item.weapons:
             matching={d.tick for d in ds if d.attacker_steamid==item.steamid and d.matches_weapons(item.weapons)}
             solo=[v for v in solo if matching.intersection(v.kill_ticks)]
+        if item.mode == "kill_events":
+            # After the weapon filter: the cuts belong to the shots that reach the video.
+            _finish_kill_views(solo, death, round_stop, data.tickrate)
+            rounds[item.demo, item.steamid, item.round] = r.freeze_end_tick, round_stop, death, data.tickrate
         views.extend(solo)
+    if views and ordered[0].mode == "kill_events":
+        _open_and_close(views, rounds)
     return views
 
 
@@ -169,6 +194,8 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
         sources, views = trial_views
     if not views:
         raise ValueError('No first-person events match the selected weapon filter.')
+    # The shots a kill-POV video opens and closes with reach further than the pace allows.
+    opened, closed = (views[0], views[-1]) if trial_views is None and items[0].mode == "kill_events" else (None, None)
     grouped = {}
     for view in views:
         grouped.setdefault((view.demo, view.steamid), []).append(view)
@@ -177,7 +204,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
         reel._log(f"Reel source {n}/{len(grouped)}: {Path(demo).name}")
         remaining = {v.round for v in wanted}
 
-        def collect(job, plan, clips, *, cached_events=False):
+        def collect(job, plan, clips, *, cached_events=False, whole_match=False):
             starts = actual_starts(job)
             for i, seg in enumerate(plan.segments):
                 if seg.round_number not in remaining or i >= len(clips) or not clips[i].exists():
@@ -186,16 +213,23 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                 info = probe(clips[i], cfg.compose.ffmpeg)
                 duration = info.frames / info.fps if getattr(info, 'fps', 0) else info.duration
                 group = [v for v in wanted if v.round == seg.round_number]
+                edge = 2 * plan.tickrate / cfg.record.fps
+                first = max(seg.start_tick, actual)
+                stop = min(seg.end_tick, actual + duration * plan.tickrate)
+
+                def late(v):
+                    return first > v.start_tick + edge
+
+                def short(v):       # a shorter death hold is allowed, if the death itself is on screen
+                    return v.event_ticks[-1] in v.kill_ticks and stop < v.end_tick - edge
                 if cached_events:
-                    # Other event selections may start late or end mid-action. Allow
-                    # a shorter death hold only if the actual death is on screen.
-                    edge = 2 * plan.tickrate / cfg.record.fps
-                    first = max(seg.start_tick, actual)
-                    stop = min(seg.end_tick, actual + duration * plan.tickrate)
-                    if any(first > v.start_tick + edge or
-                           (v.event_ticks[-1] in v.kill_ticks and stop < v.end_tick - edge)
-                           for v in group):
+                    # Other event selections may start late or end mid-action.
+                    if any(late(v) or short(v) for v in group):
                         continue
+                elif whole_match and any((v == opened and late(v)) or (v == closed and short(v)) for v in group):
+                    # A whole-match recording stops soon after the round: record this
+                    # round again when the video's last shot needs more than it holds.
+                    continue
                 try:
                     cuts = {v: cut_view(v, plan, clips[i], actual, duration) for v in group}
                 except ValueError:
@@ -209,7 +243,8 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
         full = pipeline.whole_match_job(cfg, demo, sid)
         if full is not None:
             plan = pipeline.load_plan(full)
-            collect(full, plan, [full / 'clips' / f'clip_{i:03d}.mp4' for i in range(len(plan.segments))])
+            collect(full, plan, [full / 'clips' / f'clip_{i:03d}.mp4' for i in range(len(plan.segments))],
+                    whole_match=True)
         if remaining and (trial_views or items[0].mode in ("kill_events", "kills_deaths")):
             cache_suffix = "reel" if items[0].mode == "kills" else job_suffix
             for job in pipeline.recording_jobs(cfg, demo, sid, suffix=cache_suffix):
@@ -226,8 +261,13 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                 plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix=job_suffix+"-trial",
                                                event_ticks=ticks, capture_bounds=(start, stop))
             else:
+                cover = {}
+                for v in (opened, closed):
+                    if v in wanted and v.round in remaining:
+                        a, b = cover.get(v.round, (v.start_tick, v.end_tick))
+                        cover[v.round] = min(a, v.start_tick), max(b, v.end_tick)
                 plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix=job_suffix,
-                                               trim_to_kills=pace, event_ticks=ticks)
+                                               trim_to_kills=pace, event_ticks=ticks, cover=cover or None)
             collect(job, plan, pipeline.make_recording(cfg, job, placeholder))
     if any(v not in spans for v in views):
         raise RuntimeError("Some selected events are missing from the recordings; no incomplete reel was published.")

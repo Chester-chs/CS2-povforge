@@ -31,6 +31,29 @@ FRAME_RATES = (24, 30, 60, 120, 144, 240)
 # Slider ranges of the appearance page: setting -> (lowest, highest, value of a new install).
 GLASS_TRANSPARENCY_MAX = 80     # 0 is the standard glass; past 80 the labels on it get hard to read
 SLIDERS = {"popup_radius": (0, 28, 14), "glass_transparency": (0, GLASS_TRANSPARENCY_MAX, 0)}
+# Music: ranking the user's own tracks stays on this PC and is on; searching for music
+# sends the search words to Openverse, so it stays off until the user turns it on.
+MUSIC_SWITCHES = {"music_recommend": True, "music_online": False}
+MUSIC_LIBRARY_MAX = 50
+MUSIC_DIR_NAME = "音乐"        # inside the output folder: music downloaded from Openverse
+
+
+def music_entries(value) -> list[dict]:
+    """The music list as it may be stored: a path and a name, and for a track from
+    Openverse its credit line, licence and page."""
+    kept = []
+    for m in value[:MUSIC_LIBRARY_MAX] if isinstance(value, list) else []:
+        if not isinstance(m, dict) or not m.get("path"):
+            continue
+        entry = {"path": str(m["path"]), "name": str(m.get("name") or "")[:80]}
+        for key, limit in (("credit", 400), ("license", 40)):
+            if isinstance(m.get(key), str) and m[key]:
+                entry[key] = m[key][:limit]
+        link = m.get("link")
+        if isinstance(link, str) and link.startswith("https://") and len(link) <= 600:
+            entry["link"] = link
+        kept.append(entry)
+    return kept
 
 
 def record_fps(prefs: dict) -> int:
@@ -59,6 +82,7 @@ def load_prefs() -> dict:
              "intro": True, "keyboard": True, "lang": "",
              "upload": True, "appearance": "auto", "accent": "blue", "font": "system",
              **{key: new for key, (_, _, new) in SLIDERS.items()},
+             **MUSIC_SWITCHES,
              "by_player": True,          # finished videos go into a folder per player
              "record_res": "1080",       # fixed app output size
              "record_fps": 60, "check_video": True, "record_profiles": [],
@@ -94,6 +118,11 @@ def load_prefs() -> dict:
     for key, (low, high, new) in SLIDERS.items():
         if type(prefs.get(key)) is not int or not low <= prefs[key] <= high:
             prefs[key] = new
+    for key, new in MUSIC_SWITCHES.items():
+        if type(prefs.get(key)) is not bool:
+            prefs[key] = new
+    if "music_library" in prefs:
+        prefs["music_library"] = music_entries(prefs["music_library"])
     from ..record_profiles import saved
     prefs['record_profiles'] = saved(prefs)
     return prefs

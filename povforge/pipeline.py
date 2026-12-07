@@ -280,14 +280,19 @@ def parse_rounds(spec: str | None) -> set[int] | None:
 def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
               rounds: set[int] | None = None, job_suffix: str = "",
               trim_to_kills: tuple[float, float] | None = None, *,
-              event_ticks: list[int] | None = None, capture_bounds: tuple[int, int] | None = None) -> tuple[Plan, Path]:
+              event_ticks: list[int] | None = None, capture_bounds: tuple[int, int] | None = None,
+              cover: dict[int, tuple[int, int]] | None = None) -> tuple[Plan, Path]:
     """Work out the clips to record. ``job_suffix`` keeps a separate job folder
     (the highlight reel uses its own); ``trim_to_kills`` = (seconds before the
-    first kill, seconds after the last) records only that part of each round."""
+    first kill, seconds after the last) records only that part of each round.
+    ``cover`` = round -> (first tick, last tick) that round's clip must contain where
+    the demo has it: a cut that reaches further than ``trim_to_kills`` allows."""
     source = Path(demo_path)
     record = _source_record(cfg, source, player_query, rounds, job_suffix, trim_to_kills)
     if event_ticks is not None:
         record["event_ticks"] = sorted(set(event_ticks))
+    if cover:
+        record["cover"] = [[n, *cover[n]] for n in sorted(cover)]
     if capture_bounds is not None:
         record["capture_bounds"] = list(capture_bounds)
     known = saved_plan(cfg, record)
@@ -343,7 +348,10 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
             ticks = [t for t in event_ticks if r.freeze_end_tick <= t < stop]
             if ticks:
                 tail = max(1, round(((trim_to_kills or (0, 0))[1] + 1) * demo.tickrate))
-                end = min(stop, max(seg.end_tick, max(ticks) + tail))
+                wanted_end = max(ticks) + tail
+                if cover and seg.round_number in cover:
+                    wanted_end = max(wanted_end, cover[seg.round_number][1] + round(demo.tickrate))
+                end = min(stop, max(seg.end_tick, wanted_end))
                 death = min((d.tick for d in demo.deaths if d.victim_steamid == player.steamid
                              and r.freeze_end_tick <= d.tick < stop), default=None)
                 if death is not None:
@@ -352,8 +360,15 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
             expanded.append(seg)
         segments = expanded
     if trim_to_kills:
+        whole = {s.round_number: s for s in segments}       # what there is of each round
         segments = trim_segments(segments, event_ticks if event_ticks is not None else kills,
                                  demo.tickrate, *trim_to_kills)
+        if cover:
+            from dataclasses import replace
+            pad = round(demo.tickrate)
+            segments = [replace(s, start_tick=max(whole[s.round_number].start_tick, min(s.start_tick, cover[s.round_number][0] - pad)),
+                                end_tick=min(whole[s.round_number].end_tick, max(s.end_tick, cover[s.round_number][1] + pad)))
+                        if s.round_number in cover else s for s in segments]
     if capture_bounds is not None:
         from dataclasses import replace
         first, stop = capture_bounds

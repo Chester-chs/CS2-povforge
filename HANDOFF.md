@@ -1,7 +1,7 @@
 # POVForge handoff
 
-Last updated 2026-12-07, for v0.28.0. "Start here" is current. "v0.27.0" below it
-describes that version; v0.28.0 is the short list just above "Not verified". Everything under "History" is older, newest first, and
+Last updated 2026-12-07, for v0.29.0. "Start here" is current. "v0.27.0" below it
+describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
 
 ## Start here
@@ -55,8 +55,42 @@ New in v0.28.0 (2026-12-07):
   target comes from the rows' measured slots, not from the element under the
   pointer, and the order is still saved at once when the row is released.
 
+New in v0.29.0 (2026-12-07):
+
+- Finding music, two ways, each behind its own switch in the music part of the reel
+  page (`prefs.MUSIC_SWITCHES`; the server refuses the requests while a switch is off).
+  `music_recommend` (on): `/api/music/score` ranks a track of the user's list against
+  the kill times the page estimates for the planned video (`musicTimeline` in app.js);
+  analysis is `music_sync`'s, kept in `<state>/music-analysis`. `music_online` (off):
+  `/api/music/search` and `/api/music/add` use the Openverse API without a key
+  (`povforge/music_finder.py`), licences CC BY, CC0 and public domain only. A download
+  goes to `<output>/音乐` with a `.credit.txt`, and its credit, licence and page are kept
+  in `music_library`. The file's address is always asked from Openverse by id, never
+  taken from the page; only https to public addresses is opened, redirects included,
+  with a size cap and a content-type check. Endpoints are in `povforge/gui/music.py`.
+- Kill POV (`kill_events`) cuts, in `cut_rules.py` and `reel_events.py`. The shots are
+  put in their final order first (after the weapon filter). A shot is cut `KILL_TAIL`
+  after its last kill unless the player dies before that cut or within
+  `DEATH_AFTER_CUT` (2 s) after it; then it stays until `DEATH_TAIL` after the death.
+  This replaces "dies within 5 s of the last kill" (`DEATH_WITHIN`), so a death between
+  4 s and 5 s after the last kill of a middle shot is no longer shown. The first shot
+  of the whole video opens `FIRST_LEAD` (10 s) before its first kill and the last one
+  stays `LAST_TAIL` (8 s), both limited to the round's footage (`_open_and_close`).
+  `pipeline.make_plan(cover=...)` records those two rounds far enough, and a
+  whole-match or earlier event recording that is too short for them is not reused.
+  The page plans the same shots in `reelShots`; tests/test_kill_pov_cuts.py feeds both
+  sides the same matches and compares them.
+
 Not verified, or left open:
 
+- The Openverse search was tried against the real service on 2026-12-07 from the
+  development PC (`music_finder.search`), and a result's file was opened as far as
+  its headers (audio/mpeg, 4.5 MB). No file was downloaded in full, and inside the
+  app both were only checked with stand-ins. Listening to a search result uses the
+  page's `<audio>` with the host's address and was not tried in the WebView2 window.
+- The new Kill POV cuts were checked with planned ticks and fake recordings only.
+  How the longer first and last shots look in a real recording is the owner's call,
+  as is the change from 5 s to "2 s after the cut" for following a death.
 - Behaviour in the real CS2: nothing here has been run against the game.
 - `hlae._put_settings_back` force-closes every `cs2.exe` by image name. Whether
   that is intended when another CS2 is open was never confirmed with the owner.

@@ -8,15 +8,17 @@ from povforge.reel import ReelItem, _cut_points
 from povforge.reel_events import select_views
 
 
-@pytest.mark.parametrize('mode,tail', [('kill_events', 20), ('kills_deaths', 30)])
-def test_tail_is_applied_after_grouping_continuous_multikills(mode, tail):
+# Kill POV cuts 2 s after the last kill of a shot; the video's first shot opens 10 s
+# before its first kill and its last shot stays 8 s. Kills and deaths keeps the pace.
+@pytest.mark.parametrize('mode,start,tail,last_tail', [('kill_events', 0, 20, 80), ('kills_deaths', 50, 30, 30)])
+def test_tail_is_applied_after_grouping_continuous_multikills(mode, start, tail, last_tail):
     h = Config().highlights
     data = SimpleNamespace(tickrate=10, players=[Player('a','A'),Player('b','B')],
         rounds=[Round(1,0,500)], deaths=[Death(100,'b','a','ak47'),
         Death(175,'c','a','ak47'),Death(300,'d','a','awp')])
     views = select_views([ReelItem('x.dem','a',1,mode)],{'x.dem':(data,{})},h.before,h.after)
     assert [(v.start_tick,v.end_tick,v.event_ticks) for v in views] == [
-        (50,175+tail,(100,175)),(250,300+tail,(300,))]
+        (start,175+tail,(100,175)),(250,300+last_tail,(300,))]
 
 
 def test_highlight_round_preserves_all_time_between_kills(tmp_path, monkeypatch):
@@ -38,11 +40,13 @@ def test_event_padding_clips_at_round_boundaries():
     assert [(v.start_tick,v.end_tick) for v in views] == [(20,50),(145,201)]
 
 
+# The only shot of a video is also its last: it stays 8 s (512 ticks) after the last kill,
+# or until half a second after the player has fallen when they die up to 2 s past that.
 @pytest.mark.parametrize('gap,tail,show_death', [
-    (0, 32, True), (227, 259, True), (320, 352, True),
-    (321, 128, False), (None, 128, False),
+    (0, 32, True), (227, 259, True), (640, 672, True),
+    (641, 512, False), (None, 512, False),
 ])
-def test_kill_pov_finishes_the_nearby_death_or_cuts_two_seconds_after_last_kill(gap, tail, show_death):
+def test_last_kill_pov_shot_stays_eight_seconds_or_until_the_player_has_fallen(gap, tail, show_death):
     last = 106295  # Mirage 3–8: death at 106522, over half a second past the old cut.
     deaths = [Death(last-100, 'c', 'a', 'ak47'), Death(last, 'b', 'a', 'awp')]
     if gap is not None:

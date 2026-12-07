@@ -496,6 +496,31 @@ input::placeholder, textarea::placeholder { color: var(--label-2); opacity: 1; }
 .chip:hover { background: var(--fill-strong); }
 .chip[aria-checked="true"] { background: var(--action-fill); color: var(--on-accent); }
 .chip.mine { padding: 0 4px 0 0; gap: 0; }
+.chip:disabled { opacity: .55; pointer-events: none; }
+
+/* finding music: the ranking of the user's own tracks and the online search */
+.music-pick { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--action-fill); color: var(--on-accent); font-style: normal; font-size: 11px; font-weight: 600; vertical-align: 1px; }
+.music-list .row-main small { overflow-wrap: anywhere; }
+.music-list .music-fit[data-state="done"] { color: var(--label); }
+.music-list .music-fit[data-state="error"] { color: var(--orange); }
+.music-find { margin-top: 12px; }
+.music-find .row.sub { min-height: 40px; padding-top: 6px; padding-bottom: 8px; }
+.music-find .row.sub::before { display: none; }
+.music-find .row.sub .btn { flex: none; }
+.music-find .music-search { flex-wrap: wrap; row-gap: 8px; }
+.music-search-form { display: flex; align-items: center; gap: 8px; flex: 1 1 100%; }
+.music-search-form .search-field { flex: 1; min-width: 0; padding: 6px 10px; background: var(--fill); box-shadow: none; }
+.music-search-form .search-field svg { flex: none; width: 15px; height: 15px; fill: none; }
+.music-find .music-moods { margin: 0; flex: 1 1 auto; }
+.music-find .music-note { gap: 8px; }
+.music-find .music-note small { color: var(--label-2); font-size: 12.5px; }
+.music-find .music-result { gap: 10px; }
+.music-find .music-result::before { display: block; left: 16px; }
+.music-find .music-result .row-main b, .music-find .music-result .row-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-find .music-play { flex: none; background: var(--fill); }
+.music-find .music-play[aria-pressed="true"] { background: var(--action-fill); color: var(--on-accent); }
+.music-find .music-pages { justify-content: center; }
+.music-find .music-pages small { color: var(--label-2); font-size: 12.5px; }
 .chip.mine > button { border: 0; background: none; color: inherit; font: inherit; height: 26px; padding: 0 6px 0 12px; cursor: default; }
 .chip.mine > .chip-x { padding: 0; width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; }
 .chip.mine > .chip-x:hover { opacity: 1; background: rgb(0 0 0 / 0.08); }

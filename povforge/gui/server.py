@@ -26,8 +26,8 @@ from urllib.parse import parse_qs, urlparse
 from .. import __version__, cut_rules, fsutil
 from .demos import (DEMO_SUFFIXES, MATCH_PACK_SUFFIXES, _inspection_file, _inspection_key, _known_demos,
                     _remember_demo, demo_source, is_demo, scan_demos)
-from .prefs import (FRAME_RATES, WORK_DIR_NAME, app_dir, load_prefs, prefs_notice, record_fps, save_prefs,
-                    update_appearance)
+from .prefs import (FRAME_RATES, MUSIC_SWITCHES, WORK_DIR_NAME, app_dir, load_prefs, music_entries, prefs_notice,
+                    record_fps, save_prefs, update_appearance)
 from .updater import Updater
 # Not used here, but other modules and the tests reach them through this one.
 from .demos import INSPECT_VERSION, find_demos      # noqa: F401
@@ -1888,9 +1888,10 @@ def make_handler(app: App):
                         if k in b:
                             app.prefs[k] = b[k]
                     if isinstance(b.get("music_library"), list):
-                        app.prefs["music_library"] = [{"path": str(m.get("path") or ""), "name": str(m.get("name") or "")[:80]}
-                                                      for m in b["music_library"][:50]
-                                                      if isinstance(m, dict) and m.get("path")]
+                        app.prefs["music_library"] = music_entries(b["music_library"])
+                    for k in MUSIC_SWITCHES:
+                        if type(b.get(k)) is bool:
+                            app.prefs[k] = b[k]
                     if "by_player" in b:
                         app.prefs["by_player"] = bool(b["by_player"])
                     if type(b.get("player_look")) is bool:
@@ -1963,6 +1964,10 @@ def make_handler(app: App):
                 if url.path == "/api/queue/retry":
                     app.queue.retry(int(b.get("id", 0)))
                     return self._json(app.queue.snapshot())
+                if url.path in ("/api/music/score", "/api/music/search", "/api/music/add"):
+                    from . import music
+                    answer = {"score": music.score, "search": music.search, "add": music.add}[url.path.rsplit("/", 1)[1]]
+                    return self._json(*answer(app.prefs, b if isinstance(b, dict) else {}))
                 if url.path == "/api/open-url":
                     u = b.get("url", "")
                     if u.startswith("https://github.com/Chester-chs/"):

@@ -20,7 +20,7 @@ document.addEventListener("alpine:init", () => {
     libraryRefreshing: false, libraryIssues: [], demoAliases: {}, matchSelectionLimit: 20,
     // What a cut contains. /api/state sends the values the recording side uses (povforge/cut_rules.py);
     // this copy only serves until that answer arrives, and a test keeps it equal to them.
-    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_within": 5, "death_tail": 0.5, "highlight_kills": 3},
+    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "first_lead": 10, "last_tail": 8, "highlight_kills": 3},
     demoOrder: [], orderSave: Promise.resolve(), orderDrag: null, orderScrollFrame: 0, orderLanding: null,
     settingsOpen: false, settingsTab: 'appearance', appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
@@ -36,6 +36,20 @@ document.addEventListener("alpine:init", () => {
     linkOpen: false, linkText: "", screen: null, sizes: [],
     fx: null, fxMeta: { defaults: {}, presets: {}, transitions: [], grades: [] }, fxPreset: "plain", fxSaveOpen: false, fxSaveName: "",
     styleRef: { state: "idle", name: "", path: "", report: [], music: null, effects: null, error: "", presetName: "", savedAs: "" },
+    // Finding music. musicScores: path -> { state: "working" | "done" | "error", ...the answer of /api/music/score }.
+    musicScores: {}, musicScoring: false, musicAdding: "", musicPreviewing: "",
+    musicSearch: { query: "", asked: "", length: "", page: 1, pages: 1, wide: false, results: [], state: "idle", error: "" },
+    // Openverse is mostly described in English and matches every word, so the
+    // ready-made searches are short English ones.
+    musicMoods: [
+      { query: "electronic", zh: "电子", en: "Electronic" },
+      { query: "epic", zh: "史诗", en: "Epic" },
+      { query: "hip hop", zh: "嘻哈", en: "Hip-hop" },
+      { query: "rock", zh: "摇滚", en: "Rock" },
+      { query: "synthwave", zh: "合成器浪潮", en: "Synthwave" },
+      { query: "drum and bass", zh: "鼓打贝斯", en: "Drum & bass" },
+      { query: "lofi", zh: "轻松", en: "Lo-fi" },
+    ],
     referenceWizard: { open: false, busy: false, id: "", preview: "", title: "", duration: 0,
       start: 0, end: 5, playSelection: false, description: "", kind: "auto", proposal: null, error: "" },
     referenceRequest: 0,
@@ -81,6 +95,8 @@ document.addEventListener("alpine:init", () => {
       };
       setTimeout(tick, 1000);
       this.$watch("job.lines", () => this.$nextTick(() => { const el = this.$refs.log; if (el) el.scrollTop = el.scrollHeight; }));
+      this.$watch("musicPlanKey", () => { this.musicScores = {}; });      // scores belong to one planned video
+      this.$watch("reelOpen", open => { if (!open) this.stopMusicPreview(); });
     },
 
     t(key, vars = {}) {
@@ -368,6 +384,155 @@ document.addEventListener("alpine:init", () => {
 
     // --- background music: the user's own files ---
     get musicLibrary() { return this.prefs.music_library || []; },
+    // The file name; for a track from Openverse also its licence and whether a credit is asked.
+    musicSourceLine(m) {
+      const file = m.path.split(/[\\/]/).pop();
+      return m.license ? `${file} · ${m.license} · ${this.t(/^CC BY/.test(m.license) ? "musicNeedsCredit" : "musicNoCredit")}` : file;
+    },
+    async setMusicSwitch(key, on) {
+      try { this.prefs = await this.post("/api/prefs", { [key]: on === true }); }
+      catch (e) { this.toast(this.musicError(e)); }
+      if (!this.prefs.music_recommend) this.musicScores = {};
+      if (!this.prefs.music_online) { this.stopMusicPreview(); Object.assign(this.musicSearch, { results: [], state: "idle", error: "", asked: "", page: 1, pages: 1, wide: false }); }
+    },
+    musicError(e) {
+      const key = "musicErr_" + (e?.message || ""), text = this.t(key);
+      return text === key ? this.t("musicErr_unavailable") : text;
+    },
+
+    // --- recommend from the user's own tracks: where the kills of this video fall ---
+    // Changes whenever the planned video does, so scores made for another plan are dropped.
+    get musicPlanKey() {
+      const r = this.reel;
+      return JSON.stringify([r.content, r.weapons || [], this.fx?.pace || "", r.items.map(i => i.key || [i.demo, i.steamid, i.round])]);
+    },
+    // Estimated from the plan before anything is recorded: the kills of the chosen
+    // player, counted from the start of the main footage. Effects such as slow motion
+    // are not known yet; the finished video is synced again on its real timeline.
+    get musicTimeline() {
+      const mode = this.reel.content, kills = [];
+      const shots = mode === 'coop' ? null : this.reelShots;
+      if (!shots) return null;
+      let cursor = 0;
+      for (const w of shots) {
+        const length = Math.max(0, w.end - w.start);
+        for (let shown = mode === 'duel' ? 2 : 1; shown > 0; shown--) {
+          for (const e of w.events) {
+            if (e.attacker === w.item.steamid && e.attacker !== e.victim && e.time >= w.start && e.time <= w.end) kills.push(Math.round((cursor + e.time - w.start) * 100) / 100);
+          }
+          cursor += length;
+        }
+      }
+      return { kills: kills.slice(0, 2000), total: Math.round(cursor * 100) / 100 };
+    },
+    get musicRanked() { return !this.musicScoring && Object.values(this.musicScores).some(s => s.state === "done"); },
+    // Best first once every track has an answer; rows do not jump while tracks are still analysed.
+    get musicShown() {
+      if (!this.musicRanked) return this.musicLibrary;
+      const rank = m => { const s = this.musicScores[m.path]; return s?.state === "done" ? [s.score, s.energy] : [-1, -1]; };
+      return this.musicLibrary.map((m, i) => ({ m, i, r: rank(m) }))
+        .sort((a, b) => b.r[0] - a.r[0] || b.r[1] - a.r[1] || a.i - b.i).map(x => x.m);
+    },
+    get musicBest() {
+      const best = this.musicRanked ? this.musicShown[0] : null, s = best && this.musicScores[best.path];
+      return s?.state === "done" && s.matched > 0 ? best.path : "";
+    },
+    get musicRecommendLine() {
+      if (!this.musicLibrary.length) return this.t("musicRecommendEmpty");
+      const scores = Object.values(this.musicScores);
+      if (this.musicScoring) return this.t("musicRecommendWorking", { n: scores.filter(s => s.state !== "working").length + 1, total: this.musicLibrary.length });
+      return this.t(this.musicRanked ? "musicRecommendDone" : "musicRecommendIdle");
+    },
+    musicFitText(path) {
+      const s = this.musicScores[path];
+      if (!s) return "";
+      if (s.state === "working") return this.t("musicFitWorking");
+      if (s.state === "error") return this.musicError({ message: s.error });
+      const parts = [s.kills ? this.t("musicFit", { kills: s.kills, matched: s.matched }) : this.t("musicFitNoKills")];
+      if (s.bpm) parts.push(this.t("musicFitBpm", { bpm: s.bpm }));
+      parts.push(s.repeats ? this.t("musicFitRepeats") : s.kills ? this.t("musicFitStart", { at: this.clock(s.start) }) : this.clock(s.seconds));
+      return parts.join(" · ");
+    },
+    async recommendMusic() {
+      if (this.musicScoring || !this.prefs.music_recommend) return;
+      const plan = this.musicTimeline;
+      if (!plan || !(plan.total > 0)) { this.toast(this.t("musicNoPlan")); return; }
+      const made = this.musicPlanKey;
+      const current = () => this.musicPlanKey === made && this.prefs.music_recommend === true;
+      this.musicScoring = true;
+      this.musicScores = {};
+      try {
+        for (const m of this.musicLibrary.slice()) {
+          if (!current()) break;
+          this.musicScores[m.path] = { state: "working" };
+          let answer;
+          try { answer = { state: "done", ...(await this.post("/api/music/score", { path: m.path, kills: plan.kills, total: plan.total })) }; }
+          catch (e) { answer = { state: "error", error: e.message }; }
+          if (!current()) break;                  // the plan changed while this track was analysed
+          this.musicScores[m.path] = answer;
+        }
+      } finally {
+        this.musicScoring = false;
+        if (!current()) this.musicScores = {};
+      }
+    },
+
+    // --- search Openverse for freely licensed music (only while the switch is on) ---
+    async searchMusic(page = 1) {
+      const s = this.musicSearch, query = s.query.trim();
+      if (!query || s.state === "working" || !this.prefs.music_online) return;
+      this.stopMusicPreview();
+      Object.assign(s, { state: "working", error: "" });
+      try {
+        // Nothing filed as music for these words: the first page then searched all audio, and the next pages do too.
+        const r = await this.post("/api/music/search", { query, length: s.length, page, wide: page > 1 && s.wide && s.asked === query });
+        Object.assign(s, { results: r.results, page: r.page, pages: r.pages, wide: r.wide === true, state: "done", asked: query });
+      } catch (e) {
+        Object.assign(s, { results: [], state: "error", error: e.message, asked: query });
+      }
+    },
+    get musicSearchNote() {
+      const s = this.musicSearch;
+      if (s.state === "working") return this.t("musicSearching");
+      if (s.state === "error") return this.musicError({ message: s.error });
+      return s.state === "done" && !s.results.length ? this.t("musicNoResults") : "";
+    },
+    musicResultLine(r) {
+      return [r.creator, r.seconds ? this.clock(r.seconds) : "", r.license, this.t(r.needs_credit ? "musicNeedsCredit" : "musicNoCredit")].filter(Boolean).join(" · ");
+    },
+    musicInLibrary(r) { return !!r.page && this.musicLibrary.some(m => m.link === r.page); },
+    async addOnlineMusic(r) {
+      if (this.musicAdding) return;
+      this.musicAdding = r.id;
+      try {
+        const added = await this.post("/api/music/add", { id: r.id });
+        this.prefs = added.prefs;
+        Object.assign(this.prefs, this.appearanceDraft);
+        this.selectMusic(added.path);
+        this.toast(this.t("musicAdded", { name: r.title }));
+      } catch (e) { this.toast(this.musicError(e)); }
+      finally { this.musicAdding = ""; }
+    },
+    // Listening connects straight to the site that hosts the track, and only on a click.
+    toggleMusicPreview(r) {
+      const player = this.$refs.musicPreview;
+      if (!player) return;
+      if (this.musicPreviewing === r.id) return this.stopMusicPreview();
+      if (!/^https:\/\//.test(r.preview || "")) { this.stopMusicPreview(); this.toast(this.t("musicPreviewFailed")); return; }
+      this.musicPreviewing = r.id;
+      player.src = r.preview;
+      player.play().catch(() => { if (this.musicPreviewing === r.id) this.musicPreviewFailed(); });
+    },
+    stopMusicPreview() {
+      const player = this.$refs.musicPreview;
+      this.musicPreviewing = "";
+      if (player && player.getAttribute("src")) { player.pause(); player.removeAttribute("src"); player.load(); }
+    },
+    musicPreviewFailed() {
+      if (!this.musicPreviewing) return;       // stopping a preview also ends its download
+      this.stopMusicPreview();
+      this.toast(this.t("musicPreviewFailed"));
+    },
     async addMusic() {
       const r = await this.post("/api/pick", { kind: "audio" });
       if (!r.path) return;
@@ -378,6 +543,7 @@ document.addEventListener("alpine:init", () => {
     },
     async removeMusic(path) {
       this.prefs = await this.post("/api/prefs", { music_library: this.musicLibrary.filter(m => m.path !== path) });
+      delete this.musicScores[path];
       if (this.fx.music === path) this.selectMusic("");
     },
     selectMusic(path) {
@@ -1275,18 +1441,65 @@ document.addEventListener("alpine:init", () => {
         if (mode !== 'duel' && prev && a <= prev.end) { prev.end=Math.max(b,prev.end);prev.events.push(e); }
         else windows.push({start:a,end:b,events:[e]});
       }
-      if (mode === 'kill_events' && windows.length) {
-        const death = info.recording_details.events.find(e => e.round === item.round && e.victim === item.steamid);
-        for (const w of windows) {
-          const kill = w.events.at(-1).time;
-          const close = w === windows.at(-1) && death && death.time >= kill && death.time-kill <= rules.death_within;
-          w.end = Math.min(end, close ? death.time + rules.death_tail : kill + rules.kill_tail);
-        }
-      }
       const selected=this.reel.weapons || [];
-      return !selected.length ? windows : windows.filter(w => w.events.some(e =>
+      const shown = !selected.length ? windows : windows.filter(w => w.events.some(e =>
         (mode === 'duel' || e.attacker === item.steamid) && e.attacker !== e.victim && e.pov &&
         (selected.includes(e.weapon_filter) || selected.includes(this.weaponKey(e.weapon)))));
+      if (mode === 'kill_events') {
+        // After the weapon filter, as in reel_events.select_views: the cuts belong to the shots
+        // that reach the video, and only the last shot of a round can run into the player's death.
+        const death = this.itemDeath(item, info);
+        for (const w of shown) {
+          const kill = w.events.at(-1).time;
+          w.end = this.killShotEnd(kill, Math.min(w.end, kill + rules.kill_tail), w === shown.at(-1) ? death : null, end);
+        }
+      }
+      return shown;
+    },
+    // When the player dies in this round, in seconds; null when they survive it.
+    itemDeath(item, info) {
+      const death = info?.recording_details?.events.find(e => e.round === item.round && e.victim === item.steamid);
+      return death ? death.time : null;
+    },
+    // Where a kill shot ends (reel_events._close_kill_view): at `cut`, or once the player has
+    // fallen when they die after its last kill and before that cut or shortly after it.
+    killShotEnd(kill, cut, death, roundEnd) {
+      const rules = this.cutRules;
+      return Math.min(roundEnd, death != null && death >= kill && death <= cut + rules.death_after_cut ? death + rules.death_tail : cut);
+    },
+    // Every shot of the reel in the order it is cut together, as reel_events.select_views
+    // plans it: matches in the order they were added, their rounds in order. A kill-POV
+    // video opens before its first kill and plays out after its last, counted once for
+    // the whole video. null while a match has no timing index.
+    get reelShots() {
+      const mode = this.reel.content, rules = this.cutRules, seen = new Set(), added = new Map(), items = [];
+      for (const item of this.reel.items) {
+        const key = item.key || JSON.stringify(item);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (!added.has(item.path)) added.set(item.path, added.size);
+        items.push(item);
+      }
+      if (mode !== 'kills') items.sort((a, b) => added.get(a.path) - added.get(b.path) || a.round - b.round);
+      const shots = [];
+      for (const item of items) {
+        const info = this.itemInfo(item), details = info?.recording_details;
+        if (!details) return null;
+        let windows = this.eventWindows(item, info, mode);
+        if (mode === 'kills' && !windows.length && !this.reel.weapons?.length) {
+          const duration = details.seconds[item.steamid]?.[item.round - 1] || 0;
+          windows = [{ start: Math.max(0, duration - 8), end: duration, events: [] }];
+        }
+        for (const w of windows) shots.push({ ...w, item, info });
+      }
+      if (mode === 'kill_events' && shots.length) {
+        const first = shots[0], last = shots.at(-1);
+        first.start = Math.max(0, Math.min(first.start, first.events[0].time - rules.first_lead));
+        const kill = last.events.at(-1).time;
+        const roundEnd = last.info.recording_details.rounds.find(r => r.number === last.item.round)?.end || 0;
+        last.end = this.killShotEnd(kill, kill + rules.last_tail, this.itemDeath(last.item, last.info), roundEnd);
+      }
+      return shots;
     },
     itemEvents(item, info = this.itemInfo(item), mode = this.reel.content) {
       if (mode === 'match' || this.allWeaponsSelected) return this.rawItemEvents(item,info,mode);
@@ -1313,24 +1526,20 @@ document.addEventListener("alpine:init", () => {
       return {seconds: seconds ? [...new Set(rs)].reduce((n,r) => n + (seconds[r-1] || 0),0) : null, segments: rs.length};
     },
     get reelEstimate() {
-      let seconds = 0, segments = 0; const seen = new Set();
+      let seconds = 0, segments = 0;
       const mode = this.reel.content;
-      for (const item of this.reel.items) {
-        if (seen.has(item.key || JSON.stringify(item))) continue; seen.add(item.key || JSON.stringify(item));
-        if (mode === 'coop') {
+      if (mode === 'coop') {
+        const seen = new Set();
+        for (const item of this.reel.items) {
+          if (seen.has(item.key || JSON.stringify(item))) continue; seen.add(item.key || JSON.stringify(item));
           seconds += item.auto_director ? item.clutchRound.body_seconds : (item.clutchRound.end_tick - item.clutchRound.start_tick) / item.tickrate;
           segments++;
-          continue;
         }
-        const info = this.itemInfo(item), details = info?.recording_details;
-        if (!details) return {seconds:null,segments:0};
-        let windows = this.eventWindows(item,info,mode);
-        if (mode === 'kills' && !windows.length && !this.reel.weapons?.length) {
-          const duration=details.seconds[item.steamid]?.[item.round-1] || 0;
-          windows=[{start:Math.max(0,duration-8),end:duration}];
-        }
-        for (const w of windows) { seconds += Math.max(0,w.end-w.start)*(mode === 'duel' ? 2 : 1); segments += mode === 'duel' ? 2 : 1; }
+        return {seconds,segments};
       }
+      const shots = this.reelShots, shown = mode === 'duel' ? 2 : 1;     // a duel shows both players
+      if (!shots) return {seconds:null,segments:0};
+      for (const w of shots) { seconds += Math.max(0,w.end-w.start)*shown; segments += shown; }
       return {seconds,segments};
     },
     estimateText(estimate) {

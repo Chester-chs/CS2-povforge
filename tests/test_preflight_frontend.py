@@ -27,7 +27,7 @@ app.customRounds=true;app.chosenRounds=[];assert.strictEqual(app.matchEstimate.s
 app.reel.sources=[{path:'x.dem',info,steamid:'a',opponent:'b'}];
 app.reel.items=[{path:'x.dem',steamid:'a',opponent:'b',round:1}];
 app.reel.content='kill_events';
-assert.strictEqual(app.reelEstimate.seconds,9,'the last kill at 10s ends the merged 3s to 12s window');
+assert.strictEqual(app.reelEstimate.seconds,16.5,'the only shot opens at the round start, less than 10s before the first kill, and stays until the player has fallen at 16s');
 assert.strictEqual(app.reelEstimate.segments,1);
 assert.match(app.weaponSummary(app.reel.items[0]),/AK-47/);
 assert.match(app.weaponSummary(app.reel.items[0]),/M4A4/);

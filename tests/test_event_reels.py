@@ -240,7 +240,8 @@ def test_old_kill_pov_clips_only_recapture_round_missing_death(tmp_path, monkeyp
     demo.write_bytes(b'demo')
     cfg=Config(output_dir=tmp_path/'output')
     data=sample()
-    data.deaths=[Death(70,'b','a','awp'),Death(118,'a','c','ak47'),Death(300,'b','a','awp')]
+    # Round 1: a kill at 7 s, then the player dies at 10.8 s, inside 2 s of the planned cut at 9 s.
+    data.deaths=[Death(70,'b','a','awp'),Death(108,'a','c','ak47'),Death(300,'b','a','awp')]
     def job(name,segments):
         path=pipeline.work_root(cfg)/name
         pipeline.hlae.prepare_quality_cache(path, cfg.record)
@@ -250,7 +251,8 @@ def test_old_kill_pov_clips_only_recapture_round_missing_death(tmp_path, monkeyp
         for i in range(len(segments)):
             (path/'clips'/f'clip_{i:03d}.mp4').write_bytes(b'fixture')
         return path,plan
-    old,_=job('old',[Segment(1,0,110,'death'),Segment(2,210,345,'round_end')])
+    # The old clips stop before that death, but hold the 8 s the video's last shot stays after 30 s.
+    old,_=job('old',[Segment(1,0,105,'death'),Segment(2,210,395,'round_end')])
     stat=demo.stat()
     (old/'source.json').write_text(json.dumps(dict(demo=str(demo),size=stat.st_size,mtime=stat.st_mtime,
         player='a',suffix='events-native',plan_options=asdict(cfg.plan))))
@@ -259,12 +261,13 @@ def test_old_kill_pov_clips_only_recapture_round_missing_death(tmp_path, monkeyp
     monkeypatch.setattr(reel_events,'probe',lambda *a:SimpleNamespace(duration=20,frames=1200,fps=60))
     calls=[]
     def make(cfg_,demo_,sid,rounds,**kw):
-        calls.append((rounds,kw['event_ticks']))
+        calls.append((rounds,kw['event_ticks'],kw['cover']))
         path,plan=job('new',[Segment(1,0,140,'death')])
         return plan,path
     monkeypatch.setattr(pipeline,'make_plan',make)
     monkeypatch.setattr(pipeline,'make_recording',lambda *a:[new/'clips/clip_000.mp4'])
     monkeypatch.setattr(reel,'_plain_join',lambda cfg,title,order:order)
     out=reel.run(cfg,'Retry',[reel.ReelItem(str(demo),'a',r,'kill_events') for r in (1,2)])
-    assert calls == [({1},[70,118])]
+    # Round 1 opens the video: the new recording has to reach back to the round start.
+    assert calls == [({1},[70,108],{1:(0,113)})]
     assert [span[0].parent.parent for span in out] == [new,old]

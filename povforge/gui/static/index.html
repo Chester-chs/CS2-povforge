@@ -824,10 +824,15 @@
             <span class="radio"></span>
             <span class="row-main"><b x-text="t('musicOff')"></b></span>
           </li>
-          <template x-for="m in musicLibrary" :key="m.path">
+          <template x-for="m in musicShown" :key="m.path">
             <li class="row pickable" role="radio" :aria-checked="fx.music === m.path" @click="selectMusic(m.path)">
               <span class="radio"></span>
-              <span class="row-main"><b x-text="m.name"></b><small x-text="m.path.split(/[\\/]/).pop()"></small></span>
+              <span class="row-main">
+                <b><span x-text="m.name"></span><em class="music-pick" x-show="musicBest === m.path" x-text="t('musicPickBadge')"></em></b>
+                <small x-text="musicSourceLine(m)"></small>
+                <small class="music-fit" x-show="musicScores[m.path]" :data-state="musicScores[m.path]?.state" x-text="musicFitText(m.path)"></small>
+              </span>
+              <button class="icon-btn" x-show="m.credit" @click.stop="copy(m.credit)" :title="t('musicCopyCredit')" :aria-label="t('musicCopyCredit')"><svg><use href="#i-copy"/></svg></button>
               <button class="icon-btn" @click.stop="removeMusic(m.path)" :title="t('remove')" :aria-label="t('remove')"><svg><use href="#i-x"/></svg></button>
             </li>
           </template>
@@ -846,6 +851,59 @@
             </div>
           </li>
         </ul>
+
+        <!-- two ways to find music, each behind its own switch: rank the user's own
+             tracks on this PC, or search Openverse for freely licensed music -->
+        <ul class="group music-find">
+          <li class="row">
+            <label class="row-main" for="music-recommend"><b x-text="t('musicRecommend')"></b><small x-text="t('musicRecommendHelp')"></small></label>
+            <input id="music-recommend" type="checkbox" class="switch" :checked="prefs.music_recommend === true" @change="setMusicSwitch('music_recommend', $event.target.checked)">
+          </li>
+          <li class="row sub" x-show="prefs.music_recommend === true">
+            <span class="row-main"><small role="status" x-text="musicRecommendLine"></small></span>
+            <button class="btn small" id="music-recommend-go" :disabled="musicScoring || !musicLibrary.length" @click="recommendMusic()"><svg><use href="#i-sparkles"/></svg><span x-text="t(musicRanked ? 'musicRecommendAgain' : 'musicRecommendGo')"></span></button>
+          </li>
+          <li class="row">
+            <label class="row-main" for="music-online"><b x-text="t('musicOnline')"></b><small x-text="t('musicOnlineHelp')"></small></label>
+            <input id="music-online" type="checkbox" class="switch" :checked="prefs.music_online === true" @change="setMusicSwitch('music_online', $event.target.checked)">
+          </li>
+          <li class="row sub music-search" x-show="prefs.music_online === true">
+            <form class="music-search-form" role="search" @submit.prevent="searchMusic(1)">
+              <label class="video-search search-field"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="music-query" type="search" maxlength="80" x-model="musicSearch.query" :placeholder="t('musicSearchPlaceholder')" :aria-label="t('musicOnline')"></label>
+              <button class="btn small primary" type="submit" :disabled="!musicSearch.query.trim() || musicSearch.state === 'working'" x-text="t('musicSearchGo')"></button>
+            </form>
+            <div class="chips music-moods">
+              <template x-for="mood in musicMoods" :key="mood.query">
+                <button class="chip" type="button" :disabled="musicSearch.state === 'working'" @click="musicSearch.query = mood.query; searchMusic(1)" x-text="lang === 'zh' ? mood.zh : mood.en"></button>
+              </template>
+            </div>
+            <div class="segmented tiny" role="radiogroup" :aria-label="t('musicLength')">
+              <template x-for="o in ['', 'short', 'medium', 'long']" :key="o"><button type="button" role="radio" :aria-checked="musicSearch.length === o" @click="musicSearch.length = o; if (musicSearch.asked) searchMusic(1)" x-text="t('musicLen_' + (o || 'any'))"></button></template>
+            </div>
+          </li>
+          <li class="row sub music-note" x-show="prefs.music_online === true && musicSearchNote" role="status">
+            <span class="spinner small" x-show="musicSearch.state === 'working'"></span><small x-text="musicSearchNote"></small>
+          </li>
+          <template x-for="r in musicSearch.results" :key="r.id">
+            <li class="row sub music-result" x-show="prefs.music_online === true">
+              <button class="icon-btn music-play" type="button" @click="toggleMusicPreview(r)" :aria-pressed="musicPreviewing === r.id" :title="t(musicPreviewing === r.id ? 'musicStop' : 'musicPreview')" :aria-label="t(musicPreviewing === r.id ? 'musicStop' : 'musicPreview') + ' ' + r.title">
+                <svg x-show="musicPreviewing !== r.id"><use href="#i-play"/></svg><svg x-show="musicPreviewing === r.id"><use href="#i-square"/></svg>
+              </button>
+              <span class="row-main"><b x-text="r.title"></b><small x-text="musicResultLine(r)"></small></span>
+              <button class="btn small" type="button" :disabled="!!musicAdding || musicInLibrary(r)" @click="addOnlineMusic(r)">
+                <span class="spinner small" x-show="musicAdding === r.id"></span>
+                <svg x-show="musicAdding !== r.id && !musicInLibrary(r)"><use href="#i-download"/></svg>
+                <span x-text="t(musicInLibrary(r) ? 'musicInLibrary' : musicAdding === r.id ? 'musicAdding' : 'musicAddToLibrary')"></span>
+              </button>
+            </li>
+          </template>
+          <li class="row sub music-pages" x-show="prefs.music_online === true && musicSearch.results.length && musicSearch.pages > 1">
+            <button class="btn small" type="button" :disabled="musicSearch.page <= 1 || musicSearch.state === 'working'" @click="searchMusic(musicSearch.page - 1)" x-text="t('musicPrev')"></button>
+            <small class="num" x-text="t('musicPage', { page: musicSearch.page, pages: musicSearch.pages })"></small>
+            <button class="btn small" type="button" :disabled="musicSearch.page >= musicSearch.pages || musicSearch.state === 'working'" @click="searchMusic(musicSearch.page + 1)" x-text="t('musicNext')"></button>
+          </li>
+        </ul>
+        <audio x-ref="musicPreview" preload="none" @ended="musicPreviewing = ''" @error="musicPreviewFailed()"></audio>
       </div>
     </template>
 

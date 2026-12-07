@@ -34,8 +34,8 @@ def test_recovered_queue_weapon_ui_and_real_video_event_seeking(workspace_site,t
             page.evaluate("app.player=app.demo.teams[0].players[0];app.openReel(true,'kill_events')")
             assert page.wait_for("document.querySelector('[data-weapon=ak47]')!==null",3)
             page.evaluate("document.querySelector('[data-weapon=ak47]').click()")
-            # The merged sequence starts at 5 s and holds until 2 s after the kill at 15 s.
-            assert page.wait_for("app.reel.items.length===1 && app.reelEstimate.seconds===12",3)
+            # The only shot of the video opens 10 s before the kill at 10 s and stays 8 s after the kill at 15 s.
+            assert page.wait_for("app.reel.items.length===1 && app.reelEstimate.seconds===23",3)
             assert 'M4A4' in page.evaluate("document.querySelector('.reel-list').textContent")
             page.evaluate("app.openVideos()",await_promise=True)
             page.evaluate("document.querySelector('.video-actions button').click()")

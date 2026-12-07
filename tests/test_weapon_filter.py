@@ -18,7 +18,8 @@ def demo():
 def test_weapon_match_keeps_whole_mixed_multikill_but_not_unrelated_window(mode):
     item=ReelItem('x.dem','a',1,mode,weapons=['weapon_awp'])
     result=select_views([item],{'x.dem':(demo(),{})},5,3)
-    assert [(v.start_tick,v.end_tick,v.kill_ticks) for v in result]==[(50,170 if mode=='kill_events' else 180,(100,150))]
+    # The one kill-POV shot left by the filter is the video's first and last: 10 s before, 8 s after.
+    assert [(v.start_tick,v.end_tick,v.kill_ticks) for v in result]==[(0,230,(100,150)) if mode=='kill_events' else (50,180,(100,150))]
 
 
 def test_weapon_filter_roundtrip_duel_and_no_matches(tmp_path):
