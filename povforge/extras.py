@@ -7,7 +7,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 from . import highlights
 from .compose import AUDIO_RATE, ComposeSettings, concat_line, encode_args, safe_filename

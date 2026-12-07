@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cs2-povforge"
-version = "0.27.0"
+dynamic = ["version"]       # declared once, in povforge/__init__.py
 description = "Record full-match POVs and highlight reels from CS2 demos with the game's radar and optional keyboard overlays."
 readme = "README.md"
 license = { text = "MIT" }
@@ -26,8 +26,31 @@ povforge = "povforge.cli:main"
 [project.gui-scripts]
 povforge-app = "povforge.app:main"
 
+[tool.setuptools.dynamic]
+version = { attr = "povforge.__version__" }
+
 [tool.setuptools.packages.find]
 include = ["povforge*"]
 
 [tool.setuptools.package-data]
 povforge = ["director.js", "player_profiles.json", "gui/static/*", "gui/static/vendor/*"]
+
+# Checked on every push and pull request (.github/workflows/ci.yml). Only rules that point
+# at real mistakes: syntax errors, undefined names, unused imports and variables.
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["packaging/build", "packaging/dist", "dist", ".test-tmp"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F401", "F811"]     # pytest fixtures are imported by name and named again as arguments
+
+[tool.coverage.run]
+source = ["povforge"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

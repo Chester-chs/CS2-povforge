@@ -25,9 +25,18 @@ workflow now publishes it; releases before v0.27.0 have none, so that case opens
 the release page). tasklist/taskkill have 15 s timeouts; an unknown game state
 counts as "CS2 still open". Tests: tests/test_input_limits.py.
 
+"Phase 3" (same day, no change to how the app runs): .github/workflows/ci.yml
+runs Ruff (rules in pyproject.toml: E9 and F; tests ignore F401/F811 because of
+imported fixtures) and the whole suite on windows-latest with Python 3.11 and
+3.12 for pushes to main and pull requests. The version is declared only in
+povforge/__init__.py (pyproject reads it through tool.setuptools.dynamic).
+tests/test_project_config.py guards that, the release-notes heading and the
+private zipfile trailer reader that match_archives relies on.
+
 Not released yet when this note was written: a v0.27.0 workflow run was started
-and cancelled before it published anything. Later phases (push/PR CI, splitting
-server.py, docs) are not started. Detailed entries below stop at v0.20.3;
+and cancelled before it published anything. Later phases (splitting server.py,
+sending the cut-window constants to the page, release docs for v0.21-v0.26) are
+not started. Detailed entries below stop at v0.20.3;
 v0.21-v0.26 are described only by git history and release notes.
 
 v0.20.0 (owner request): record each player with their own look, as the

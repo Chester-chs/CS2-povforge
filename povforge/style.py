@@ -718,8 +718,7 @@ def analyze(path: str | Path, ffmpeg: str = "ffmpeg", *, min_occurrences: int = 
         fx["pace"] = "tight" if shot < 5 else "long" if shot > 10 else "normal"
         report.append({"what": "pace", "kind": fx["pace"], "seconds": round(shot, 1), "count": len(shots)})
 
-    # kill effects: how many of them per moment
-    moments = max(1, len(shots))
+    # kill effects: which of them the reference uses often enough
     events = {"flash": found.flashes, "zoom": found.zooms, "shake": found.shakes,
               "slowmo": [a for a, _, _ in found.slowmo]}
     used = {k: v for k, v in events.items() if len(v) >= (1 if k == "slowmo" else max(1, min_occurrences))}

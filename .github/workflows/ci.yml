@@ -1,0 +1,64 @@
+name: CI
+
+# Every push to main and every pull request: lint and the whole test suite.
+# Building and publishing the Windows app stays in windows-app.yml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The rules are in pyproject.toml; the version is fixed so a new Ruff release
+      # cannot fail a push that changed nothing.
+      - name: Ruff
+        run: |
+          python -m pip install ruff==0.17.6
+          ruff check .
+
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . pytest
+
+      # The installed package takes its version from povforge/__init__.py.
+      - name: Version of the built package
+        shell: pwsh
+        run: python -c "import importlib.metadata as m, povforge; built = m.version('cs2-povforge'); assert built == povforge.__version__, (built, povforge.__version__); print(built)"
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Director script
+        run: node tests/director_sim.js

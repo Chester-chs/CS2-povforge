@@ -216,6 +216,19 @@ Example `reel.json`:
 
 Modes are `kills` (traditional highlights, the default), `kill_events`, `kills_deaths`, `duel` and `coop`. A duel takes an `opponent` Steam ID. For an automatic clutch set `auto_director` to `true`, use the participant Steam IDs for that round, and leave `teammate` empty for a solo clutch. For manual pair editing, supply `teammate` and optional `switches` as pairs of absolute demo tick and target Steam ID. Use one content mode per reel.
 
+### Working on the code
+
+Every push to `main` and every pull request runs Ruff and the whole test suite on Windows with Python 3.11 and 3.12 (`.github/workflows/ci.yml`). The tests use a stand-in for the game and never start CS2. To run the same checks from a clone:
+
+```powershell
+python -m pip install -e . pytest ruff
+ruff check .
+python -m pytest -q
+node tests/director_sim.js
+```
+
+The version is declared once, in `povforge/__init__.py`.
+
 ## Credits and license
 
 Built with [demoparser2](https://github.com/LaihoE/demoparser), [HLAE](https://github.com/advancedfx/advancedfx), FFmpeg and radar data from [cs2-map-icons](https://github.com/MurkyYT/cs2-map-icons). HLAE launch settings reference [CS Demo Manager](https://github.com/akiver/cs-demo-manager). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

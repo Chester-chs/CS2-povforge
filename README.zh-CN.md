@@ -216,6 +216,19 @@ povforge restore-settings
 
 模式字段支持 `kills`（默认高光）、`kill_events`（仅击杀）、`kills_deaths`（击杀＋死亡）、`duel`（对位）和 `coop`（残局配合）。对位填写对方的 Steam ID 到 `opponent`。自动残局设置 `auto_director: true`，填写这一局的选手 Steam ID，单人残局的 `teammate` 留空。手动双人残局填写 `teammate`，可用 `switches` 指定切换的绝对 tick 及目标 Steam ID。同一条成片使用一种模式。
 
+### 参与开发
+
+每次推送到 `main` 和每个 Pull Request 都会在 Windows 上用 Python 3.11 和 3.12 运行 Ruff 和全部测试（`.github/workflows/ci.yml`）。测试使用模拟的游戏进程，不会启动 CS2。在克隆的仓库里运行同样的检查：
+
+```powershell
+python -m pip install -e . pytest ruff
+ruff check .
+python -m pytest -q
+node tests/director_sim.js
+```
+
+版本号只在 `povforge/__init__.py` 中声明一处。
+
 ## 致谢与许可证
 
 基于 [demoparser2](https://github.com/LaihoE/demoparser)、[HLAE](https://github.com/advancedfx/advancedfx)、FFmpeg，以及 [cs2-map-icons](https://github.com/MurkyYT/cs2-map-icons) 的雷达数据。HLAE 启动配置参考 [CS Demo Manager](https://github.com/akiver/cs-demo-manager)。详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
