@@ -175,6 +175,10 @@ def make_handler(app):
                         if not ctypes.windll.user32.IsIconic(hwnd): break
                         time.sleep(.03)
                     first_restore = size()
+                    # The caption height comes back for a moment before the frame takes it off again.
+                    for _ in range(30):
+                        if first_restore == before: break
+                        time.sleep(.03); first_restore = size()
                     for wanted in (True, False, True, False):
                         host.window.evaluate_js("window.povforgeWindowAction('maximize')")
                         for _ in range(60):
@@ -224,7 +228,7 @@ server.main(int(sys.argv[1]))
             assert result['title'] == 'Native host probe'
             assert result['marked'] == result['toggled'] == custom
             if custom:
-                assert result['size'][0] == result['size'][1] == result['size'][2]
+                assert result['size'][0] == result['size'][1] == result['size'][2], result['size']
             if sys.getwindowsversion().build >= 22000:
                 assert result['dark'] and result['light']
             with urllib.request.urlopen(f'http://127.0.0.1:{port}/quit', timeout=3) as response:
