@@ -68,10 +68,8 @@ Not verified, or left open:
   the preview folders of Apps made by tests for that reason. Some tests still
   leave sockets unclosed (seen with `-W error::ResourceWarning`); they have not
   failed a run so far.
-- Both workflows now use actions/checkout@v7, actions/setup-python@v7 and
-  actions/upload-artifact@v7 (Node 24). ci.yml is checked by the next push;
-  windows-app.yml has not been run since the change, so start it once without a
-  release tag (build only) before the next release.
+- The lifted row and the glass slider of v0.28.0 were checked in headless Edge
+  only (docs/releases/v0.28.0/); how the drag feels by hand is the owner's call.
 
 ## v0.27.0
 
