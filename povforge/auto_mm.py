@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import fsutil
+from . import cut_rules, fsutil
 
 MODES = ("kills", "kill_events", "kills_deaths", "match")
 DEMO_SUFFIXES = (".dem", ".dem.bz2", ".dem.zst", ".dem.gz")
@@ -108,7 +108,7 @@ def plan_rounds(player: dict, mode: str) -> list[int]:
         return [i + 1 for i in range(n) if at(events, i) > 0 or at(died, i)]
     # Highlights: 3+ kills or a won clutch, best moments last (as the editor orders them).
     score = lambda i: at(kills, i) * 10 + at(hs, i) + 25 * at(clutch, i)  # noqa: E731
-    best = [i for i in range(len(kills)) if at(kills, i) >= 3 or at(clutch, i) >= 1]
+    best = [i for i in range(len(kills)) if cut_rules.is_highlight(at(kills, i), at(clutch, i))]
     if not best:                              # a quiet match still gets its kills
         best = [i for i in range(len(kills)) if at(kills, i) > 0]
     return [i + 1 for i in sorted(best, key=lambda i: (score(i), i))]

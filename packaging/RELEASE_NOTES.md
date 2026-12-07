@@ -15,6 +15,13 @@
 - 同时读取多个 Demo 时，软件不会再误判为空闲而退出或开始更新。
 - 结束卡住的游戏或录制进程时不会无限等待；无法确认 CS2 是否已关闭时，保留设置备份而不是还原。
 
+### 片头与其他修正
+
+- FACEIT 比赛房间片头：Edge 启动时把会话交给另一个进程的情况下，截图此前会失败并改用普通战绩卡，还会留下一个隐藏的浏览器进程。现在可以正常截图，结束后浏览器会被关闭。
+- 从源码用 Python 3.11 在非中文 Windows 上运行时，片头日期（如“2026年10月16日”）不再退回成 Demo 文件日期。
+- 页面估算集锦时长用的数字现在与录制端来自同一处，不会再各改各的。
+- 每次推送和每个 Pull Request 都会自动运行代码检查和全部测试（Python 3.11 和 3.12）。
+
 ### Settings and saved tasks are no longer silently replaced
 
 - When the app settings or the task queue file is damaged, POVForge starts with default settings or an empty queue, keeps the old file as `<name>.corrupt-<date>-<time>` and shows a notice in the sidebar. Previously the next save replaced it.
@@ -29,3 +36,10 @@
 - Requests between the local page and the app are limited in size, and stopping a video in the library no longer produces an error.
 - While several demos are being read, the app no longer mistakes itself for idle and quits or starts an update.
 - Ending a stuck game or recording process no longer waits forever; when the app cannot tell whether CS2 has closed, it keeps the settings backup instead of restoring.
+
+### Intro and other fixes
+
+- FACEIT match-room intro: when Edge passed the session to another process as it started, the picture failed, the plain scoreboard card was used instead and a hidden browser stayed running. The picture is now taken and the browser is closed afterwards.
+- Running from source with Python 3.11 on a non-Chinese Windows, the intro date (such as “2026年10月16日”) no longer falls back to the demo file's date.
+- The numbers the page uses to estimate a reel now come from the same place as the ones the recording uses, so the two cannot drift apart.
+- Every push and pull request now runs the code checks and the whole test suite (Python 3.11 and 3.12).

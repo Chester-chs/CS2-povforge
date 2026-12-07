@@ -174,6 +174,7 @@ POVForge temporarily applies recording settings. Before starting CS2, it backs u
 
 - **Interrupted recording:** close CS2 and wait for recording cleanup. If the app reports pending recovery, use **Restore now**. Restoration is blocked while CS2 or a recording job is active. Then retry the same job: completed compatible clips are reused and incomplete raw recordings are recorded again.
 - **Settings or saved tasks cannot be read:** if the app settings (`app.json`) or the task queue (`queue.json`) are damaged, POVForge starts with default settings or an empty queue and shows a notice in the sidebar. The old file is never overwritten: it stays in `%LOCALAPPDATA%\povforge`, renamed to `<name>.corrupt-<date>-<time>`; if it cannot be renamed, the app stops saving instead of replacing it. If the list of backed-up CS2 settings is damaged, the app reports it and says where the copies are, without deleting any backup or changing a game file.
+- **FACEIT intro shows the plain scoreboard card instead of the match room:** the match-room picture is taken with the Edge or Chrome already on the PC; if that fails, the intro uses the app's own scoreboard card. From v0.27.0 the picture is also taken when Edge passes the session to another process as it starts, and no hidden browser is left running afterwards.
 - **CS2/HLAE cannot start:** check that Steam is open, CS2 and anti-cheat clients are closed, and the recording add-on is up to date. A CS2 update can require a newer HLAE.
 - **Reference link fails:** save the video yourself if permitted, then select the local file.
 - **Low disk space** can be reclaimed by cleaning recording plans, positions, inputs and raw takes. Saved match-list analysis and published videos' round, kill, death and replay markers remain available. Recording again rebuilds the footage. Store your original demos outside the work-files directory.
@@ -228,6 +229,12 @@ node tests/director_sim.js
 ```
 
 The version is declared once, in `povforge/__init__.py`.
+
+Where things are:
+
+- `povforge/gui/server.py` is the local web server, the recording queue and the requests the page makes. Saved settings are in `gui/prefs.py`, the match-library scan in `gui/demos.py` and updates in `gui/updater.py`.
+- `povforge/cut_rules.py` holds the numbers that decide what a cut contains (seconds around a kill, what counts as a highlight). The recording side uses them and the page receives the same ones with `/api/state`.
+- `povforge/gui/static/text.js` holds every text the page shows, in Chinese and English; both must have the same keys. `app.js` is the page itself.
 
 ## Credits and license
 

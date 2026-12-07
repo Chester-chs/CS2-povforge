@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from povforge import auto_mm, fsutil, settings_guard
+from povforge import auto_mm, cut_rules, fsutil, settings_guard
 from povforge.gui import server
 from povforge.gui.server import Queue
 from test_gui import FakeJob
@@ -180,6 +180,7 @@ def test_app_state_reports_reset_settings_and_the_page_shows_it(http_app, tmp_pa
     assert notice() is None
     server.load_prefs()
     assert notice() == {"kept": kept_copies(target)[0].name}
+    assert json.loads(request("/api/state")[1])["cut_rules"] == cut_rules.for_page()
     static = Path(server.__file__).parent / "static"
     page = (static / "index.html").read_text(encoding="utf-8")
     script = (static / "app.js").read_text(encoding="utf-8")

@@ -29,6 +29,7 @@ from pathlib import Path
 from .compose import AUDIO_RATE, ComposeSettings, concat_line
 from .media import ffprobe_for, probe
 from .camera import normalize_camera
+from .cut_rules import PACES     # pace name -> seconds (before, after); None = the settings
 
 # --- the choices ----------------------------------------------------------------
 
@@ -61,7 +62,6 @@ INTROS = ("none", "fade", "title")
 OUTROS = ("none", "fade", "freeze", "card")
 KILL_SCOPES = ("all", "last", "final")
 GAME_AUDIO = ("keep", "low", "mute")
-PACES = {"tight": (2.0, 0.8), "normal": None, "long": (6.0, 2.5)}   # None = the app's settings
 
 DEFAULTS: dict = {
     "intro": "none", "intro_text": "", "intro_sub": "", "intro_seconds": 2.5,

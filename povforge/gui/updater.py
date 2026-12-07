@@ -1,0 +1,252 @@
+"""Updates: the newest release on GitHub, and installing it from inside the app.
+
+Tests replace latest_release, can_self_update and run_installer here, in this module."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+from .prefs import app_dir
+
+
+RELEASES_API = "https://api.github.com/repos/Chester-chs/CS2-povforge/releases/latest"
+RELEASES_PAGE = "https://github.com/Chester-chs/CS2-povforge/releases/latest"
+
+
+def _version_tuple(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+DOWNLOADS = "https://github.com/Chester-chs/CS2-povforge/releases/download/"
+SETUP_ASSET = "PovForge-Setup.exe"
+FILES_ASSET = "PovForge-windows.zip"     # the whole app, file by file: updates fetch only what changed
+SUMS_ASSET = "SHA256SUMS.txt"            # "<sha256>  <file>" lines; readable without GitHub's API
+PROJECT_PAGES = "https://github.com/Chester-chs/CS2-povforge/"
+RELEASE_TAG = re.compile(r"v[0-9A-Za-z.-]{1,40}")    # the only tags used to build download addresses
+
+
+def _plain_notes(md: str, limit: int = 900) -> str:
+    """Release notes as plain text for the update sheet."""
+    md = re.split(r"(?m)^\*\*Windows", md or "")[0]                # what's new only, not install help
+    md = re.sub(r"(?m)^\*\*What's new.*\n", "", md)
+    md = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", md)             # [text](url) -> text
+    md = md.replace("**", "").replace("`", "").replace("\r", "")
+    md = re.sub(r"\n{3,}", "\n\n", md).strip()
+    return md if len(md) <= limit else md[:limit].rsplit("\n", 1)[0] + "\n…"
+
+
+def _published_sha256(tag: str, name: str) -> str:
+    """The checksum a release lists for one of its files, "" when it lists none."""
+    import urllib.request
+    if not RELEASE_TAG.fullmatch(tag):
+        return ""
+    try:
+        req = urllib.request.Request(f"{DOWNLOADS}{tag}/{SUMS_ASSET}", headers={"User-Agent": "PovForge"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            text = r.read(65536).decode("ascii", "replace")
+    except Exception:
+        return ""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].lstrip("*") == name and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+            return parts[0].lower()
+    return ""
+
+
+def latest_release() -> dict:
+    """The newest release: version, page, installer url/size/sha256, notes. Raises on failure."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(RELEASES_API, headers={"User-Agent": "PovForge",
+                                                           "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.load(r)
+        tag = data.get("tag_name", "")
+        info = {"version": tag.lstrip("v"), "url": data.get("html_url", RELEASES_PAGE),
+                "notes": _plain_notes(data.get("body", "")), "setup": "", "size": 0, "sha256": ""}
+        for a in data.get("assets", []):
+            if a.get("name") == FILES_ASSET:
+                info["zip"] = a.get("browser_download_url", "")
+            if a.get("name") == SETUP_ASSET:
+                info["setup"] = a.get("browser_download_url", "")
+                info["size"] = int(a.get("size") or 0)
+                digest = a.get("digest") or ""
+                if digest.startswith("sha256:"):
+                    info["sha256"] = digest[7:].lower()
+    except Exception:
+        # API blocked or rate-limited: the release page redirects to the newest tag
+        req = urllib.request.Request(RELEASES_PAGE, headers={"User-Agent": "PovForge"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            url = r.geturl()
+        tag = url.rstrip("/").rsplit("/", 1)[-1]
+        if not RELEASE_TAG.fullmatch(tag):
+            raise RuntimeError("Couldn't find the latest release.")
+        info = {"version": tag.lstrip("v"), "url": url, "notes": "",
+                "setup": f"{DOWNLOADS}{tag}/{SETUP_ASSET}", "size": 0, "sha256": "",
+                "zip": f"{DOWNLOADS}{tag}/{FILES_ASSET}"}
+    if not info["setup"].startswith(DOWNLOADS):
+        info["setup"] = ""        # only ever download our own release assets
+    if info["setup"] and not info["sha256"]:
+        info["sha256"] = _published_sha256(tag, SETUP_ASSET)     # no API answer, or an asset without a digest
+    if not str(info["url"]).startswith(PROJECT_PAGES):
+        info["url"] = RELEASES_PAGE
+    if not info.get("zip", "").startswith(DOWNLOADS):
+        info["zip"] = ""
+    return info
+
+
+def check_update(current: str) -> dict | None:
+    """Newest release on GitHub if it's newer than this one (quietly None on any problem)."""
+    try:
+        info = latest_release()
+    except Exception:
+        return None
+    if info["version"] and _version_tuple(info["version"]) > _version_tuple(current):
+        return info
+    return None
+
+
+def can_self_update() -> bool:
+    """Only the installed Windows app can update itself (it was put there by the installer)."""
+    return sys.platform == "win32" and getattr(sys, "frozen", False) and \
+        (Path(sys.executable).parent / "unins000.exe").is_file()
+
+
+class Updater:
+    """Check for a new version, download its installer, run it quietly and quit.
+    The installer closes this app, installs over it and opens the new version."""
+
+    def __init__(self, current: str, busy, quit_app):
+        self.current, self.busy, self.quit_app = current, busy, quit_app
+        self.lock = threading.Lock()
+        self.state, self.info, self.error, self.fraction, self.done_mb = "idle", None, "", -1.0, 0
+        self.total_mb = 0
+
+    def status(self) -> dict:
+        with self.lock:
+            return self.status_unlocked()
+
+    def check(self) -> dict:
+        with self.lock:
+            if self.state in ("downloading", "installing"):
+                return self.status_unlocked()
+            self.state, self.error = "checking", ""
+        try:
+            info = latest_release()
+            newer = bool(info["version"]) and _version_tuple(info["version"]) > _version_tuple(self.current)
+            with self.lock:
+                self.info = info if newer else None
+                self.state = "available" if newer else "current"
+        except Exception as e:
+            with self.lock:
+                self.state, self.error = "error", f"{e}"
+        return self.status()
+
+    def status_unlocked(self) -> dict:
+        return {"state": self.state, "current": self.current, "info": self.info, "error": self.error,
+                "fraction": self.fraction, "done_mb": self.done_mb, "total_mb": self.total_mb,
+                "can_install": can_self_update() or bool(os.environ.get("POVFORGE_PLACEHOLDER"))}
+
+    def install(self) -> dict:
+        with self.lock:
+            fresh = self.state not in ("available", "downloading", "installing")
+        if fresh:                       # not looked up by this updater yet (or a while ago): do it now
+            self.check()
+        with self.lock:
+            if self.state in ("downloading", "installing"):
+                return self.status_unlocked()
+            if self.state != "available" or not self.info or not self.info.get("setup"):
+                if self.state == "available":
+                    self.state, self.error = "error", "This release has no installer to download."
+                return self.status_unlocked()
+            if self.busy():
+                self.error = "busy"
+                return self.status_unlocked()
+            self.state, self.error, self.fraction, self.done_mb = "downloading", "", 0.0, 0
+        threading.Thread(target=self._work, daemon=True).start()
+        return self.status()
+
+    def _work(self) -> None:
+        info = self.info or {}
+        if info.get("zip") and can_self_update():
+            try:
+                self._delta(info)
+                return
+            except Exception as e:          # fall back to the full installer
+                print(f"Incremental update failed, using the installer: {e}", flush=True)
+                with self.lock:
+                    self.state, self.fraction, self.done_mb, self.total_mb = "downloading", 0.0, 0, 0
+        self._full(info)
+
+    def _delta(self, info: dict) -> None:
+        """Download only the files that changed, swap them in after quitting."""
+        from .. import selfupdate
+
+        def progress(done: int, total: int) -> None:
+            with self.lock:
+                self.done_mb, self.total_mb = done >> 20, max(1, round(total / 1048576))
+                self.fraction = done / total if total else -1.0
+        work = app_dir() / "update"
+        plan = selfupdate.prepare(selfupdate.app_dir(), info["zip"], self.current, work, progress)
+        print(f"Update {self.current} -> {plan['version']}: {len(plan['changed'])} file(s), "
+              f"{plan['bytes'] / 1048576:.1f} MB", flush=True)
+        with self.lock:
+            self.state, self.fraction = "installing", 1.0
+        selfupdate.apply(selfupdate.app_dir(), work, plan, app_dir() / "update.log", wait_pid=os.getpid())
+        time.sleep(1.5)                     # let the page hear "installing" first
+        self.quit_app()
+
+    def _full(self, info: dict) -> None:
+        import hashlib
+        import tempfile
+        import urllib.request
+        try:
+            if not info.get("sha256"):
+                # Never run an installer that cannot be compared with what the release published.
+                webbrowser.open(info.get("url") or RELEASES_PAGE)
+                raise RuntimeError("This update could not be checked automatically, so it was not installed. "
+                                   f"The release page was opened: download {SETUP_ASSET} there.")
+            folder = Path(tempfile.mkdtemp(prefix="povforge-update-"))
+            dest = folder / f"PovForge-Setup-{info['version']}.exe"
+            h = hashlib.sha256()
+            req = urllib.request.Request(info["setup"], headers={"User-Agent": "PovForge"})
+            with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as f:
+                total = int(r.headers.get("Content-Length") or info.get("size") or 0)
+                done = 0
+                while chunk := r.read(1 << 20):
+                    f.write(chunk)
+                    h.update(chunk)
+                    done += len(chunk)
+                    with self.lock:
+                        self.done_mb = done >> 20
+                        self.fraction = done / total if total else -1.0
+            if info.get("size") and done != info["size"]:
+                raise RuntimeError("The download is incomplete. Try again.")
+            if h.hexdigest() != info["sha256"]:
+                raise RuntimeError("The download doesn't match the release (checksum differs). Try again.")
+            with self.lock:
+                self.state, self.fraction = "installing", 1.0
+            if os.environ.get("POVFORGE_PLACEHOLDER") and not can_self_update():
+                return                      # test mode: stop before running anything
+            run_installer(dest)
+            time.sleep(1.5)                 # let the page hear "installing" first
+            self.quit_app()
+        except Exception as e:
+            with self.lock:
+                self.state, self.error = "error", str(e)
+
+
+def run_installer(setup: Path) -> None:
+    """Start the installer on its own (it must outlive this app). /SILENT shows only a
+    progress window; /update=1 makes it open the new PovForge when it's done."""
+    flags = 0x00000008 | 0x00000200          # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen([str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/update=1"],
+                     creationflags=flags, close_fds=True, cwd=str(setup.parent))

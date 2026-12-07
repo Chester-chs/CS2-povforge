@@ -6,6 +6,7 @@ import tomllib
 from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 
+from . import cut_rules
 from .compose import ComposeSettings
 from .hlae import RecordSettings
 from .planner import PlanOptions
@@ -47,8 +48,8 @@ class IntroSettings:
 @dataclass
 class HighlightSettings:
     enabled: bool = False   # the old highlights cut; highlight reels are made with `povforge reel`
-    before: float = 5.0
-    after: float = 3.0
+    before: float = cut_rules.BEFORE
+    after: float = cut_rules.AFTER
     merge_gap: float = 2.5
 
 

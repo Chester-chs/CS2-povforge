@@ -10,7 +10,7 @@ from test_workspace_browser import workspace_site
 def test_mixed_weapon_preview_estimate_and_request_keep_same_windows():
     script=r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');let factory;
-vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{
+vm.runInNewContext(['text.js','app.js'].map(f=>fs.readFileSync(require('path').join(require('path').dirname(process.argv[2]),f),'utf8')).join(';'),{
  document:{addEventListener:(_,fn)=>fn()},Alpine:{data:(_,fn)=>factory=fn},setTimeout,clearTimeout});
 async function main(){
  const app=factory();app.lang='en';app.toast=()=>{};app.scrollContentTop=()=>{};

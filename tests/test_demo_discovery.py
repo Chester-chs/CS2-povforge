@@ -4,7 +4,7 @@ import gzip
 import zipfile
 from pathlib import Path
 
-from povforge.gui import server
+from povforge.gui import demos, server
 from test_gui_security import http_app, session_token
 
 
@@ -202,12 +202,12 @@ def test_disappearing_download_does_not_hide_other_matches(tmp_path, monkeypatch
     complete, moving = tmp_path / 'complete.dem', tmp_path / 'moving.dem'
     complete.touch()
     moving.touch()
-    inspection_key = server._inspection_key
+    inspection_key = demos._inspection_key
 
     def key_during_refresh(path):
         if path == moving:
             moving.unlink()
         return inspection_key(path)
 
-    monkeypatch.setattr(server, '_inspection_key', key_during_refresh)
+    monkeypatch.setattr(demos, '_inspection_key', key_during_refresh)
     assert [row['path'] for row in server.find_demos([str(tmp_path)])] == [str(complete)]

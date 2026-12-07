@@ -17,7 +17,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 let factory;
 const context = { document: { addEventListener: (_, fn) => fn() },
   Alpine: { data: (_, fn) => factory = fn }, setTimeout, clearTimeout };
-vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), context);
+vm.runInNewContext(['text.js','app.js'].map(f=>fs.readFileSync(require('path').join(require('path').dirname(process.argv[2]),f),'utf8')).join(';'), context);
 async function test() {
   const defaults = DEFAULTS;
   const app = factory();

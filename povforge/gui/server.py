@@ -13,7 +13,6 @@ import os
 import re
 import secrets
 import shutil
-import stat
 import subprocess
 import sys
 import threading
@@ -21,39 +20,29 @@ import time
 import webbrowser
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from itertools import chain
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .. import __version__, fsutil
+from .. import __version__, cut_rules, fsutil
+from .demos import (DEMO_SUFFIXES, MATCH_PACK_SUFFIXES, _inspection_file, _inspection_key, _known_demos,
+                    _remember_demo, demo_source, is_demo, scan_demos)
+from .prefs import (FRAME_RATES, WORK_DIR_NAME, app_dir, load_prefs, prefs_notice, record_fps, save_prefs,
+                    update_appearance)
+from .updater import Updater
+# Not used here, but other modules and the tests reach them through this one.
+from .demos import INSPECT_VERSION, find_demos      # noqa: F401
+from .prefs import default_output                   # noqa: F401
 
 STATIC = Path(__file__).parent / "static"
-DEMO_SUFFIXES = (".dem", ".dem.zst", ".dem.gz", ".dem.bz2")
 MATCH_SELECTION_LIMIT = 20
-MATCH_PACK_SUFFIXES = (".rar", ".zip")
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
                  ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
                  ".woff2": "font/woff2", ".png": "image/png", ".json": "application/json"}
 
 
-# --- settings for the app ------------------------------------------------------
+# --- requests in progress, and the settings handed to one recording -------------------
+# (the app's own saved settings are in prefs.py)
 
-def app_dir() -> Path:
-    base = os.environ.get("POVFORGE_STATE") or os.environ.get("LOCALAPPDATA") or str(Path.home())
-    return Path(base) / "povforge"
-
-
-DEFAULT_OUTPUT_NAME = "职业选手POV"   # new installs; saved choices are never changed
-
-
-def default_output() -> Path:
-    videos = Path.home() / "Videos"
-    return (videos if videos.is_dir() else Path.home()) / DEFAULT_OUTPUT_NAME
-
-
-ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite")
-FONTS = ("system", "segoe", "yahei", "simsun", "arial")
-_PREFS_WRITE_LOCK = threading.Lock()
 _INSPECT_LOCK = threading.Lock()
 MAX_BODY_BYTES = 32 * 1024 * 1024        # any request; the largest accepted one is an editor image (24 MiB)
 REJECTED_BODY_BYTES = 1024 * 1024        # how much of a refused request is read before answering
@@ -75,87 +64,6 @@ def inspecting(app):
         yield
     finally:
         _count_inspection(app, -1)
-_PREFS_UNREADABLE: dict[str, str] = {}   # app.json path -> name of the unreadable copy kept beside it
-
-
-def update_appearance(prefs: dict, values: dict) -> None:
-    for key, allowed in (("appearance", ("auto", "light", "dark")), ("accent", ACCENTS), ("font", FONTS)):
-        if values.get(key) in allowed:
-            prefs[key] = values[key]
-    radius = values.get("popup_radius")
-    if type(radius) is int and 0 <= radius <= 28:
-        prefs["popup_radius"] = radius
-
-
-def load_prefs() -> dict:
-    f = app_dir() / "app.json"
-    prefs = {"output": str(default_output()), "demo_folders": [str(Path.home() / "Downloads")],
-             "demo_order": [],
-             "intro": True, "keyboard": True, "lang": "",
-             "upload": True, "appearance": "auto", "accent": "blue", "font": "system", "popup_radius": 14,
-             "by_player": True,          # finished videos go into a folder per player
-             "record_res": "1080",       # fixed app output size
-             "record_fps": 60, "check_video": True, "record_profiles": [],
-             "player_folders": {},       # steamid -> {"folder": name on disk, "name": in-game name}
-             "folders_set": False,       # first run: the user picks where demos are and where videos go
-             "auto_mm": False, "auto_mm_mode": "kills",   # record new official-matchmaking downloads
-             "notes_seen": False,        # the first-use notes were read
-             "player_look": True,        # record with each player's own look (crosshair, viewmodel, 4:3 ...)
-             "player_look_urls": {}}     # steamid -> prosettings.net page, or "off" = use my own settings
-    _PREFS_UNREADABLE.pop(str(f), None)
-    if f.exists():
-        try:
-            saved = json.loads(f.read_text(encoding="utf-8"))
-            if not isinstance(saved, dict):
-                raise ValueError("The settings file does not hold settings.")
-            saved.setdefault("folders_set", True)    # set up before this existed: keep their folders
-            prefs.update(saved)
-        except (OSError, ValueError) as e:
-            # Start from the defaults, but keep what was there: the next save must not destroy it.
-            # A file that only could not be opened (in use, no permission) may be fine: it stays
-            # in place and is moved aside only when a save would otherwise replace it.
-            kept = None if isinstance(e, OSError) else fsutil.quarantine(f)
-            _PREFS_UNREADABLE[str(f)] = kept.name if kept else ""
-            print(f"Settings could not be read ({e}); " +
-                  (f"the file was kept as {kept}" if kept else f"{f} is left in place"), flush=True)
-    prefs.pop("upload_4k", None)
-    prefs.pop("minimap", None)
-    prefs.pop("show_enemies", None)
-    prefs["record_res"] = "1080"
-    prefs["record_fps"] = record_fps(prefs)
-    if prefs.get("font") not in FONTS:
-        prefs["font"] = "system"
-    if type(prefs.get("popup_radius")) is not int or not 0 <= prefs["popup_radius"] <= 28:
-        prefs["popup_radius"] = 14
-    from ..record_profiles import saved
-    prefs['record_profiles'] = saved(prefs)
-    return prefs
-
-
-def prefs_notice() -> dict | None:
-    """Set when the saved settings could not be read and the app started from the
-    defaults: {"kept": name of the copy beside app.json, "" while it is still in place}."""
-    kept = _PREFS_UNREADABLE.get(str(app_dir() / "app.json"))
-    return None if kept is None else {"kept": kept}
-
-
-def save_prefs(prefs: dict) -> None:
-    target = app_dir() / "app.json"
-    # A simultaneous appearance and match-order save share one preferences
-    # object. Snapshot inside the lock so an older write cannot land last.
-    with _PREFS_WRITE_LOCK:
-        if _PREFS_UNREADABLE.get(str(target)) == "" and target.exists():
-            kept = fsutil.quarantine(target)    # still in place: keep it before writing a new one
-            if kept is None and target.exists():
-                raise OSError(f"Settings were not saved: {target} could not be read and could not be "
-                              "moved aside, so it was left as it is.")
-            if kept:
-                _PREFS_UNREADABLE[str(target)] = kept.name
-                print(f"Unreadable settings were kept as {kept}", flush=True)
-        # Written beside the destination, so a failed save leaves the previous file intact.
-        fsutil.atomic_write_text(target, json.dumps(prefs, indent=2, ensure_ascii=False))
-
-
 def _toml_str(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)  # a JSON string is a valid TOML basic string
 
@@ -200,12 +108,6 @@ def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None
 # --- recording size ----------------------------------------------------------------
 
 SIZES = {"1080": (1920, 1080)}
-FRAME_RATES = (24, 30, 60, 120, 144, 240)
-
-
-def record_fps(prefs: dict) -> int:
-    value = prefs.get("record_fps", 60)
-    return value if type(value) is int and value in FRAME_RATES else 60
 
 
 def screen_size() -> tuple[int, int] | None:
@@ -249,7 +151,6 @@ def fitting_sizes(screen: tuple[int, int] | None) -> list[str]:
 def record_size(prefs: dict, screen: tuple[int, int] | None = None) -> tuple[int, int]:
     """The app always outputs 1080p, including after loading older preferences."""
     return SIZES["1080"]
-
 
 
 # --- a folder per player ----------------------------------------------------------
@@ -438,9 +339,6 @@ def organize_existing(prefs: dict) -> str:
 
 # --- work files ------------------------------------------------------------------
 
-WORK_DIR_NAME = "工作文件"     # same as Config.work_dir_name
-
-
 def work_dir(prefs: dict) -> Path:
     return Path(prefs["output"]) / WORK_DIR_NAME
 
@@ -577,194 +475,7 @@ def clean_work(prefs: dict) -> int:
     return size
 
 
-# --- demos ---------------------------------------------------------------------
-
-def is_demo(p: Path) -> bool:
-    return p.is_file() and p.name.lower().endswith(DEMO_SUFFIXES)
-
-
-def demo_source(path: Path) -> Path:
-    """Use the archive for a verified adjacent extraction of that exact revision."""
-    from ..demo import is_unpacked_copy
-    if path.suffix.lower() == ".dem":
-        for suffix in (".zst", ".gz", ".bz2"):
-            archive = path.with_name(path.name + suffix)
-            if is_unpacked_copy(path, archive):
-                return archive
-    return path
-
-
-def _folder_demos(folders: list[str], pack_cache: Path):
-    """Follow explicitly selected roots, then skip nested directory links and caches."""
-    pending = []
-    for folder in folders:
-        try:
-            pending.append(Path(folder).expanduser().resolve(strict=True))
-        except (OSError, RuntimeError):  # Missing root, inaccessible target or link cycle.
-            continue
-    visited = set()
-    while pending:
-        directory = pending.pop()
-        if (directory in visited or directory == pack_cache or pack_cache in directory.parents
-                or directory.name.casefold() in {'.povforge-demos', WORK_DIR_NAME}):
-            continue
-        visited.add(directory)
-        try:
-            info = directory.lstat()
-            if (stat.S_ISLNK(info.st_mode)
-                    or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
-                continue
-            with os.scandir(directory) as entries:
-                for entry in entries:
-                    try:
-                        if entry.is_dir(follow_symlinks=False):
-                            pending.append(Path(entry.path))
-                        elif entry.name.lower().endswith(DEMO_SUFFIXES + MATCH_PACK_SUFFIXES):
-                            yield Path(entry.path)
-                    except OSError:  # An entry may move or become inaccessible during a refresh.
-                        continue
-        except OSError:
-            continue
-
-
-def find_demos(folders: list[str], limit: int | None = None, *, files=()) -> list[dict]:
-    return scan_demos(folders, limit, files=files)["demos"]
-
-
-def _library_demo_aliases(paths, cache: Path) -> dict[Path, Path]:
-    from ..archive_library import canonical_demo_paths
-    from ..demo import is_unpacked_copy
-    paths = dict.fromkeys(paths)
-    original_archives = {}
-    if any(p.is_relative_to(cache) for p in paths):
-        for source in paths:
-            if source.suffix.lower() != ".dem":
-                raw = source.with_suffix("")
-                if is_unpacked_copy(raw, source):
-                    original_archives[raw] = source
-    # Compare verified raw bytes with pack members, but keep using the original
-    # compressed demo as the selectable path, including for already-open drafts.
-    aliases = canonical_demo_paths(chain(paths, original_archives), cache)
-    for raw, source in original_archives.items():
-        aliases[source] = aliases[raw]
-    return {p: original_archives.get(canonical, canonical) for p, canonical in aliases.items()}
-
-
-_MAP_NUMBER = re.compile(
-    r"(?<![a-z0-9])(?:map|m)[ _.\-]*0?([1-9])(?![a-z0-9])"
-    r"|(?:地图|图)\s*0?([1-9一二三四五六七八九])(?![\d十])"
-    r"|第\s*0?([1-9一二三四五六七八九])\s*(?:张)?(?:地图|图)", re.IGNORECASE)
-_PACK_NUMBER = re.compile(r"^0?([1-9])(?=[ _.\-)]|$)")
-
-
-def _map_in_series(name: str, *, packed: bool = False) -> tuple[str, int | None]:
-    stem = name.casefold().rsplit(".dem", 1)[0]
-    marker = _MAP_NUMBER.search(stem)
-    if marker is None and packed:
-        marker = _PACK_NUMBER.match(stem)
-    if marker is None:
-        return "", None
-    digit = next(group for group in marker.groups() if group)
-    number = int(digit) if digit.isascii() else "一二三四五六七八九".index(digit) + 1
-    return stem[:marker.start()].rstrip(" ._-"), number
-
-
-def scan_demos(folders: list[str], limit: int | None = None, *, files=(), extract=False, selected=()) -> dict:
-    from ..archive_library import archive_demos
-    cache = (app_dir() / "match-archives").resolve()
-    imports = dict.fromkeys(Path(p) for p in files)
-    sources = dict.fromkeys(chain(imports, _folder_demos(folders, cache)))
-    members = {}
-    issues = []
-    for source in sources:
-        try:
-            if source.suffix.lower() in MATCH_PACK_SUFFIXES:
-                if source.is_file():
-                    members[source] = archive_demos(source, cache, extract=extract)
-            elif is_demo(source):
-                members[source] = [demo_source(source).resolve()]
-        except (ValueError, OSError) as exc:
-            if source.suffix.lower() in MATCH_PACK_SUFFIXES:
-                issues.append({"archive": source.name, "error": str(exc)})
-    aliases = _library_demo_aliases(chain.from_iterable(members.values()), cache)
-    alternate_paths = {}
-    for member, canonical in aliases.items():
-        if member != canonical:
-            alternate_paths.setdefault(canonical, []).append(str(member))
-
-    def paths_from(sources):
-        return list(dict.fromkeys(aliases[p] for source in sources for p in members.get(source, ())))
-
-    pack_names = {}
-    pack_order = {}
-    for source in sorted(p for p in members if p.suffix.lower() in MATCH_PACK_SUFFIXES):
-        for position, member in enumerate(members[source]):
-            canonical = aliases[member]
-            pack_names.setdefault(canonical, set()).add(source.name)
-            # Keep the original member's map number even when a renamed loose copy
-            # becomes the selectable path. Multiple archives can reference that copy.
-            _, number = _map_in_series(member.name, packed=True)
-            if canonical not in pack_order or (pack_order[canonical][1] is None and number is not None):
-                pack_order[canonical] = (source, number, position)
-
-    known = _known_demos()
-    series_order = {}
-    out = []
-    for p in dict.fromkeys(aliases.values()):
-        try:
-            st = p.stat()
-            cached = _inspection_file(_inspection_key(p)).is_file()
-        except OSError:  # A download may move or disappear during a refresh.
-            continue
-        row = {"path": str(p), "name": p.name, "size": st.st_size, "mtime": st.st_mtime,
-               "cached": cached, "faceit": bool(re.search(r"1-[0-9a-f]{8}-", p.name, re.I))}
-        if p in pack_order:
-            row["archives"] = sorted(pack_names[p])
-            group, number, position = pack_order[p]
-        else:
-            prefix, number = _map_in_series(p.name)
-            group = (p.parent, prefix) if number is not None else p
-            position = 0
-        if number is not None:
-            row["map_number"] = number
-        series_order[row["path"]] = (group, number or 10, position)
-        if p in alternate_paths:
-            row["aliases"] = sorted(alternate_paths[p])
-        k = known.get(row["path"])
-        if k:
-            row["map"], row["score"] = k.get("map", ""), k.get("score", "")
-        out.append(row)
-    out.sort(key=lambda d: (-d["mtime"], d["path"]))
-    # The newest map establishes its series' position in the library. The pack's
-    # own entry order breaks ties, including among unnumbered bonus recordings.
-    groups = {}
-    for row in out:
-        groups.setdefault(series_order[row["path"]][0], []).append(row)
-    out = []
-    for group in groups.values():
-        out.extend(sorted(group, key=lambda row: series_order[row["path"]][1:]))
-    picked = set(paths_from(selected))
-    picked_paths = [row["path"] for row in out if Path(row["path"]) in picked]
-    if limit is not None:
-        imported = set(paths_from(imports))
-        out = [row for index, row in enumerate(out) if index < limit or Path(row["path"]) in imported]
-    return {"demos": out, "issues": issues, "paths": picked_paths}
-
-
-def _known_demos() -> dict:
-    f = app_dir() / "demos.json"
-    try:
-        return json.loads(f.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-
-
-def _remember_demo(path: str, map_pretty: str, score: str) -> None:
-    known = _known_demos()
-    known[path] = {"map": map_pretty, "score": score}
-    app_dir().mkdir(parents=True, exist_ok=True)
-    (app_dir() / "demos.json").write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
-
+# --- reading a demo (finding them is in demos.py) -----------------------------------
 
 _inspect_cache: dict[str, dict] = {}
 
@@ -862,19 +573,7 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     return info
 
 
-INSPECT_VERSION = 5       # v5 reads teams when a player disconnected (v4 lost all duels)
 _inspect_locks = [threading.Lock() for _ in range(32)]
-
-
-def _inspection_key(src: Path) -> str:
-    st = src.stat()
-    # Keep the existing disk key so an app update does not discard valid results.
-    return f"{src.resolve()}|{st.st_mtime}|{st.st_size}|v{INSPECT_VERSION}"
-
-
-def _inspection_file(key: str) -> Path:
-    import hashlib
-    return app_dir() / "demo-info" / (hashlib.sha1(key.encode("utf-8")).hexdigest() + ".json")
 
 
 def inspect_isolated(path: str, work_dir: Path, details: bool = False, *, coop: bool = False) -> dict:
@@ -1563,243 +1262,6 @@ class Queue:
             self._save()
 
 
-# --- updates -----------------------------------------------------------------------------
-
-RELEASES_API = "https://api.github.com/repos/Chester-chs/CS2-povforge/releases/latest"
-RELEASES_PAGE = "https://github.com/Chester-chs/CS2-povforge/releases/latest"
-
-
-def _version_tuple(v: str) -> tuple[int, ...]:
-    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
-
-
-DOWNLOADS = "https://github.com/Chester-chs/CS2-povforge/releases/download/"
-SETUP_ASSET = "PovForge-Setup.exe"
-FILES_ASSET = "PovForge-windows.zip"     # the whole app, file by file: updates fetch only what changed
-SUMS_ASSET = "SHA256SUMS.txt"            # "<sha256>  <file>" lines; readable without GitHub's API
-PROJECT_PAGES = "https://github.com/Chester-chs/CS2-povforge/"
-RELEASE_TAG = re.compile(r"v[0-9A-Za-z.-]{1,40}")    # the only tags used to build download addresses
-
-
-def _plain_notes(md: str, limit: int = 900) -> str:
-    """Release notes as plain text for the update sheet."""
-    md = re.split(r"(?m)^\*\*Windows", md or "")[0]                # what's new only, not install help
-    md = re.sub(r"(?m)^\*\*What's new.*\n", "", md)
-    md = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", md)             # [text](url) -> text
-    md = md.replace("**", "").replace("`", "").replace("\r", "")
-    md = re.sub(r"\n{3,}", "\n\n", md).strip()
-    return md if len(md) <= limit else md[:limit].rsplit("\n", 1)[0] + "\n…"
-
-
-def _published_sha256(tag: str, name: str) -> str:
-    """The checksum a release lists for one of its files, "" when it lists none."""
-    import urllib.request
-    if not RELEASE_TAG.fullmatch(tag):
-        return ""
-    try:
-        req = urllib.request.Request(f"{DOWNLOADS}{tag}/{SUMS_ASSET}", headers={"User-Agent": "PovForge"})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            text = r.read(65536).decode("ascii", "replace")
-    except Exception:
-        return ""
-    for line in text.splitlines():
-        parts = line.split()
-        if len(parts) == 2 and parts[1].lstrip("*") == name and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
-            return parts[0].lower()
-    return ""
-
-
-def latest_release() -> dict:
-    """The newest release: version, page, installer url/size/sha256, notes. Raises on failure."""
-    import urllib.request
-    try:
-        req = urllib.request.Request(RELEASES_API, headers={"User-Agent": "PovForge",
-                                                           "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            data = json.load(r)
-        tag = data.get("tag_name", "")
-        info = {"version": tag.lstrip("v"), "url": data.get("html_url", RELEASES_PAGE),
-                "notes": _plain_notes(data.get("body", "")), "setup": "", "size": 0, "sha256": ""}
-        for a in data.get("assets", []):
-            if a.get("name") == FILES_ASSET:
-                info["zip"] = a.get("browser_download_url", "")
-            if a.get("name") == SETUP_ASSET:
-                info["setup"] = a.get("browser_download_url", "")
-                info["size"] = int(a.get("size") or 0)
-                digest = a.get("digest") or ""
-                if digest.startswith("sha256:"):
-                    info["sha256"] = digest[7:].lower()
-    except Exception:
-        # API blocked or rate-limited: the release page redirects to the newest tag
-        req = urllib.request.Request(RELEASES_PAGE, headers={"User-Agent": "PovForge"})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            url = r.geturl()
-        tag = url.rstrip("/").rsplit("/", 1)[-1]
-        if not RELEASE_TAG.fullmatch(tag):
-            raise RuntimeError("Couldn't find the latest release.")
-        info = {"version": tag.lstrip("v"), "url": url, "notes": "",
-                "setup": f"{DOWNLOADS}{tag}/{SETUP_ASSET}", "size": 0, "sha256": "",
-                "zip": f"{DOWNLOADS}{tag}/{FILES_ASSET}"}
-    if not info["setup"].startswith(DOWNLOADS):
-        info["setup"] = ""        # only ever download our own release assets
-    if info["setup"] and not info["sha256"]:
-        info["sha256"] = _published_sha256(tag, SETUP_ASSET)     # no API answer, or an asset without a digest
-    if not str(info["url"]).startswith(PROJECT_PAGES):
-        info["url"] = RELEASES_PAGE
-    if not info.get("zip", "").startswith(DOWNLOADS):
-        info["zip"] = ""
-    return info
-
-
-def check_update(current: str) -> dict | None:
-    """Newest release on GitHub if it's newer than this one (quietly None on any problem)."""
-    try:
-        info = latest_release()
-    except Exception:
-        return None
-    if info["version"] and _version_tuple(info["version"]) > _version_tuple(current):
-        return info
-    return None
-
-
-def can_self_update() -> bool:
-    """Only the installed Windows app can update itself (it was put there by the installer)."""
-    return sys.platform == "win32" and getattr(sys, "frozen", False) and \
-        (Path(sys.executable).parent / "unins000.exe").is_file()
-
-
-class Updater:
-    """Check for a new version, download its installer, run it quietly and quit.
-    The installer closes this app, installs over it and opens the new version."""
-
-    def __init__(self, current: str, busy, quit_app):
-        self.current, self.busy, self.quit_app = current, busy, quit_app
-        self.lock = threading.Lock()
-        self.state, self.info, self.error, self.fraction, self.done_mb = "idle", None, "", -1.0, 0
-        self.total_mb = 0
-
-    def status(self) -> dict:
-        with self.lock:
-            return self.status_unlocked()
-
-    def check(self) -> dict:
-        with self.lock:
-            if self.state in ("downloading", "installing"):
-                return self.status_unlocked()
-            self.state, self.error = "checking", ""
-        try:
-            info = latest_release()
-            newer = bool(info["version"]) and _version_tuple(info["version"]) > _version_tuple(self.current)
-            with self.lock:
-                self.info = info if newer else None
-                self.state = "available" if newer else "current"
-        except Exception as e:
-            with self.lock:
-                self.state, self.error = "error", f"{e}"
-        return self.status()
-
-    def status_unlocked(self) -> dict:
-        return {"state": self.state, "current": self.current, "info": self.info, "error": self.error,
-                "fraction": self.fraction, "done_mb": self.done_mb, "total_mb": self.total_mb,
-                "can_install": can_self_update() or bool(os.environ.get("POVFORGE_PLACEHOLDER"))}
-
-    def install(self) -> dict:
-        with self.lock:
-            fresh = self.state not in ("available", "downloading", "installing")
-        if fresh:                       # not looked up by this updater yet (or a while ago): do it now
-            self.check()
-        with self.lock:
-            if self.state in ("downloading", "installing"):
-                return self.status_unlocked()
-            if self.state != "available" or not self.info or not self.info.get("setup"):
-                if self.state == "available":
-                    self.state, self.error = "error", "This release has no installer to download."
-                return self.status_unlocked()
-            if self.busy():
-                self.error = "busy"
-                return self.status_unlocked()
-            self.state, self.error, self.fraction, self.done_mb = "downloading", "", 0.0, 0
-        threading.Thread(target=self._work, daemon=True).start()
-        return self.status()
-
-    def _work(self) -> None:
-        info = self.info or {}
-        if info.get("zip") and can_self_update():
-            try:
-                self._delta(info)
-                return
-            except Exception as e:          # fall back to the full installer
-                print(f"Incremental update failed, using the installer: {e}", flush=True)
-                with self.lock:
-                    self.state, self.fraction, self.done_mb, self.total_mb = "downloading", 0.0, 0, 0
-        self._full(info)
-
-    def _delta(self, info: dict) -> None:
-        """Download only the files that changed, swap them in after quitting."""
-        from .. import selfupdate
-
-        def progress(done: int, total: int) -> None:
-            with self.lock:
-                self.done_mb, self.total_mb = done >> 20, max(1, round(total / 1048576))
-                self.fraction = done / total if total else -1.0
-        work = app_dir() / "update"
-        plan = selfupdate.prepare(selfupdate.app_dir(), info["zip"], self.current, work, progress)
-        print(f"Update {self.current} -> {plan['version']}: {len(plan['changed'])} file(s), "
-              f"{plan['bytes'] / 1048576:.1f} MB", flush=True)
-        with self.lock:
-            self.state, self.fraction = "installing", 1.0
-        selfupdate.apply(selfupdate.app_dir(), work, plan, app_dir() / "update.log", wait_pid=os.getpid())
-        time.sleep(1.5)                     # let the page hear "installing" first
-        self.quit_app()
-
-    def _full(self, info: dict) -> None:
-        import hashlib
-        import tempfile
-        import urllib.request
-        try:
-            if not info.get("sha256"):
-                # Never run an installer that cannot be compared with what the release published.
-                webbrowser.open(info.get("url") or RELEASES_PAGE)
-                raise RuntimeError("This update could not be checked automatically, so it was not installed. "
-                                   f"The release page was opened: download {SETUP_ASSET} there.")
-            folder = Path(tempfile.mkdtemp(prefix="povforge-update-"))
-            dest = folder / f"PovForge-Setup-{info['version']}.exe"
-            h = hashlib.sha256()
-            req = urllib.request.Request(info["setup"], headers={"User-Agent": "PovForge"})
-            with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as f:
-                total = int(r.headers.get("Content-Length") or info.get("size") or 0)
-                done = 0
-                while chunk := r.read(1 << 20):
-                    f.write(chunk)
-                    h.update(chunk)
-                    done += len(chunk)
-                    with self.lock:
-                        self.done_mb = done >> 20
-                        self.fraction = done / total if total else -1.0
-            if info.get("size") and done != info["size"]:
-                raise RuntimeError("The download is incomplete. Try again.")
-            if h.hexdigest() != info["sha256"]:
-                raise RuntimeError("The download doesn't match the release (checksum differs). Try again.")
-            with self.lock:
-                self.state, self.fraction = "installing", 1.0
-            if os.environ.get("POVFORGE_PLACEHOLDER") and not can_self_update():
-                return                      # test mode: stop before running anything
-            run_installer(dest)
-            time.sleep(1.5)                 # let the page hear "installing" first
-            self.quit_app()
-        except Exception as e:
-            with self.lock:
-                self.state, self.error = "error", str(e)
-
-
-def run_installer(setup: Path) -> None:
-    """Start the installer on its own (it must outlive this app). /SILENT shows only a
-    progress window; /update=1 makes it open the new PovForge when it's done."""
-    flags = 0x00000008 | 0x00000200          # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    subprocess.Popen([str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/update=1"],
-                     creationflags=flags, close_fds=True, cwd=str(setup.parent))
-
-
 # --- setup (HLAE, FFmpeg, CS2) ------------------------------------------------------
 
 class Setup:
@@ -2123,7 +1585,7 @@ def make_handler(app: App):
                 if url.path == "/api/state":
                     from .. import effects
                     return self._json({"version": __version__, "match_selection_limit": MATCH_SELECTION_LIMIT,
-                                       "prefs": app.prefs, "prefs_notice": prefs_notice(), "update": app.update,
+                                       "cut_rules": cut_rules.for_page(), "prefs": app.prefs, "prefs_notice": prefs_notice(), "update": app.update,
                                        "setup": app.setup.status(), "job": app.job.snapshot(),
                                        "queue": app.queue.snapshot(), "auto": app.auto.status(),
                                        "screen": app.screen, "sizes": fitting_sizes(app.screen),

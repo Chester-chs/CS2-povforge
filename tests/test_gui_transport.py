@@ -13,7 +13,7 @@ def test_posts_and_pagehide_use_bootstrapped_token():
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 let factory, pagehide;
 const requests = [];
-vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
+vm.runInNewContext(['text.js','app.js'].map(f=>fs.readFileSync(require('path').join(require('path').dirname(process.argv[2]),f),'utf8')).join(';'), {
   document: { addEventListener: (_, fn) => fn(), querySelector: () => ({content:'session-token'}),
     getElementById: () => ({}), documentElement: {} },
   Alpine: { data: (_, fn) => factory = fn },

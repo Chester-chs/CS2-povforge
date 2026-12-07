@@ -3,7 +3,7 @@ from pathlib import Path
 
 from povforge.config import load_config
 
-from povforge.gui import server
+from povforge.gui import server, updater
 
 
 def test_rounds_spec():
@@ -95,7 +95,7 @@ def test_stopping_pauses_the_queue_until_resumed():
 
 
 def test_version_compare():
-    assert server._version_tuple("v0.10.0") > server._version_tuple("0.9.3")
+    assert updater._version_tuple("v0.10.0") > updater._version_tuple("0.9.3")
 
 
 class _Resp:
@@ -128,23 +128,23 @@ def _release_api(monkeypatch, setup_url, payload=b"installer", digest=None):
 
     def fake_urlopen(req, timeout=0):
         url = req.full_url if hasattr(req, "full_url") else req
-        if url == server.RELEASES_API:
+        if url == updater.RELEASES_API:
             return _Resp(json.dumps(release).encode())
         return _Resp(payload)
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
 
 
 def test_latest_release_reads_installer_and_notes(monkeypatch):
-    url = server.DOWNLOADS + "v9.9.9/PovForge-Setup.exe"
+    url = updater.DOWNLOADS + "v9.9.9/PovForge-Setup.exe"
     _release_api(monkeypatch, url)
-    info = server.latest_release()
+    info = updater.latest_release()
     assert info["version"] == "9.9.9" and info["setup"] == url and info["size"] == 9 and len(info["sha256"]) == 64
     assert info["notes"] == "Faster.\n更快。"           # what's new only
 
 
 def test_latest_release_ignores_installers_from_elsewhere(monkeypatch):
     _release_api(monkeypatch, "https://evil.example/PovForge-Setup.exe")
-    assert server.latest_release()["setup"] == ""
+    assert updater.latest_release()["setup"] == ""
 
 
 def _wait(up, states, also=lambda: True):
@@ -157,12 +157,12 @@ def _wait(up, states, also=lambda: True):
 
 
 def test_updater_downloads_checks_and_runs_the_installer(monkeypatch):
-    _release_api(monkeypatch, server.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
+    _release_api(monkeypatch, updater.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
     ran, quit_ = [], []
-    monkeypatch.setattr(server, "can_self_update", lambda: True)
-    monkeypatch.setattr(server, "run_installer", lambda p: ran.append(p.read_bytes()))
+    monkeypatch.setattr(updater, "can_self_update", lambda: True)
+    monkeypatch.setattr(updater, "run_installer", lambda p: ran.append(p.read_bytes()))
     monkeypatch.setattr(server.time, "sleep", lambda s: None)
-    up = server.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
+    up = updater.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
     assert up.check()["state"] == "available"
     up.install()
     st = _wait(up, ("installing", "error"), also=lambda: bool(quit_) or up.status()["state"] == "error")
@@ -170,10 +170,10 @@ def test_updater_downloads_checks_and_runs_the_installer(monkeypatch):
 
 
 def test_updater_refuses_a_bad_checksum(monkeypatch):
-    _release_api(monkeypatch, server.DOWNLOADS + "v9.9.9/PovForge-Setup.exe", digest="sha256:" + "0" * 64)
+    _release_api(monkeypatch, updater.DOWNLOADS + "v9.9.9/PovForge-Setup.exe", digest="sha256:" + "0" * 64)
     ran = []
-    monkeypatch.setattr(server, "run_installer", lambda p: ran.append(p))
-    up = server.Updater("0.8.4", busy=lambda: False, quit_app=lambda: None)
+    monkeypatch.setattr(updater, "run_installer", lambda p: ran.append(p))
+    up = updater.Updater("0.8.4", busy=lambda: False, quit_app=lambda: None)
     up.check()
     up.install()
     st = _wait(up, ("error",))
@@ -181,16 +181,16 @@ def test_updater_refuses_a_bad_checksum(monkeypatch):
 
 
 def test_updater_waits_while_recording(monkeypatch):
-    _release_api(monkeypatch, server.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
-    up = server.Updater("0.8.4", busy=lambda: True, quit_app=lambda: None)
+    _release_api(monkeypatch, updater.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
+    up = updater.Updater("0.8.4", busy=lambda: True, quit_app=lambda: None)
     up.check()
     st = up.install()
     assert st["state"] == "available" and st["error"] == "busy"
 
 
 def test_no_update_when_current(monkeypatch):
-    _release_api(monkeypatch, server.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
-    assert server.Updater("10.0.0", busy=lambda: False, quit_app=lambda: None).check()["state"] == "current"
+    _release_api(monkeypatch, updater.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
+    assert updater.Updater("10.0.0", busy=lambda: False, quit_app=lambda: None).check()["state"] == "current"
 
 
 def test_reel_items_go_through_the_queue():
@@ -265,7 +265,7 @@ def _app(monkeypatch, tmp_path):
     monkeypatch.setenv("POVFORGE_STATE", str(tmp_path))
     def offline():
         raise RuntimeError("offline")
-    monkeypatch.setattr(server, "latest_release", offline)     # no network in tests
+    monkeypatch.setattr(updater, "latest_release", offline)     # no network in tests
     return server.App()
 
 
@@ -318,16 +318,16 @@ def test_demo_reading_is_saved_for_next_time(tmp_path, monkeypatch):
 
 def test_updater_prefers_the_incremental_update_and_falls_back(monkeypatch):
     from povforge import selfupdate
-    _release_api(monkeypatch, server.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
+    _release_api(monkeypatch, updater.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
     ran, applied, quit_ = [], [], []
-    monkeypatch.setattr(server, "can_self_update", lambda: True)
-    monkeypatch.setattr(server, "run_installer", lambda p: ran.append(p))
+    monkeypatch.setattr(updater, "can_self_update", lambda: True)
+    monkeypatch.setattr(updater, "run_installer", lambda p: ran.append(p))
     monkeypatch.setattr(server.time, "sleep", lambda s: None)
     monkeypatch.setattr(selfupdate, "apply", lambda *a, **k: applied.append(a))
 
-    up = server.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
+    up = updater.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
     up.check()
-    up.info["zip"] = server.DOWNLOADS + "v9.9.9/PovForge-windows.zip"
+    up.info["zip"] = updater.DOWNLOADS + "v9.9.9/PovForge-windows.zip"
     monkeypatch.setattr(selfupdate, "prepare", lambda *a, **k: {"version": "9.9.9", "changed": ["PovForge.exe"],
                                                                 "removed": [], "bytes": 5 << 20})
     up.install()
@@ -338,9 +338,9 @@ def test_updater_prefers_the_incremental_update_and_falls_back(monkeypatch):
         raise RuntimeError("no partial downloads")
     monkeypatch.setattr(selfupdate, "prepare", broken)
     quit_.clear(); applied.clear()
-    up2 = server.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
+    up2 = updater.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
     up2.check()
-    up2.info["zip"] = server.DOWNLOADS + "v9.9.9/PovForge-windows.zip"
+    up2.info["zip"] = updater.DOWNLOADS + "v9.9.9/PovForge-windows.zip"
     up2.install()
     _wait(up2, ("installing", "error"), also=lambda: bool(quit_))
     assert ran and not applied                                   # fell back to the full installer
@@ -349,12 +349,12 @@ def test_updater_prefers_the_incremental_update_and_falls_back(monkeypatch):
 def test_update_works_without_a_check_through_the_updater_first(monkeypatch):
     """The bug in 0.10.1: the startup check lit the Update button, but the updater
     itself had never checked, so Update did nothing and the page spun forever."""
-    _release_api(monkeypatch, server.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
+    _release_api(monkeypatch, updater.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
     ran, quit_ = [], []
-    monkeypatch.setattr(server, "can_self_update", lambda: True)
-    monkeypatch.setattr(server, "run_installer", lambda p: ran.append(p))
+    monkeypatch.setattr(updater, "can_self_update", lambda: True)
+    monkeypatch.setattr(updater, "run_installer", lambda p: ran.append(p))
     monkeypatch.setattr(server.time, "sleep", lambda s: None)
-    up = server.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
+    up = updater.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
     assert up.status()["state"] == "idle"
     st = up.install()                                   # straight from "idle"
     assert st["state"] in ("downloading", "installing")
@@ -364,7 +364,7 @@ def test_update_works_without_a_check_through_the_updater_first(monkeypatch):
 
 def test_app_startup_check_readies_the_updater(monkeypatch, tmp_path):
     monkeypatch.setenv("POVFORGE_STATE", str(tmp_path))
-    _release_api(monkeypatch, server.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
+    _release_api(monkeypatch, updater.DOWNLOADS + "v9.9.9/PovForge-Setup.exe")
     app = server.App()
     for _ in range(100):
         if app.update:

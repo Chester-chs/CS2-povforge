@@ -1,6 +1,62 @@
-# POVForge handoff — 2026-10-27
+# POVForge handoff
 
-## Current agreed scope
+Last updated 2026-12-07, for v0.27.0. "Start here" is current. "v0.27.0" below it
+describes that version. Everything under "History" is older, newest first, and
+some of it has been superseded by later entries.
+
+## Start here
+
+Rules the owner set (still in force):
+
+- Never launch CS2 or HLAE and never touch the owner's real CS2 or Steam settings.
+  Tests use a stand-in game and temporary folders only.
+- Keep `settings_guard` backup and restoration working (see "Settings safety").
+- Every change comes with matching changes in README.md and README.zh-CN.md.
+- Cancelled and not to come back: third-person and camera imitation, the AI
+  editor, the per-kill victim picker (`camera.selected`), a deaths-only mode.
+
+Where things are:
+
+- `povforge/pipeline.py` whole-match POVs; `reel.py`, `reel_events.py` reels;
+  `hlae.py` and `director.js` recording; `effects.py`, `style.py` editing styles;
+  `settings_guard.py` the owner's game settings.
+- `povforge/gui/server.py` the local web server, the recording queue (`Job`,
+  `Queue`) and the HTTP handler. Split out of it in v0.27.0: `gui/prefs.py`
+  (app folder, app.json), `gui/demos.py` (library scan, match archives, the key of
+  a saved inspection), `gui/updater.py` (GitHub release lookup, installer).
+  server.py re-exports what other modules and tests read; tests that replace
+  `latest_release`, `can_self_update` or `run_installer` do it on `updater`.
+- `povforge/cut_rules.py` the seconds around a kill, the paces and what counts as
+  a highlight. `/api/state` sends them to the page as `cut_rules`.
+- `povforge/gui/static/app.js` the page; `text.js` its texts (zh and en, same keys).
+- `povforge/fsutil.py` atomic writes and keeping unreadable state files.
+
+Checking a change: `ruff check .`, `python -m pytest -q`, `node tests/director_sim.js`.
+`.github/workflows/ci.yml` runs the same on every push to main and pull request,
+on Windows with Python 3.11 and 3.12. The browser tests need Edge or Chrome and
+the render tests FFmpeg; without them those tests are skipped.
+
+Releasing: set `__version__` in `povforge/__init__.py`, write
+`packaging/RELEASE_NOTES.md` (its first line must be `## PovForge vX.Y.Z`), push
+with `git push origin HEAD:main` (the local branch name differs from main), then
+`gh workflow run windows-app.yml --ref main -f release=vX.Y.Z` (releases are made
+by this manual run, not by pushing a tag). The release must show
+PovForge-Setup.exe, PovForge-windows.zip and SHA256SUMS.txt. Record it in
+`docs/releases/vX.Y.Z/`. Releases v0.21.0 to v0.26.4 are summarised in
+`docs/releases/v0.21-v0.26.md`; the 2026-10-21 audit is in `docs/audits/`.
+
+Not verified, or left open:
+
+- Behaviour in the real CS2: nothing here has been run against the game.
+- `hlae._put_settings_back` force-closes every `cs2.exe` by image name. Whether
+  that is intended when another CS2 is open was never confirmed with the owner.
+- Why Edge sometimes exits its first process at once and continues in another one
+  (seen on the owner's PC on 2026-12-07, Edge 158) is not known; `cdp.Browser`
+  now handles both cases.
+- CI warns that actions/checkout@v4 and actions/setup-python@v5 run on a
+  deprecated Node version; they still work and were left as they are.
+
+## v0.27.0
 
 v0.27.0 (2026-12-07, owner-approved "Phase 1" of the improvement plan): saved
 state that cannot be read is kept, never silently overwritten. povforge/fsutil.py
@@ -33,11 +89,40 @@ povforge/__init__.py (pyproject reads it through tool.setuptools.dynamic).
 tests/test_project_config.py guards that, the release-notes heading and the
 private zipfile trailer reader that match_archives relies on.
 
-Not released yet when this note was written: a v0.27.0 workflow run was started
-and cancelled before it published anything. Later phases (splitting server.py,
-sending the cut-window constants to the page, release docs for v0.21-v0.26) are
-not started. Detailed entries below stop at v0.20.3;
-v0.21-v0.26 are described only by git history and release notes.
+The first push with that workflow showed a real fault on Python 3.11 with an
+English Windows: strftime cannot pass "年" through the system code page, so the
+intro date fell back to the demo file's date. pipeline.format_date now gives
+strftime the directives only (tests/test_faceit.py).
+
+"Phase 4" (same day, no change to what the app does): server.py lost its
+settings, library-scan and update code to gui/prefs.py, gui/demos.py and
+gui/updater.py (moved verbatim by line; see "Start here" for what is re-exported).
+povforge/cut_rules.py is the one place for PACES, the default 5 s / 3 s around a
+kill, the 2 s / 5 s / 0.5 s kill-POV ending and the 3-kill highlight rule;
+effects, config, reel_events, auto_mm and highlights read them there, and the
+page gets them as cut_rules in /api/state (app.js keeps one starting copy, and
+tests/test_project_config.py keeps that copy equal). The page's texts moved from
+app.js to gui/static/text.js, loaded first by index.html; the frontend tests that
+run app.js in Node load both files.
+
+Found while testing Phase 4: on the owner's PC the Edge process that
+cdp.Browser starts exited with 0 after 0.1 s and another process wrote
+DevToolsActivePort 0.4 s later. Browser treated the early exit as "did not
+start" and left the real browser running (about 200 hidden msedge processes after
+one test run). Browser now keeps waiting when the exit code is 0, and close()
+asks such a browser to quit through DevTools (Browser.close). Tests:
+tests/test_browser_startup.py.
+
+"Phase 5": this file's opening, docs/releases/v0.21-v0.26.md, and the audit
+report moved to docs/audits/.
+
+A v0.27.0 workflow run was started after Phase 1 and cancelled before it
+published anything; the release was made after Phase 5 (docs/releases/v0.27.0/).
+
+## History
+
+Detailed entries stop at v0.20.3 and resume at v0.27.0 above; for v0.21-v0.26
+see docs/releases/v0.21-v0.26.md.
 
 v0.20.0 (owner request): record each player with their own look, as the
 owner's reference uploader does from prosettings.net. Crosshair from the demo

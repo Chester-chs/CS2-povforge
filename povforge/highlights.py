@@ -7,6 +7,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from . import cut_rules
 from .demo import DemoData, event_round_end
 from .timeline import Track
 
@@ -48,9 +49,7 @@ def score(kills: int, headshots: int, clutch: int) -> int:
     return kills * 10 + headshots + (25 * clutch if clutch else 0)
 
 
-def is_highlight(kills: int, clutch: int) -> bool:
-    """What the highlight reel picks by default: 3+ kills, or a won clutch (1v1 counts)."""
-    return kills >= 3 or clutch >= 1
+is_highlight = cut_rules.is_highlight     # 3+ kills, or a won clutch; the app's page uses the same rule
 
 
 def round_table(rounds, deaths, winners: dict[int, int],

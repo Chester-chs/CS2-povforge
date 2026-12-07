@@ -13,7 +13,7 @@ def test_style_actions_preserve_the_independent_victim_choice():
     script = """
 const fs = require('fs'), vm = require('vm');
 let app;
-vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), {
+vm.runInNewContext(['text.js','app.js'].map(f=>fs.readFileSync(require('path').join(require('path').dirname(process.argv[1]),f),'utf8')).join(';'), {
   document: {addEventListener: (_, f) => f()},
   Alpine: {data: (_, make) => app = make()},
   navigator: {language: 'en'}, Intl, console, setTimeout: () => 0, clearTimeout: () => {}

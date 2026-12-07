@@ -1,0 +1,117 @@
+"""Where PovForge keeps its own files, and the settings it saves between runs (app.json)."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+from .. import fsutil
+
+
+def app_dir() -> Path:
+    base = os.environ.get("POVFORGE_STATE") or os.environ.get("LOCALAPPDATA") or str(Path.home())
+    return Path(base) / "povforge"
+
+
+DEFAULT_OUTPUT_NAME = "职业选手POV"   # new installs; saved choices are never changed
+
+
+def default_output() -> Path:
+    videos = Path.home() / "Videos"
+    return (videos if videos.is_dir() else Path.home()) / DEFAULT_OUTPUT_NAME
+
+
+WORK_DIR_NAME = "工作文件"     # inside the output folder; same as Config.work_dir_name
+
+ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite")
+FONTS = ("system", "segoe", "yahei", "simsun", "arial")
+FRAME_RATES = (24, 30, 60, 120, 144, 240)
+
+
+def record_fps(prefs: dict) -> int:
+    value = prefs.get("record_fps", 60)
+    return value if type(value) is int and value in FRAME_RATES else 60
+
+
+_PREFS_WRITE_LOCK = threading.Lock()
+_PREFS_UNREADABLE: dict[str, str] = {}   # app.json path -> name of the unreadable copy kept beside it
+
+
+def update_appearance(prefs: dict, values: dict) -> None:
+    for key, allowed in (("appearance", ("auto", "light", "dark")), ("accent", ACCENTS), ("font", FONTS)):
+        if values.get(key) in allowed:
+            prefs[key] = values[key]
+    radius = values.get("popup_radius")
+    if type(radius) is int and 0 <= radius <= 28:
+        prefs["popup_radius"] = radius
+
+
+def load_prefs() -> dict:
+    f = app_dir() / "app.json"
+    prefs = {"output": str(default_output()), "demo_folders": [str(Path.home() / "Downloads")],
+             "demo_order": [],
+             "intro": True, "keyboard": True, "lang": "",
+             "upload": True, "appearance": "auto", "accent": "blue", "font": "system", "popup_radius": 14,
+             "by_player": True,          # finished videos go into a folder per player
+             "record_res": "1080",       # fixed app output size
+             "record_fps": 60, "check_video": True, "record_profiles": [],
+             "player_folders": {},       # steamid -> {"folder": name on disk, "name": in-game name}
+             "folders_set": False,       # first run: the user picks where demos are and where videos go
+             "auto_mm": False, "auto_mm_mode": "kills",   # record new official-matchmaking downloads
+             "notes_seen": False,        # the first-use notes were read
+             "player_look": True,        # record with each player's own look (crosshair, viewmodel, 4:3 ...)
+             "player_look_urls": {}}     # steamid -> prosettings.net page, or "off" = use my own settings
+    _PREFS_UNREADABLE.pop(str(f), None)
+    if f.exists():
+        try:
+            saved = json.loads(f.read_text(encoding="utf-8"))
+            if not isinstance(saved, dict):
+                raise ValueError("The settings file does not hold settings.")
+            saved.setdefault("folders_set", True)    # set up before this existed: keep their folders
+            prefs.update(saved)
+        except (OSError, ValueError) as e:
+            # Start from the defaults, but keep what was there: the next save must not destroy it.
+            # A file that only could not be opened (in use, no permission) may be fine: it stays
+            # in place and is moved aside only when a save would otherwise replace it.
+            kept = None if isinstance(e, OSError) else fsutil.quarantine(f)
+            _PREFS_UNREADABLE[str(f)] = kept.name if kept else ""
+            print(f"Settings could not be read ({e}); " +
+                  (f"the file was kept as {kept}" if kept else f"{f} is left in place"), flush=True)
+    prefs.pop("upload_4k", None)
+    prefs.pop("minimap", None)
+    prefs.pop("show_enemies", None)
+    prefs["record_res"] = "1080"
+    prefs["record_fps"] = record_fps(prefs)
+    if prefs.get("font") not in FONTS:
+        prefs["font"] = "system"
+    if type(prefs.get("popup_radius")) is not int or not 0 <= prefs["popup_radius"] <= 28:
+        prefs["popup_radius"] = 14
+    from ..record_profiles import saved
+    prefs['record_profiles'] = saved(prefs)
+    return prefs
+
+
+def prefs_notice() -> dict | None:
+    """Set when the saved settings could not be read and the app started from the
+    defaults: {"kept": name of the copy beside app.json, "" while it is still in place}."""
+    kept = _PREFS_UNREADABLE.get(str(app_dir() / "app.json"))
+    return None if kept is None else {"kept": kept}
+
+
+def save_prefs(prefs: dict) -> None:
+    target = app_dir() / "app.json"
+    # A simultaneous appearance and match-order save share one preferences
+    # object. Snapshot inside the lock so an older write cannot land last.
+    with _PREFS_WRITE_LOCK:
+        if _PREFS_UNREADABLE.get(str(target)) == "" and target.exists():
+            kept = fsutil.quarantine(target)    # still in place: keep it before writing a new one
+            if kept is None and target.exists():
+                raise OSError(f"Settings were not saved: {target} could not be read and could not be "
+                              "moved aside, so it was left as it is.")
+            if kept:
+                _PREFS_UNREADABLE[str(target)] = kept.name
+                print(f"Unreadable settings were kept as {kept}", flush=True)
+        # Written beside the destination, so a failed save leaves the previous file intact.
+        fsutil.atomic_write_text(target, json.dumps(prefs, indent=2, ensure_ascii=False))

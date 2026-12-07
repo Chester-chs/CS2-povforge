@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 import shutil
 
-from . import pipeline, effects
+from . import cut_rules, pipeline, effects
 from .demo import load_demo, prepare_demo, round_sides, event_round_end
 from .hlae import actual_starts, clip_id
 from .media import probe
@@ -35,12 +35,12 @@ def _finish_kill_views(views, death, round_stop, rate):
     """Trim only after merging kills so the middle of a multikill stays continuous."""
     for i, view in enumerate(views):
         last = view.kill_ticks[-1]
-        end = min(view.end_tick, last + max(1, round(2 * rate)))
+        end = min(view.end_tick, last + max(1, round(cut_rules.KILL_TAIL * rate)))
         anchors = view.event_ticks
-        if i == len(views) - 1 and death is not None and 0 <= death - last <= 5 * rate:
+        if i == len(views) - 1 and death is not None and 0 <= death - last <= cut_rules.DEATH_WITHIN * rate:
             # Include the death as a required recording anchor, including for old caches.
             anchors = tuple(sorted(set((*anchors, death))))
-            end = min(round_stop, death + max(1, round(0.5 * rate)))
+            end = min(round_stop, death + max(1, round(cut_rules.DEATH_TAIL * rate)))
         views[i] = replace(view, end_tick=end, event_ticks=anchors)
 
 

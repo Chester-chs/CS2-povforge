@@ -9,7 +9,7 @@ def test_event_modes_chronology_opponent_swap_and_queue_payload():
     script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 let factory;
-vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
+vm.runInNewContext(['text.js','app.js'].map(f=>fs.readFileSync(require('path').join(require('path').dirname(process.argv[2]),f),'utf8')).join(';'), {
   document:{addEventListener:(_,fn)=>fn()}, Alpine:{data:(_,fn)=>factory=fn}, setTimeout, clearTimeout
 });
 async function test() {

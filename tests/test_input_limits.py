@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from povforge import demo, hlae
-from povforge.gui import server
+from povforge.gui import server, updater
 from test_gui import _Resp, _wait
 from test_gui_security import http_app, session_token  # noqa: F401  (fixture)
 
@@ -226,28 +226,28 @@ def blocked_api(monkeypatch, payload=b"installer", sums=None):
     def fake_urlopen(req, timeout=0):
         url = req.full_url if hasattr(req, "full_url") else req
         asked.append(url)
-        if url == server.RELEASES_API:
+        if url == updater.RELEASES_API:
             raise urllib.error.HTTPError(url, 403, "rate limit exceeded", {}, None)
-        if url == server.RELEASES_PAGE:
+        if url == updater.RELEASES_PAGE:
             return _Resp(b"", "https://github.com/Chester-chs/CS2-povforge/releases/tag/" + tag)
-        if url == f"{server.DOWNLOADS}{tag}/SHA256SUMS.txt":
+        if url == f"{updater.DOWNLOADS}{tag}/SHA256SUMS.txt":
             if listing is False:
                 raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
             return _Resp(listing.encode())
-        if url == f"{server.DOWNLOADS}{tag}/PovForge-Setup.exe":
+        if url == f"{updater.DOWNLOADS}{tag}/PovForge-Setup.exe":
             return _Resp(payload)
         raise AssertionError("unexpected download: " + url)
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     return asked
 
 
-def updater(monkeypatch):
+def an_updater(monkeypatch):
     ran, opened, quit_ = [], [], []
-    monkeypatch.setattr(server, "can_self_update", lambda: True)
-    monkeypatch.setattr(server, "run_installer", lambda p: ran.append(p.read_bytes()))
+    monkeypatch.setattr(updater, "can_self_update", lambda: True)
+    monkeypatch.setattr(updater, "run_installer", lambda p: ran.append(p.read_bytes()))
     monkeypatch.setattr(server.webbrowser, "open", lambda url: opened.append(url))
     monkeypatch.setattr(server.time, "sleep", lambda s: None)
-    up = server.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
+    up = updater.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
     return up, ran, opened, quit_
 
 
@@ -259,13 +259,13 @@ def install_by_installer(up):
 
 def test_release_found_without_the_api_still_carries_its_checksum(monkeypatch):
     blocked_api(monkeypatch)
-    info = server.latest_release()
+    info = updater.latest_release()
     assert info["version"] == "9.9.9" and info["sha256"] == hashlib.sha256(b"installer").hexdigest()
 
 
 def test_installer_found_without_the_api_is_checked_before_it_runs(monkeypatch):
     blocked_api(monkeypatch)
-    up, ran, opened, quit_ = updater(monkeypatch)
+    up, ran, opened, quit_ = an_updater(monkeypatch)
     install_by_installer(up)
     state = _wait(up, ("installing", "error"), also=lambda: bool(quit_) or up.status()["state"] == "error")
     assert state["state"] == "installing" and ran == [b"installer"] and not opened
@@ -273,7 +273,7 @@ def test_installer_found_without_the_api_is_checked_before_it_runs(monkeypatch):
 
 def test_installer_that_differs_from_the_published_checksum_never_runs(monkeypatch):
     blocked_api(monkeypatch, sums="0" * 64 + "  PovForge-Setup.exe\n")
-    up, ran, _, _ = updater(monkeypatch)
+    up, ran, _, _ = an_updater(monkeypatch)
     install_by_installer(up)
     state = _wait(up, ("error",))
     assert state["state"] == "error" and "checksum" in state["error"] and not ran
@@ -283,13 +283,13 @@ def test_installer_that_differs_from_the_published_checksum_never_runs(monkeypat
                                   "0" * 64 + "  SomethingElse.exe\n"])
 def test_installer_without_a_usable_checksum_is_not_run_and_the_page_opens(monkeypatch, sums):
     asked = blocked_api(monkeypatch, sums=sums)
-    up, ran, opened, quit_ = updater(monkeypatch)
+    up, ran, opened, quit_ = an_updater(monkeypatch)
     install_by_installer(up)
     state = _wait(up, ("error",))
     assert state["state"] == "error" and "release page" in state["error"]
     assert not ran and not quit_
     assert opened == ["https://github.com/Chester-chs/CS2-povforge/releases/tag/v9.9.9"]
-    assert f"{server.DOWNLOADS}v9.9.9/PovForge-Setup.exe" not in asked, "nothing unverifiable is downloaded"
+    assert f"{updater.DOWNLOADS}v9.9.9/PovForge-Setup.exe" not in asked, "nothing unverifiable is downloaded"
 
 
 def test_release_workflow_publishes_the_checksum_list():
