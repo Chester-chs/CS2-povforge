@@ -339,7 +339,7 @@ document.addEventListener("alpine:init", () => {
     options: [
       { key: "intro", label: "optIntro" }, { key: "keyboard", label: "optKeyboard" }, { key: "upload", label: "optUpload" },
     ],
-    queue: { items: [], paused: false }, auto: null, autoBusy: false, page: '', looks: {}, lookBusy: {}, lookUrlDraft: {}, update: null, showRun: false, viewId: null, toasts: [], toastSeq: 0,
+    queue: { items: [], paused: false }, prefsNotice: null, auto: null, autoBusy: false, page: '', looks: {}, lookBusy: {}, lookUrlDraft: {}, update: null, showRun: false, viewId: null, toasts: [], toastSeq: 0,
 
     async boot() {
       this.loadVideos();
@@ -1948,7 +1948,7 @@ document.addEventListener("alpine:init", () => {
       this.version = s.version; this.prefs = s.prefs; this.setup = s.setup; this.job = s.job;
       if (s.match_selection_limit) this.matchSelectionLimit = s.match_selection_limit;
       if (this.popupRadiusDraft !== null) this.prefs.popup_radius = this.popupRadiusDraft;
-      this.queue = s.queue; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
+      this.queue = s.queue; this.prefsNotice = s.prefs_notice || null; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
       const autoSeen = JSON.stringify((s.auto?.recent || []).map(r => [r.name, r.state, r.at]));
       if (this.auto && this.booted && autoSeen !== this.autoSeen) this.loadDemos();   // a download just arrived
       this.auto = s.auto || null; this.autoSeen = autoSeen;

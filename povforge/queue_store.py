@@ -1,8 +1,6 @@
 """Bounded, atomic task snapshots. Reading never starts a task."""
 import json
-import os
 from pathlib import Path
-import secrets
 
 SETTINGS = ('output','record_res','record_fps','keyboard',
             'intro','upload','by_player','player_folders','check_video','player_look','player_look_urls')
@@ -61,20 +59,12 @@ def load(path):
 def save(path,items):
     if path is None:
         return ''
-    path=Path(path); temporary=path.with_name(path.name+'.'+secrets.token_hex(8)+'.tmp')
+    from .fsutil import atomic_write_text
     try:
         body=json.dumps({'version':1,'items':items},ensure_ascii=False,allow_nan=False)
         if len(body.encode('utf-8'))>MAX_BYTES or len(items)>MAX_ITEMS:
             raise ValueError('Task snapshot is too large.')
-        path.parent.mkdir(parents=True,exist_ok=True)
-        with temporary.open('w',encoding='utf-8') as stream:
-            stream.write(body)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.replace(path)
+        atomic_write_text(path,body,sync=True)
         return ''
     except (OSError,ValueError,TypeError):
         return 'Tasks could not be saved. Keep the app open and check free disk space.'
-    finally:
-        try: temporary.unlink(missing_ok=True)
-        except OSError: pass

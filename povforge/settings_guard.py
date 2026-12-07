@@ -25,6 +25,8 @@ import shutil
 import time
 from pathlib import Path
 
+from .fsutil import atomic_write_text
+
 
 def guard_dir() -> Path:
     base = os.environ.get("POVFORGE_STATE") or os.environ.get("LOCALAPPDATA") or str(Path.home())
@@ -89,8 +91,30 @@ def backup(steam: Path | None, csgo: Path | None) -> int:
         entries.append({"path": str(f), "backup": b.name})
     data = {"time": time.time(), "owner_pid": os.getpid(),
             "folders": [[str(d), pat] for d, pat in folders], "files": entries}
-    _manifest().write_text(json.dumps(data, indent=2), encoding="utf-8")
+    # The list is the "pending" mark: it appears complete or not at all.
+    atomic_write_text(_manifest(), json.dumps(data, indent=2), sync=True)
     return len(entries)
+
+
+def _read_manifest() -> dict:
+    """The backup list, checked before any game file is touched. A damaged list
+    is reported and the copies stay where they are: nothing is guessed or deleted."""
+    try:
+        data = json.loads(_manifest().read_text(encoding="utf-8"))
+        ok = (isinstance(data, dict) and type(data.get("time")) in (int, float)
+              and isinstance(data.get("files"), list) and isinstance(data.get("folders"), list)
+              and all(isinstance(e, dict) and isinstance(e.get("path"), str) and isinstance(e.get("backup"), str)
+                      and Path(e["backup"]).name == e["backup"] for e in data["files"])
+              and all(isinstance(f, list) and len(f) == 2 and all(isinstance(s, str) for s in f)
+                      for f in data["folders"]))
+        if not ok:
+            raise ValueError("unexpected content")
+    except (OSError, ValueError) as e:
+        raise RuntimeError(
+            f"The list of your backed-up CS2 settings can't be read ({_manifest()}: {e}). "
+            f"No game file was changed and nothing was deleted; the copies are still in {guard_dir() / 'files'}. "
+            "Check your settings in CS2, then move that backup folder away to record again.") from e
+    return data
 
 
 def restore() -> int:
@@ -99,7 +123,7 @@ def restore() -> int:
     dropped once everything checks out."""
     if not pending():
         return 0
-    data = json.loads(_manifest().read_text(encoding="utf-8"))
+    data = _read_manifest()
     root = guard_dir() / "files"
     known = {e["path"] for e in data["files"]}
     changed = 0

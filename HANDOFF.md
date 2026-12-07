@@ -2,6 +2,20 @@
 
 ## Current agreed scope
 
+v0.27.0 (2026-12-07, owner-approved "Phase 1" of the improvement plan): saved
+state that cannot be read is kept, never silently overwritten. povforge/fsutil.py
+holds atomic_write_text and quarantine (rename to <name>.corrupt-<time>).
+queue.json stays in place until the first save and is then moved aside; app.json
+that fails to parse is moved aside at load, one that only could not be opened
+stays until a save; if a file cannot be moved aside, saving is refused.
+/api/state carries prefs_notice for the sidebar. settings_guard writes its
+manifest atomically and validates it before touching any game file; a damaged
+manifest raises a clear RuntimeError and nothing is deleted. Tests:
+tests/test_state_files.py. Not released yet when this note was written. Later
+phases of the plan (input limits and update checksum, push/PR CI, splitting
+server.py, docs) are not started. Detailed entries below stop at v0.20.3;
+v0.21-v0.26 are described only by git history and release notes.
+
 v0.20.0 (owner request): record each player with their own look, as the
 owner's reference uploader does from prosettings.net. Crosshair from the demo
 (crosshair_code); resolution/aspect/viewmodel/bob/HUD from prosettings.net

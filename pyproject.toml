@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cs2-povforge"
-version = "0.26.4"
+version = "0.27.0"
 description = "Record full-match POVs and highlight reels from CS2 demos with the game's radar and optional keyboard overlays."
 readme = "README.md"
 license = { text = "MIT" }

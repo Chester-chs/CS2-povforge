@@ -25,7 +25,7 @@ from itertools import chain
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .. import __version__
+from .. import __version__, fsutil
 
 STATIC = Path(__file__).parent / "static"
 DEMO_SUFFIXES = (".dem", ".dem.zst", ".dem.gz", ".dem.bz2")
@@ -54,6 +54,7 @@ def default_output() -> Path:
 ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite")
 FONTS = ("system", "segoe", "yahei", "simsun", "arial")
 _PREFS_WRITE_LOCK = threading.Lock()
+_PREFS_UNREADABLE: dict[str, str] = {}   # app.json path -> name of the unreadable copy kept beside it
 
 
 def update_appearance(prefs: dict, values: dict) -> None:
@@ -80,13 +81,22 @@ def load_prefs() -> dict:
              "notes_seen": False,        # the first-use notes were read
              "player_look": True,        # record with each player's own look (crosshair, viewmodel, 4:3 ...)
              "player_look_urls": {}}     # steamid -> prosettings.net page, or "off" = use my own settings
+    _PREFS_UNREADABLE.pop(str(f), None)
     if f.exists():
         try:
             saved = json.loads(f.read_text(encoding="utf-8"))
+            if not isinstance(saved, dict):
+                raise ValueError("The settings file does not hold settings.")
             saved.setdefault("folders_set", True)    # set up before this existed: keep their folders
             prefs.update(saved)
-        except Exception:
-            pass
+        except (OSError, ValueError) as e:
+            # Start from the defaults, but keep what was there: the next save must not destroy it.
+            # A file that only could not be opened (in use, no permission) may be fine: it stays
+            # in place and is moved aside only when a save would otherwise replace it.
+            kept = None if isinstance(e, OSError) else fsutil.quarantine(f)
+            _PREFS_UNREADABLE[str(f)] = kept.name if kept else ""
+            print(f"Settings could not be read ({e}); " +
+                  (f"the file was kept as {kept}" if kept else f"{f} is left in place"), flush=True)
     prefs.pop("upload_4k", None)
     prefs.pop("minimap", None)
     prefs.pop("show_enemies", None)
@@ -101,22 +111,28 @@ def load_prefs() -> dict:
     return prefs
 
 
-def save_prefs(prefs: dict) -> None:
-    app_dir().mkdir(parents=True, exist_ok=True)
-    # Write beside the destination so a failed save leaves the previous file intact.
-    import tempfile
+def prefs_notice() -> dict | None:
+    """Set when the saved settings could not be read and the app started from the
+    defaults: {"kept": name of the copy beside app.json, "" while it is still in place}."""
+    kept = _PREFS_UNREADABLE.get(str(app_dir() / "app.json"))
+    return None if kept is None else {"kept": kept}
 
-    fd, name = tempfile.mkstemp(dir=app_dir(), prefix="app-", suffix=".tmp")
-    os.close(fd)
-    temp = Path(name)
-    try:
-        # A simultaneous appearance and match-order save share one preferences
-        # object. Snapshot inside the lock so an older write cannot land last.
-        with _PREFS_WRITE_LOCK:
-            temp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
-            temp.replace(app_dir() / "app.json")
-    finally:
-        temp.unlink(missing_ok=True)
+
+def save_prefs(prefs: dict) -> None:
+    target = app_dir() / "app.json"
+    # A simultaneous appearance and match-order save share one preferences
+    # object. Snapshot inside the lock so an older write cannot land last.
+    with _PREFS_WRITE_LOCK:
+        if _PREFS_UNREADABLE.get(str(target)) == "" and target.exists():
+            kept = fsutil.quarantine(target)    # still in place: keep it before writing a new one
+            if kept is None and target.exists():
+                raise OSError(f"Settings were not saved: {target} could not be read and could not be "
+                              "moved aside, so it was left as it is.")
+            if kept:
+                _PREFS_UNREADABLE[str(target)] = kept.name
+                print(f"Unreadable settings were kept as {kept}", flush=True)
+        # Written beside the destination, so a failed save leaves the previous file intact.
+        fsutil.atomic_write_text(target, json.dumps(prefs, indent=2, ensure_ascii=False))
 
 
 def _toml_str(s: str) -> str:
@@ -437,13 +453,7 @@ def _read_looks() -> dict:
 
 
 def _write_looks(data: dict) -> None:
-    app_dir().mkdir(parents=True, exist_ok=True)
-    temp = _looks_file().with_name(f"player-looks.{secrets.token_hex(6)}.tmp")
-    try:
-        temp.write_text(json.dumps(dict(list(data.items())[-500:]), ensure_ascii=False), encoding="utf-8")
-        temp.replace(_looks_file())
-    finally:
-        temp.unlink(missing_ok=True)
+    fsutil.atomic_write_text(_looks_file(), json.dumps(dict(list(data.items())[-500:]), ensure_ascii=False))
 
 
 def player_look(prefs: dict, steamid: str, name: str, *, refresh: bool = False, lookup=None) -> dict:
@@ -889,18 +899,10 @@ def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool 
     if _inspection_key(src) != key:
         raise RuntimeError("The demo changed while it was being read. Please open it again.")
     _inspect_cache[key] = info
-    temporary = saved.with_suffix("." + secrets.token_hex(8) + ".tmp")
     try:
-        saved.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(saved)
+        fsutil.atomic_write_text(saved, json.dumps(info, ensure_ascii=False))
     except OSError:
-        pass
-    finally:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass  # Saving an optional cache must not prevent opening the demo.
+        pass  # Saving an optional cache must not prevent opening the demo.
     return info
 
 
@@ -1311,6 +1313,8 @@ class Queue:
         self.store = store
         self.checker = checker
         self.items, self.save_error = queue_store.load(store)
+        # An unreadable snapshot stays where it is until something has to be saved.
+        self.unreadable = bool(self.save_error) and store is not None and Path(store).exists()
         self.next_id = max((i['id'] for i in self.items), default=0) + 1
         self.recovered = any(i['state']=='queued' for i in self.items)
         self.paused = self.recovered
@@ -1321,6 +1325,15 @@ class Queue:
         if self.recovered and not any(i['state']=='queued' for i in self.items):
             self.recovered=False
             self.paused=False
+        if self.unreadable:
+            kept = fsutil.quarantine(self.store)
+            if kept is None and Path(self.store).exists():
+                self.save_error = ('Saved tasks could not be read. The original snapshot was kept, '
+                                   'so tasks added now are not saved.')
+                return
+            self.unreadable = False
+            if kept is not None:
+                print(f"Saved tasks could not be read; the file was kept as {kept}", flush=True)
         self.save_error = save(self.store, self.items)
 
     def snapshot(self) -> dict:
@@ -2023,7 +2036,7 @@ def make_handler(app: App):
                 if url.path == "/api/state":
                     from .. import effects
                     return self._json({"version": __version__, "match_selection_limit": MATCH_SELECTION_LIMIT,
-                                       "prefs": app.prefs, "update": app.update,
+                                       "prefs": app.prefs, "prefs_notice": prefs_notice(), "update": app.update,
                                        "setup": app.setup.status(), "job": app.job.snapshot(),
                                        "queue": app.queue.snapshot(), "auto": app.auto.status(),
                                        "screen": app.screen, "sizes": fitting_sizes(app.screen),

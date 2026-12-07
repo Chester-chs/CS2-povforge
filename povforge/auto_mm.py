@@ -14,10 +14,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import secrets
 import threading
 import time
 from pathlib import Path
+
+from . import fsutil
 
 MODES = ("kills", "kill_events", "kills_deaths", "match")
 DEMO_SUFFIXES = (".dem", ".dem.bz2", ".dem.zst", ".dem.gz")
@@ -162,12 +163,9 @@ class Watcher:
         rows = sorted(self.seen.items(), key=lambda kv: -float(kv[1].get("at", 0)))[:SEEN_LIMIT]
         self.seen = dict(rows)
         try:
-            self.store.parent.mkdir(parents=True, exist_ok=True)
-            temp = self.store.with_name(f"auto-demos.{secrets.token_hex(6)}.tmp")
-            temp.write_text(json.dumps(self.seen, ensure_ascii=False), encoding="utf-8")
-            temp.replace(self.store)
+            fsutil.atomic_write_text(self.store, json.dumps(self.seen, ensure_ascii=False))
         except OSError:
-            pass
+            pass    # kept in memory; the next change saves again
 
     # settings
     def folder(self) -> Path | None:

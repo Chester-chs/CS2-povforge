@@ -1,9 +1,15 @@
-## PovForge v0.26.4
+## PovForge v0.27.0
 
-### 录制保留游戏小地图
+### 设置和任务记录不再被悄悄覆盖
 
-高光集锦、击杀、死亡、对手回放及其他录制模式现在自动保留 CS2 自带的小地图。旧预设同样生效。重新录制旧成片时，POVForge 会从原 Demo 补录缺少新版雷达标记的片段。电影黑边和击杀缩放也会为左上角雷达留出空间。
+- 软件设置或任务队列文件损坏时，POVForge 以默认设置或空队列启动，并把原文件保留为 `原文件名.corrupt-日期-时间`，侧边栏显示提示。此前下一次保存会直接覆盖它。
+- 原文件无法改名保留时，软件停止保存并提示，而不是覆盖。
+- CS2 设置备份的清单现在一次写完整；清单损坏时会说明问题和备份文件位置，不删除任何备份，也不改动游戏文件。
+- 官匹自动录制的状态保存失败时不再留下临时文件。
 
-### Native radar in recordings
+### Settings and saved tasks are no longer silently replaced
 
-Highlights, kills, deaths, opponent replays and the other recording modes now capture CS2’s own radar automatically, including with older presets. When you record an older video again, POVForge recaptures footage without the new radar marker from the original demo. Cinema bars and kill zoom also keep the radar in view.
+- When the app settings or the task queue file is damaged, POVForge starts with default settings or an empty queue, keeps the old file as `<name>.corrupt-<date>-<time>` and shows a notice in the sidebar. Previously the next save replaced it.
+- If the old file cannot be renamed, the app stops saving and says so instead of overwriting it.
+- The list of backed-up CS2 settings is now written in one step; a damaged list is explained together with the location of the copies, and no backup is deleted and no game file is changed.
+- A failed save of the automatic-matchmaking state no longer leaves a temporary file behind.
