@@ -11,15 +11,27 @@ def drag_selected_match(page, source_index, target_index, cancel=False):
         return page.evaluate(f"""(()=>{{const r=document.querySelectorAll('.reel-source-row')[{index}]
             .querySelector('{child}').getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]}})()""")
     start, end = center(source_index, ".order-grip"), center(target_index, ".row-main b")
+    tops = "[...document.querySelectorAll('.reel-source-row')].map(r=>r.getBoundingClientRect().top)"
+    before = page.evaluate(tops)
     page.call("Input.dispatchMouseEvent", type="mousePressed", x=start[0], y=start[1], button="left", buttons=1, clickCount=1)
     for i in range(1, 7):
         page.call("Input.dispatchMouseEvent", type="mouseMoved", x=start[0]+(end[0]-start[0])*i/6,
                   y=start[1]+(end[1]-start[1])*i/6, button="left", buttons=1)
     assert page.wait_for("!!document.querySelector('.reel-source-row[data-order-drop]')", 3)
+    # The match is in the hand: it has left its slot with the pointer, and the one it passed has made room.
+    assert page.wait_for(f"""(()=>{{const rows=[...document.querySelectorAll('.reel-source-row')], was={before},
+        moved=i=>Math.abs(rows[i].getBoundingClientRect().top-was[i])>20;
+        return rows[{source_index}].dataset.orderLifted==='held' && 'orderSorting' in rows[0].parentElement.dataset
+            && moved({source_index}) && moved({target_index})}})()""", 3)
     if cancel:
         page.call("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27)
         page.call("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape", windowsVirtualKeyCode=27)
     page.call("Input.dispatchMouseEvent", type="mouseReleased", x=end[0], y=end[1], button="left", buttons=0, clickCount=1)
+    # Once it has landed nothing is left floating, and every row is back on the list's own slots.
+    assert page.wait_for("""!document.querySelector('[data-order-lifted],[data-order-sorting]')
+        && [...document.querySelectorAll('.reel-source-row')].every(r=>!r.style.translate && !r.style.transition)""", 3)
+    after = page.evaluate(tops)
+    assert after == sorted(after) and len(after) == len(before) and abs(after[0] - before[0]) < 1
 
 
 @pytest.mark.skipif(cdp.find_browser() is None, reason="Chromium required")
@@ -101,6 +113,7 @@ def test_pending_inspection_keeps_match_order_and_manual_highlight_edits(workspa
                 page.call("Input.dispatchKeyEvent", type="keyUp", key="ArrowUp", code="ArrowUp", windowsVirtualKeyCode=38)
                 assert page.wait_for("document.activeElement.matches('.order-grip')", 3)
             assert page.evaluate("app.reel.sources.map(s=>s.path)") == [paths[2], paths[0], paths[1]]
+            assert page.wait_for("!document.querySelector('[data-order-lifted],[data-order-sorting]')", 3), 'a row moved with the keyboard lands too'
             page.evaluate("resume(); app.inspectionQueue", await_promise=True)
             assert page.evaluate("app.reel.items.map(i=>i.path)") == [paths[2]] * 3 + [paths[0]] * 2 + [paths[1]] * 3
             assert page.evaluate("app.reel.items.map(i=>i.round)") == [2, 3, 1, 1, 2, 2, 3, 1]

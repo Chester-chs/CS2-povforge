@@ -706,6 +706,9 @@ body .sheet, .popup-preview { border-radius: var(--popup-radius, 14px); }
 .radius-control { display: flex; align-items: center; gap: 12px; }
 .radius-control input { width: 150px; accent-color: var(--accent); }
 .radius-control output { min-width: 36px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.glass-preview { display: grid; place-items: center; padding: 26px; margin-top: 20px; border-radius: 14px; }
+.glass-preview-pane { width: 320px; max-width: 100%; padding: 16px 20px; text-align: center; }
+.glass-preview-pane p { color: var(--label-2); margin-top: 6px; font-size: 13px; }
 .preview-stage { display: grid; place-items: center; padding: 30px; margin-top: 20px; background: var(--fill); border-radius: 14px; }
 .popup-preview { width: 320px; max-width: 100%; padding: 24px; background: var(--group); text-align: center; box-shadow: 0 10px 30px rgb(0 0 0 / .1); }
 .popup-preview > svg { width: 28px; height: 28px; color: var(--accent); margin-bottom: 10px; }

@@ -9,7 +9,9 @@ from test_workspace_browser import workspace_site
 
 
 MEASURE = r'''(() => {
- const rgba = s => (s.match(/[\d.]+/g) || []).map(Number);
+ // A mixed colour is reported as color(srgb r g b / a) with channels from 0 to 1.
+ const rgba = s => { const n=(s.match(/[\d.]+(?:e-?\d+)?/g) || []).map(Number);
+   return s.startsWith('color(srgb') ? [n[0]*255,n[1]*255,n[2]*255,n[3] ?? 1] : n; };
  const over = (fg,bg) => { const a=fg[3] ?? 1;return fg.slice(0,3).map((v,i)=>v*a+bg[i]*(1-a)); };
  const background = el => {
    let nodes=[];for(let n=el;n;n=n.parentElement)nodes.unshift(n);
@@ -44,10 +46,14 @@ def test_readable_secondary_text_in_light_dark_and_system_themes(workspace_site)
             for theme,system in [('light','light'),('dark','dark'),('auto','dark'),('auto','light')]:
                 page.call('Emulation.setEmulatedMedia',features=[{'name':'prefers-color-scheme','value':system}])
                 page.evaluate(f"app.setAppearance({json.dumps(theme)})",await_promise=True)
-                rows=page.evaluate(MEASURE)
-                assert len(rows)>=5
-                reports.append({'theme':theme,'system':system,'samples':rows})
-                assert all(r['ratio']>=4.5 for r in rows),reports[-1]
+                # 0 is the standard glass, 80 the most transparent the slider allows.
+                for glass in (0,80):
+                    page.evaluate(f"app.previewAppearance('glass_transparency',{glass})")
+                    rows=page.evaluate(MEASURE)
+                    assert len(rows)>=5
+                    reports.append({'theme':theme,'system':system,'glass':glass,'samples':rows})
+                    assert all(r['ratio']>=4.5 for r in rows),reports[-1]
+                page.evaluate("app.previewAppearance('glass_transparency',0)")
             page.evaluate('app.openVideos()',await_promise=True)
             assert page.wait_for("document.querySelector('.video-row')?.checkVisibility()",4)
             for theme in ('light','dark'):

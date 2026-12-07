@@ -10,7 +10,7 @@
     radial-gradient(105% 36% at -19% 12%, var(--nav-accent-glow), transparent),
     radial-gradient(150% 43% at 118% 104%, color-mix(in srgb, var(--accent) 15%, transparent), transparent),
     linear-gradient(135deg, light-dark(rgb(255 255 255 / .82), rgb(222 230 255 / .08)), transparent 38%),
-    color-mix(in srgb, var(--sidebar) 88%, transparent);
+    color-mix(in srgb, color-mix(in srgb, var(--sidebar) 88%, transparent) var(--glass-density, 100%), transparent);
   --nav-shadow: inset 1px 1px 0 var(--nav-glint), inset -1px -1px 0 rgb(255 255 255 / .13),
                 0 2px 6px rgb(16 19 31 / .09);
   position: relative;

@@ -1,7 +1,7 @@
 # POVForge handoff
 
-Last updated 2026-12-07, for v0.27.0. "Start here" is current. "v0.27.0" below it
-describes that version. Everything under "History" is older, newest first, and
+Last updated 2026-12-07, for v0.28.0. "Start here" is current. "v0.27.0" below it
+describes that version; v0.28.0 is the short list just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
 
 ## Start here
@@ -45,6 +45,16 @@ PovForge-Setup.exe, PovForge-windows.zip and SHA256SUMS.txt. Record it in
 `docs/releases/vX.Y.Z/`. Releases v0.21.0 to v0.26.4 are summarised in
 `docs/releases/v0.21-v0.26.md`; the 2026-10-21 audit is in `docs/audits/`.
 
+New in v0.28.0 (2026-12-07):
+
+- Settings → Appearance has a glass transparency slider. `glass_transparency`
+  (0 to 80, ranges in `prefs.SLIDERS`) becomes the CSS variable `--glass-density`,
+  the share of each glass tint that is kept (glass.css, sidebar-glass.css).
+- A dragged match row is picked up: `liftDemoRow`, `locateDemoDrop`,
+  `landDemoRows` and `settleDemoRows` in app.js, styles in order.css. The drop
+  target comes from the rows' measured slots, not from the element under the
+  pointer, and the order is still saved at once when the row is released.
+
 Not verified, or left open:
 
 - Behaviour in the real CS2: nothing here has been run against the game.
@@ -53,8 +63,10 @@ Not verified, or left open:
 - Why Edge sometimes exits its first process at once and continues in another one
   (seen on the owner's PC on 2026-12-07, Edge 158) is not known; `cdp.Browser`
   now handles both cases.
-- CI warns that actions/checkout@v4 and actions/setup-python@v5 run on a
-  deprecated Node version; they still work and were left as they are.
+- Both workflows now use actions/checkout@v7, actions/setup-python@v7 and
+  actions/upload-artifact@v7 (Node 24). ci.yml is checked by the next push;
+  windows-app.yml has not been run since the change, so start it once without a
+  release tag (build only) before the next release.
 
 ## v0.27.0
 

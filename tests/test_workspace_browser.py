@@ -357,7 +357,19 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
             assert page.wait_for("document.documentElement.dataset.font === 'yahei'", 3)
             page.evaluate("let radius=document.querySelector('#popup-radius');radius.value='24';radius.dispatchEvent(new Event('input',{bubbles:true}));radius.dispatchEvent(new Event('change',{bubbles:true}))")
             assert page.wait_for("getComputedStyle(document.querySelector('.popup-preview')).borderRadius === '24px'", 3)
+            # The glass slider thins the tint of the panels; the preview pane is one of them.
+            tint = r"parseFloat(getComputedStyle(document.querySelector('.glass-preview-pane')).backgroundColor.match(/[\d.]+(?=\)$)/)[0])"
+            move_glass = "{let glass=document.querySelector('#glass-transparency');glass.value='%s';glass.dispatchEvent(new Event('input',{bubbles:true}));glass.dispatchEvent(new Event('change',{bubbles:true}))}"
+            standard = page.evaluate(tint)
+            assert 0 < standard < 1, standard
+            page.evaluate(move_glass % 60)
+            assert page.wait_for("getComputedStyle(document.documentElement).getPropertyValue('--glass-density').trim() === '40%'", 3)
+            assert abs(page.evaluate(tint) - standard * .4) < .02
+            assert page.wait_for("Alpine.$data(document.body).prefs.glass_transparency === 60 && !('glass_transparency' in Alpine.$data(document.body).appearanceDraft)", 3)
             shot('settings-appearance.png')
+            page.evaluate(move_glass % 0)
+            assert page.wait_for("Alpine.$data(document.body).prefs.glass_transparency === 0 && !('glass_transparency' in Alpine.$data(document.body).appearanceDraft)", 3)
+            assert abs(page.evaluate(tint) - standard) < .005
             page.call('Emulation.setDeviceMetricsOverride', width=390, height=844, deviceScaleFactor=1, mobile=False)
             assert page.wait_for("document.documentElement.scrollWidth <= 390", 3)
             shot('settings-narrow.png')

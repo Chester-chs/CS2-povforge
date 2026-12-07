@@ -1249,9 +1249,13 @@
         <select id="app-font" class="select" :value="prefs.font || 'system'" @change="prefs.font = $event.target.value; saveAppearance()"><template x-for="font in fonts" :key="font"><option :value="font" x-text="t('font_' + font)"></option></template></select>
       </div>
       <div class="row"><label class="row-main" for="popup-radius"><b x-text="t('popupRadius')"></b><small x-text="t('popupRadiusHelp')"></small></label>
-        <div class="radius-control"><input id="popup-radius" type="range" min="0" max="28" step="1" :value="prefs.popup_radius ?? 14" :style="'--range-progress:' + ((prefs.popup_radius ?? 14) / 28 * 100) + '%'" @input="previewPopupRadius($event.target.value)" @change="savePopupRadius($event.target.value)"><output x-text="(prefs.popup_radius ?? 14) + ' px'"></output></div>
+        <div class="radius-control"><input id="popup-radius" type="range" min="0" max="28" step="1" :value="prefs.popup_radius ?? 14" :style="'--range-progress:' + ((prefs.popup_radius ?? 14) / 28 * 100) + '%'" @input="previewAppearance('popup_radius', $event.target.value)" @change="saveAppearanceValue('popup_radius', $event.target.value)"><output x-text="(prefs.popup_radius ?? 14) + ' px'"></output></div>
+      </div>
+      <div class="row"><label class="row-main" for="glass-transparency"><b x-text="t('glassTransparency')"></b><small x-text="t('glassTransparencyHelp')"></small></label>
+        <div class="radius-control"><input id="glass-transparency" type="range" min="0" max="80" step="5" :value="prefs.glass_transparency ?? 0" :style="'--range-progress:' + ((prefs.glass_transparency ?? 0) / 80 * 100) + '%'" @input="previewAppearance('glass_transparency', $event.target.value)" @change="saveAppearanceValue('glass_transparency', $event.target.value)"><output x-text="(prefs.glass_transparency ?? 0) + '%'"></output></div>
       </div>
     </div>
+    <div class="glass-preview glass-workspace"><div class="group glass-preview-pane"><b x-text="t('glassPreview')"></b><p x-text="t('glassPreviewExample')"></p></div></div>
     <div class="preview-stage"><div class="popup-preview"><svg><use href="#i-circle-check"/></svg><h3 x-text="t('appearancePreview')"></h3><p x-text="t('appearanceExample')"></p><span class="btn primary" x-text="t('ok')"></span></div></div>
   </section>
   <section x-show="settingsTab === 'general'"><h2 class="settings-heading" x-text="t('settingsGeneral')"></h2><ul class="group">

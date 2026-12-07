@@ -104,7 +104,9 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 
 The red-orange P and italic **POVForge** wordmark share one continuous glass title bar with the minimize, maximize and close buttons. Hovering or using keyboard focus highlights the individual button. Drag the empty part of the bar to move the window, or double-click it to maximize or restore. A narrow gap separates the title bar from the panels below. The workspace keeps all four rounded corners when maximized.
 
-The match list and selected demos sit on translucent panels over a background tinted with your accent color. Map names, scores, map numbers and controls stay in the foreground as you select and scroll. Choose a theme or accent in **Settings → Appearance**.
+The match list and selected demos sit on translucent panels over a background tinted with your accent color. Map names, scores, map numbers and controls stay in the foreground as you select and scroll. Choose a theme or accent in **Settings → Appearance**. **Glass transparency** on the same page sets how much shows through the panels, the sidebar and the bars: 0% is the standard look, and the slider goes up to 80%. A small sample under the slider changes as you drag it.
+
+To change the order of matches, drag a row by its grip: the row lifts off the list and follows the pointer, the rows it passes slide out of its way, and it settles into the open slot when you let go. Press Esc while dragging to put it back. The ↑ and ↓ keys and the arrow buttons move a row the same way.
 
 The sidebar follows your accent color and highlights the current mode with a glass outline. On the match picker, search, add and refresh share a glass bar. As you scroll, its edges bend match names and row dividers passing underneath. In smaller windows, the bar scrolls with the page to leave room for matches. The bottom action bar on the player and highlights screens uses the same effect.
 

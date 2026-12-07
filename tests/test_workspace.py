@@ -10,9 +10,9 @@ import pytest
 def test_workspace_startup_navigation_and_latest_inspection():
     script = r'''
 const fs=require('fs'), vm=require('vm'), assert=require('assert');
-let factory;
+let factory; const root={};
 vm.runInNewContext(['text.js','app.js'].map(f=>fs.readFileSync(require('path').join(require('path').dirname(process.argv[2]),f),'utf8')).join(';'), {
- document:{addEventListener:(_,fn)=>fn(),getElementById:()=>({}),documentElement:{},querySelector:()=>({scrollTo:()=>{}})},
+ document:{addEventListener:(_,fn)=>fn(),getElementById:()=>({}),documentElement:root,querySelector:()=>({scrollTo:()=>{}})},
  Alpine:{data:(_,fn)=>factory=()=>Object.assign(fn(),{$nextTick:callback=>callback()})}, navigator:{language:'en'}, window:{addEventListener:()=>{}},
  fetch:async()=>({text:async()=>''}), setTimeout:()=>1, clearTimeout:()=>{}
 });
@@ -104,11 +104,22 @@ async function test() {
  appearance.get=async()=>({prefs:{popup_radius:14},setup:{},job:{}});
  let savedRadius;
  appearance.post=async(_,body)=>{savedRadius=body.popup_radius;return {...body}};
- appearance.previewPopupRadius(22);
+ appearance.previewAppearance('popup_radius',22);
+ appearance.previewAppearance('glass_transparency','60');
  await appearance.refresh();
  assert.strictEqual(appearance.prefs.popup_radius,22,'polling must preserve an active radius edit');
- await appearance.savePopupRadius(22);
+ assert.strictEqual(appearance.prefs.glass_transparency,60,'polling must preserve an active glass edit');
+ await appearance.saveAppearanceValue('popup_radius',22);
  assert.strictEqual(savedRadius,22);
+ assert.strictEqual(JSON.stringify(appearance.appearanceDraft),'{"glass_transparency":60}','only the saved slider is released');
+ const style={}; root.dataset={}; root.style={setProperty:(name,value)=>{style[name]=value}};
+ const themed=factory(); themed.post=async()=>({});
+ themed.prefs={glass_transparency:60}; themed.applyTheme();
+ assert.strictEqual(style['--glass-density'],'40%');
+ themed.prefs={glass_transparency:999}; themed.applyTheme();
+ assert.strictEqual(style['--glass-density'],'20%','the page never goes past the most transparent setting');
+ themed.prefs={}; themed.applyTheme();
+ assert.strictEqual(style['--glass-density'],'100%','without a setting the glass is the standard one');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});
 '''

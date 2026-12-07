@@ -24,6 +24,27 @@ def test_appearance_preferences_survive_restart_and_reject_invalid_values(tmp_pa
     assert loaded['popup_radius'] == 14
 
 
+def test_glass_transparency_is_kept_and_stays_inside_its_range(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path))
+    from pathlib import Path
+    from povforge.gui import prefs as saved_prefs
+    top = saved_prefs.GLASS_TRANSPARENCY_MAX
+    prefs = server.load_prefs()
+    assert prefs['glass_transparency'] == 0, 'a new install keeps the standard glass'
+    server.update_appearance(prefs, {'glass_transparency': top})
+    server.save_prefs(prefs)
+    loaded = server.load_prefs()
+    assert loaded['glass_transparency'] == top
+    for refused in (top + 1, -1, '40', 40.0, True, None):
+        server.update_appearance(loaded, {'glass_transparency': refused})
+        assert loaded['glass_transparency'] == top, refused
+    (server.app_dir() / 'app.json').write_text(json.dumps({'glass_transparency': 500}))
+    assert server.load_prefs()['glass_transparency'] == 0
+    page = (Path(server.__file__).parent / 'static' / 'index.html').read_text(encoding='utf-8')
+    slider = re.search(r'<input id="glass-transparency"[^>]*>', page)[0]
+    assert f'min="0" max="{top}"' in slider, 'the slider and the saved range must agree'
+
+
 def test_http_preferences_and_window_theme_are_validated(tmp_path, monkeypatch):
     monkeypatch.setenv('POVFORGE_STATE', str(tmp_path))
     from povforge.gui import window_chrome
@@ -45,8 +66,10 @@ def test_http_preferences_and_window_theme_are_validated(tmp_path, monkeypatch):
             response = connection.getresponse()
             return response.status, json.loads(response.read())
 
-        status, data = post('/api/prefs', {'font': 'simsun', 'popup_radius': 28, 'appearance': 'dark'})
+        status, data = post('/api/prefs', {'font': 'simsun', 'popup_radius': 28, 'appearance': 'dark',
+                                           'glass_transparency': 55})
         assert status == 200 and data['font'] == 'simsun' and data['popup_radius'] == 28
+        assert data['glass_transparency'] == 55 and server.load_prefs()['glass_transparency'] == 55
         assert server.load_prefs()['font'] == 'simsun'
         assert post('/api/window-theme', {'dark': 'yes'})[0] == 400
         assert calls == []

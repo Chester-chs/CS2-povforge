@@ -28,6 +28,9 @@ WORK_DIR_NAME = "工作文件"     # inside the output folder; same as Config.wo
 ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite")
 FONTS = ("system", "segoe", "yahei", "simsun", "arial")
 FRAME_RATES = (24, 30, 60, 120, 144, 240)
+# Slider ranges of the appearance page: setting -> (lowest, highest, value of a new install).
+GLASS_TRANSPARENCY_MAX = 80     # 0 is the standard glass; past 80 the labels on it get hard to read
+SLIDERS = {"popup_radius": (0, 28, 14), "glass_transparency": (0, GLASS_TRANSPARENCY_MAX, 0)}
 
 
 def record_fps(prefs: dict) -> int:
@@ -43,9 +46,10 @@ def update_appearance(prefs: dict, values: dict) -> None:
     for key, allowed in (("appearance", ("auto", "light", "dark")), ("accent", ACCENTS), ("font", FONTS)):
         if values.get(key) in allowed:
             prefs[key] = values[key]
-    radius = values.get("popup_radius")
-    if type(radius) is int and 0 <= radius <= 28:
-        prefs["popup_radius"] = radius
+    for key, (low, high, _) in SLIDERS.items():
+        value = values.get(key)
+        if type(value) is int and low <= value <= high:
+            prefs[key] = value
 
 
 def load_prefs() -> dict:
@@ -53,7 +57,8 @@ def load_prefs() -> dict:
     prefs = {"output": str(default_output()), "demo_folders": [str(Path.home() / "Downloads")],
              "demo_order": [],
              "intro": True, "keyboard": True, "lang": "",
-             "upload": True, "appearance": "auto", "accent": "blue", "font": "system", "popup_radius": 14,
+             "upload": True, "appearance": "auto", "accent": "blue", "font": "system",
+             **{key: new for key, (_, _, new) in SLIDERS.items()},
              "by_player": True,          # finished videos go into a folder per player
              "record_res": "1080",       # fixed app output size
              "record_fps": 60, "check_video": True, "record_profiles": [],
@@ -86,8 +91,9 @@ def load_prefs() -> dict:
     prefs["record_fps"] = record_fps(prefs)
     if prefs.get("font") not in FONTS:
         prefs["font"] = "system"
-    if type(prefs.get("popup_radius")) is not int or not 0 <= prefs["popup_radius"] <= 28:
-        prefs["popup_radius"] = 14
+    for key, (low, high, new) in SLIDERS.items():
+        if type(prefs.get(key)) is not int or not low <= prefs[key] <= high:
+            prefs[key] = new
     from ..record_profiles import saved
     prefs['record_profiles'] = saved(prefs)
     return prefs

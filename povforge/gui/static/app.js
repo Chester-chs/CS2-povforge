@@ -21,8 +21,8 @@ document.addEventListener("alpine:init", () => {
     // What a cut contains. /api/state sends the values the recording side uses (povforge/cut_rules.py);
     // this copy only serves until that answer arrives, and a test keeps it equal to them.
     cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_within": 5, "death_tail": 0.5, "highlight_kills": 3},
-    demoOrder: [], orderSave: Promise.resolve(), orderDrag: null, orderScrollFrame: 0,
-    settingsOpen: false, settingsTab: 'appearance', popupRadiusDraft: null, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
+    demoOrder: [], orderSave: Promise.resolve(), orderDrag: null, orderScrollFrame: 0, orderLanding: null,
+    settingsOpen: false, settingsTab: 'appearance', appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
     reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [] },
     otherReel: null, coopDraft: null, matchBatch: null, batchSubmitting: false, inspectionQueue: Promise.resolve(),
@@ -135,6 +135,9 @@ document.addEventListener("alpine:init", () => {
       r.dataset.font = this.fonts.includes(this.prefs.font) ? this.prefs.font : 'system';
       const radius = Number.isInteger(this.prefs.popup_radius) ? Math.max(0, Math.min(28, this.prefs.popup_radius)) : 14;
       r.style?.setProperty('--popup-radius', `${radius}px`);
+      // How much of each glass tint is kept: 100% is the standard glass.
+      const clear = Number.isInteger(this.prefs.glass_transparency) ? Math.max(0, Math.min(80, this.prefs.glass_transparency)) : 0;
+      r.style?.setProperty('--glass-density', `${100 - clear}%`);
       const dark = r.dataset.theme === 'dark' || (r.dataset.theme === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
       const color = dark ? '#1c1c1e' : '#f5f5f7';
       const meta = document.querySelector?.('meta[name="theme-color"]');
@@ -349,16 +352,18 @@ document.addEventListener("alpine:init", () => {
     setAppearance(v) { this.prefs.appearance = v; this.applyTheme(); this.savePrefs(); },
     setAccent(v) { this.prefs.accent = v; this.applyTheme(); this.savePrefs(); },
     saveAppearance() { this.applyTheme(); return this.savePrefs(); },
-    previewPopupRadius(value) {
-      this.popupRadiusDraft = Number(value);
-      this.prefs.popup_radius = this.popupRadiusDraft;
+    // A slider shows its value while it is dragged and saves on release; the
+    // draft keeps a background state poll from putting the old value back.
+    previewAppearance(key, value) {
+      this.appearanceDraft[key] = Number(value);
+      this.prefs[key] = this.appearanceDraft[key];
       this.applyTheme();
     },
-    async savePopupRadius(value) {
-      this.previewPopupRadius(value);
-      const draft = this.popupRadiusDraft;
+    async saveAppearanceValue(key, value) {
+      this.previewAppearance(key, value);
+      const draft = this.appearanceDraft[key];
       await this.saveAppearance();
-      if (this.popupRadiusDraft === draft) this.popupRadiusDraft = null;
+      if (this.appearanceDraft[key] === draft) delete this.appearanceDraft[key];
     },
 
     // --- background music: the user's own files ---
@@ -584,7 +589,8 @@ document.addEventListener("alpine:init", () => {
       const index = rows.findIndex(d => this.demoKey(d.path) === this.demoKey(path));
       if (index < 0 || !rows[index + step]) return;
       const focused = document.activeElement === control;
-      this.moveDemo(path, rows[index + step].path, list);
+      const row = control?.closest?.('[data-order-path]');
+      this.landDemoRows(row ? this.orderRowElements(row) : [], () => this.moveDemo(path, rows[index + step].path, list), row);
       if (focused) this.$nextTick(() => {
         const next = control.disabled ? control.parentElement.querySelector('.order-grip') : control;
         next.focus();
@@ -599,22 +605,79 @@ document.addEventListener("alpine:init", () => {
       this.orderDrag = {path, list, handle, row, scroller, id:event.pointerId, active:false,
         startX:event.clientX, startY:event.clientY, x:event.clientX, y:event.clientY, target:null, edge:null};
     },
-    locateDemoDrop() {
+    // --- a dragged match is picked up, the others make room, and it lands in its new slot ---
+    orderRowElements(row) { return [...row.parentElement.children].filter(el => el.hasAttribute('data-order-path')); },
+    liftDemoRow() {
       const drag = this.orderDrag;
-      const row = document.elementFromPoint(drag.x, drag.y)?.closest('[data-order-path]');
-      if (!row || row.parentElement !== drag.row.parentElement) {
-        drag.target = null;
-        return;
-      }
-      drag.target = row.dataset.orderPath;
-      drag.edge = drag.row.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING ? 'before' : 'after';
+      this.settleDemoRows();
+      const rows = this.orderRowElements(drag.row), index = rows.indexOf(drag.row), scrollStart = drag.scroller.scrollTop;
+      const slots = rows.map(el => { const box = el.getBoundingClientRect(); return {top: box.top + scrollStart, height: box.height}; });
+      const own = slots[index], next = slots[index + 1], previous = slots[index - 1];
+      // How far the others move to make room: this row and the gap to its neighbour.
+      const pitch = next ? next.top - own.top : previous ? own.top + own.height - previous.top - previous.height : own.height;
+      // Frozen so the geometry stays plain data: it is read on every pointer move.
+      drag.lift = Object.freeze({rows, slots, index, pitch, scrollStart});
+      drag.row.dataset.orderLifted = 'held';
+      drag.row.parentElement.dataset.orderSorting = '';
+    },
+    locateDemoDrop() {
+      const drag = this.orderDrag, {rows, slots, index, pitch, scrollStart} = drag.lift;
+      const own = slots[index], last = slots[slots.length - 1], reach = 10;   // it can be pulled this far past either end
+      const dy = Math.max(slots[0].top - own.top - reach, Math.min(last.top + last.height - own.top - own.height + reach,
+        drag.y - drag.startY + drag.scroller.scrollTop - scrollStart));
+      const dx = Math.max(-16, Math.min(16, (drag.x - drag.startX) * .2));
+      const centre = own.top + own.height / 2 + dy;
+      const place = slots.reduce((above, slot, i) => above + (i !== index && slot.top + slot.height / 2 < centre), 0);
+      rows.forEach((el, i) => {
+        if (i === index) return;
+        const at = i < index ? i : i - 1;     // its position among the rows that stay down
+        const shift = i < index && at >= place ? pitch : i > index && at < place ? -pitch : 0;
+        el.style.translate = shift ? `0 ${shift}px` : '';
+      });
+      drag.row.style.translate = `${dx}px ${dy}px`;
+      drag.target = place === index ? null : rows[place].dataset.orderPath;
+      drag.edge = place < index ? 'before' : 'after';
+    },
+    // The rows glide from where they are on screen to where the list puts them after `change`.
+    landDemoRows(rows, change, lifted) {
+      this.settleDemoRows();
+      const from = rows.map(el => el.getBoundingClientRect());
+      for (const el of rows) { el.style.transition = 'none'; el.style.translate = ''; }
+      change?.();
+      this.$nextTick(() => {
+        rows.forEach((el, i) => {
+          const to = el.getBoundingClientRect();
+          const dx = from[i].left + from[i].width / 2 - to.left - to.width / 2, dy = from[i].top + from[i].height / 2 - to.top - to.height / 2;
+          if (Math.abs(dx) > .5 || Math.abs(dy) > .5) el.style.translate = `${dx}px ${dy}px`;
+        });
+        // A row moved with the keyboard or the arrows is lifted for its trip as well.
+        if (lifted) { lifted.dataset.orderLifted = 'held'; lifted.parentElement.dataset.orderSorting = ''; }
+        rows[0]?.getBoundingClientRect();     // the glide starts from there
+        for (const el of rows) { el.style.transition = ''; el.style.translate = ''; }
+        if (lifted) lifted.dataset.orderLifted = 'landing';
+        this.orderLanding = Object.freeze({rows, lifted, sheet: rows[0]?.parentElement, timer: setTimeout(() => this.settleDemoRows(), 340)});
+      });
+    },
+    settleDemoRows() {
+      const landing = this.orderLanding;
+      if (!landing) return;
+      this.orderLanding = null;
+      clearTimeout(landing.timer);
+      for (const el of landing.rows) { el.style.transition = 'none'; el.style.translate = ''; }
+      if (landing.lifted) delete landing.lifted.dataset.orderLifted;
+      if (landing.sheet) delete landing.sheet.dataset.orderSorting;
+      landing.rows[0]?.getBoundingClientRect();
+      for (const el of landing.rows) el.style.transition = '';
     },
     trackDemoDrag(event) {
       const drag = this.orderDrag;
       if (drag?.id !== event.pointerId) return;
       drag.x = event.clientX; drag.y = event.clientY;
-      if (!drag.active && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 5) return;
-      drag.active = true;
+      if (!drag.active) {
+        if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 5) return;
+        drag.active = true;
+        this.liftDemoRow();
+      }
       this.locateDemoDrop();
       if (!this.orderScrollFrame) this.scrollDemoDrag(performance.now());
     },
@@ -645,17 +708,17 @@ document.addEventListener("alpine:init", () => {
         drag.x = event.clientX; drag.y = event.clientY;
         this.locateDemoDrop();
       }
-      const target = drag.target;
-      this.cancelDemoDrag();
-      if (drag.active && target) this.moveDemo(drag.path, target, drag.list);
+      const target = drag.active ? drag.target : null;
+      this.cancelDemoDrag(null, target && (() => this.moveDemo(drag.path, target, drag.list)));
     },
-    cancelDemoDrag(event) {
+    cancelDemoDrag(event, change) {
       const drag = this.orderDrag;
       if (!drag || (event?.pointerId != null && event.pointerId !== drag.id)) return;
       this.orderDrag = null;
       cancelAnimationFrame(this.orderScrollFrame);
       this.orderScrollFrame = 0;
       if (drag.handle.hasPointerCapture(drag.id)) drag.handle.releasePointerCapture(drag.id);
+      if (drag.active) this.landDemoRows(drag.lift.rows, change, drag.row);
     },
     sourceLabel(x) { return x.info?.map_pretty || this.niceDemoName(this.demos.find(d => d.path === x.path) || { path: x.path }) || x.path.split(/[\\/]/).pop(); },
     sourceFilename(path, sources=this.reel.sources, displayName="") {
@@ -1653,7 +1716,7 @@ document.addEventListener("alpine:init", () => {
       this.version = s.version; this.prefs = s.prefs; this.setup = s.setup; this.job = s.job;
       if (s.match_selection_limit) this.matchSelectionLimit = s.match_selection_limit;
       if (s.cut_rules) this.cutRules = s.cut_rules;
-      if (this.popupRadiusDraft !== null) this.prefs.popup_radius = this.popupRadiusDraft;
+      Object.assign(this.prefs, this.appearanceDraft);
       this.queue = s.queue; this.prefsNotice = s.prefs_notice || null; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
       const autoSeen = JSON.stringify((s.auto?.recent || []).map(r => [r.name, r.state, r.at]));
       if (this.auto && this.booted && autoSeen !== this.autoSeen) this.loadDemos();   // a download just arrived
