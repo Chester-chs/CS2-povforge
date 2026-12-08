@@ -1,8 +1,21 @@
 # POVForge handoff
 
-Last updated 2026-12-08, for v0.33.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-08, for v0.33.1. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.33.1 (2026-12-08)
+
+The update sheet's notes. `updater._plain_notes` now drops the release title
+(`## PovForge vX.Y.Z`; the sheet has its own) and the marks of `### ...` headings, and reads
+CRLF bodies. Its limit went from 900 to 3000 characters: the notes carry both languages and
+the page (`notesText`) keeps the reader's, so 900 cut the English half of the v0.33.0 notes
+(the sheet got 831 of 1034 characters and lost the last two English bullets). Seen while
+updating the owner's copy to v0.33.0, when the 0.32.0 sheet showed "### 击杀类型筛选". The
+sheet is drawn by the installed version, so the fix shows from the update after 0.33.1; the
+v0.33.1 notes have no headings, so the 0.33.0 sheet shows them cleanly as well.
+`tests/test_gui.py::test_release_notes_reach_the_update_sheet_as_plain_text` also checks
+that the shipped RELEASE_NOTES.md reaches the sheet whole.
 
 ## New in v0.33.0 (2026-12-08)
 

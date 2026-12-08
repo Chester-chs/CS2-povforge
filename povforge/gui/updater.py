@@ -33,12 +33,15 @@ PROJECT_PAGES = "https://github.com/Chester-chs/CS2-povforge/"
 RELEASE_TAG = re.compile(r"v[0-9A-Za-z.-]{1,40}")    # the only tags used to build download addresses
 
 
-def _plain_notes(md: str, limit: int = 900) -> str:
-    """Release notes as plain text for the update sheet."""
-    md = re.split(r"(?m)^\*\*Windows", md or "")[0]                # what's new only, not install help
+def _plain_notes(md: str, limit: int = 3000) -> str:
+    """Release notes as plain text for the update sheet. Both languages are kept (the page
+    shows the reader's), so the limit leaves room for both."""
+    md = re.split(r"(?m)^\*\*Windows", (md or "").replace("\r", ""))[0]   # what's new only, not install help
     md = re.sub(r"(?m)^\*\*What's new.*\n", "", md)
+    md = re.sub(r"(?m)^#{1,6}[ \t]*PovForge v\d[^\n]*\n?", "", md)   # the release title: the sheet has its own
+    md = re.sub(r"(?m)^#{1,6}[ \t]+", "", md)                      # "### Heading" -> "Heading"
     md = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", md)             # [text](url) -> text
-    md = md.replace("**", "").replace("`", "").replace("\r", "")
+    md = md.replace("**", "").replace("`", "")
     md = re.sub(r"\n{3,}", "\n\n", md).strip()
     return md if len(md) <= limit else md[:limit].rsplit("\n", 1)[0] + "\n…"
 

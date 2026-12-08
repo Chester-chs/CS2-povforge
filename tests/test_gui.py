@@ -142,6 +142,18 @@ def test_latest_release_reads_installer_and_notes(monkeypatch):
     assert info["notes"] == "Faster.\n更快。"           # what's new only
 
 
+def test_release_notes_reach_the_update_sheet_as_plain_text():
+    md = ("## PovForge v9.9.9\r\n\r\n### 击杀类型筛选\r\n\r\n- 新的 **筛选**。\r\n\r\n"
+          "### Kill type filter\r\n\r\n- A new `filter`, see [the guide](https://example.com).\r\n")
+    assert updater._plain_notes(md) == ("击杀类型筛选\n\n- 新的 筛选。\n\nKill type filter\n\n"
+                                        "- A new filter, see the guide.")
+    # The notes of this version reach the sheet whole: the English half comes second.
+    notes = (Path(__file__).resolve().parents[1] / "packaging/RELEASE_NOTES.md").read_text(encoding="utf-8")
+    plain = updater._plain_notes(notes)
+    assert not any(line.startswith("#") for line in plain.splitlines()) and not plain.endswith("…")
+    assert plain.endswith(updater._plain_notes(notes.strip().splitlines()[-1]))
+
+
 def test_latest_release_ignores_installers_from_elsewhere(monkeypatch):
     _release_api(monkeypatch, "https://evil.example/PovForge-Setup.exe")
     assert updater.latest_release()["setup"] == ""
