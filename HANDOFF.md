@@ -21,6 +21,16 @@ relaunching, so the mutex is free by then. Checked with tests (real mutex, a min
 window restored) and by starting the app from source twice with a separate state folder: the
 second start exited in under a second and the first window became the foreground window.
 
+Also in v0.31.1: full settings saves (`savePrefs` in app.js) run one at a time through
+`prefsWrite`, in the order asked, and only the newest answer replaces `this.prefs` (with
+`appearanceDraft` on top). Before, two sliders moved quickly sent two saves at once; the
+threaded server could store and answer the older one last, so the page showed, and the server
+kept, the value from before the second slider moved. That made test_workspace_browser fail
+once on the CI runner (Python 3.11). Full saves also leave out `demo_order`, `music_library`,
+`reel_fx` and `fx_presets`, which have their own requests, and a state poll does not replace
+`prefs` while a save is under way (`prefsSaving`). tests/test_prefs_saves.py answers two
+waiting saves newest-first, the way the threaded server can.
+
 ## New in v0.31.0 (2026-12-08)
 
 Vertical 9:16 videos (povforge/vertical.py), phase 1 of the plan the owner approved.

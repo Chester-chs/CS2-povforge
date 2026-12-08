@@ -22,7 +22,7 @@ document.addEventListener("alpine:init", () => {
     // What a cut contains. /api/state sends the values the recording side uses (povforge/cut_rules.py);
     // this copy only serves until that answer arrives, and a test keeps it equal to them.
     cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "first_lead": 10, "last_tail": 8, "highlight_kills": 3},
-    demoOrder: [], orderSave: Promise.resolve(), orderDrag: null, orderScrollFrame: 0, orderLanding: null,
+    demoOrder: [], orderSave: Promise.resolve(), prefsWrite: Promise.resolve(), prefsSaves: 0, prefsSaving: 0, orderDrag: null, orderScrollFrame: 0, orderLanding: null,
     settingsOpen: false, settingsTab: 'appearance', appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
     reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [] },
@@ -1947,10 +1947,11 @@ document.addEventListener("alpine:init", () => {
     async refresh() {
       const s = await this.get("/api/state");
       if (s.error) throw new Error(s.error);
-      this.version = s.version; this.prefs = s.prefs; this.setup = s.setup; this.job = s.job;
+      // While settings are being saved, the answer to that save brings them back instead.
+      if (!this.prefsSaving) this.prefs = Object.assign(s.prefs, this.appearanceDraft);
+      this.version = s.version; this.setup = s.setup; this.job = s.job;
       if (s.match_selection_limit) this.matchSelectionLimit = s.match_selection_limit;
       if (s.cut_rules) this.cutRules = s.cut_rules;
-      Object.assign(this.prefs, this.appearanceDraft);
       this.queue = s.queue; this.prefsNotice = s.prefs_notice || null; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
       const autoSeen = JSON.stringify((s.auto?.recent || []).map(r => [r.name, r.state, r.at]));
       if (this.auto && this.booted && autoSeen !== this.autoSeen) this.loadDemos();   // a download just arrived
@@ -2067,11 +2068,20 @@ document.addEventListener("alpine:init", () => {
       this.prefs = await this.post("/api/folder", { which });
       if (which === "demos") this.loadDemos(true);
     },
-    async savePrefs() {
-      // Match order has its own serialized writer. A theme or language save may
-      // still hold an older copy of it from the last background state poll.
-      const {demo_order, ...settings} = this.prefs;
-      this.prefs = await this.post("/api/prefs", settings);
+    // Full settings saves go one at a time, in the order they were asked for: the local
+    // server answers on separate threads, and an older save stored last would put its
+    // values back. Only the newest answer replaces what the page shows, with sliders
+    // being dragged kept on top. The match order, the music, the reel style and the
+    // saved styles have their own requests, so a save never sends an older copy of them.
+    savePrefs() {
+      const {demo_order, music_library, reel_fx, fx_presets, ...settings} = this.prefs;
+      const n = ++this.prefsSaves;
+      this.prefsSaving++;
+      const saved = this.prefsWrite.catch(() => {}).then(() => this.post("/api/prefs", settings));
+      this.prefsWrite = saved;
+      return saved.then(prefs => {
+        if (n === this.prefsSaves) this.prefs = Object.assign(prefs, this.appearanceDraft);
+      }).finally(() => { this.prefsSaving--; });
     },
 
     pickPlayer(p) { this.player = p; },
