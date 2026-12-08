@@ -21,8 +21,10 @@ selection on the same events. Queue items, saved tasks, the reel spec and record
 carry `traits`; coop sends none. Expanded rounds list the types after the weapon and headshot
 (`eventLabel`), and each type chip counts the players' own kills (`traitCounts`). Checked on a
 local full match (falcons-vs-100-thieves, Cache): 17 rounds, 121 events, the event types equal
-to those of the parsed kills. Part demos such as `...-p1.dem` that yield no rounds have no
-events, as before. Not done: no badge in the video for the kill type.
+to those of the parsed kills. A part demo that ends in a match restart
+(falcons-vs-gamerlegion-m2-mirage-p1: `begin_new_match` at tick 33123, after its last round)
+has no rounds and so no events, as before: `load_demo` counts the match from the last
+restart. Not done: no badge in the video for the kill type.
 
 ## New in v0.32.0 (2026-12-08)
 

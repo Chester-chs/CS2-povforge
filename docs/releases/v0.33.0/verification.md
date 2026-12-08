@@ -30,6 +30,7 @@ the distance had a median of 17.2 m, p90 33.1 m and p95 38.4 m; 61 kills (about 
 in node against the Python selection (reel_events.select_views) on the same events, and
 the reel page's kill-type row was checked in headless Edge: each chip shows its count and
 choosing Through smoke changes the estimate. A part demo
-(falcons-vs-gamerlegion-m2-mirage-p1) yields no rounds with v0.32.0's code as well, so it
-has no events to filter. Not checked: a recording made with a kill-type filter, and the
+(falcons-vs-gamerlegion-m2-mirage-p1) has no rounds, with v0.32.0's code as well: it ends
+in a match restart (begin_new_match at tick 33123, after its last round) and the match is
+counted from the last restart, so it has no events to filter. Not checked: a recording made with a kill-type filter, and the
 page inside the WebView2 window. No CS2 or HLAE launch.
