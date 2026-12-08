@@ -63,6 +63,24 @@ def test_music_switches_ranking_and_online_search(workspace_site):  # noqa: F811
                   return {prefs:app.prefs,path:'C:/Videos/音乐/Night Drive [387f7aed].mp3'}; }
                 return real(url,body); };""")
             page.evaluate(f"window.musicResults = {json.dumps(RESULTS)}")
+            page.evaluate("""app.selectMusic('C:/Music/calm.mp3');
+              const post=app.post.bind(app); app.post=async (url,body)=>{
+                if(url==='/api/lyrics/prepare') return {text:body.text,missing:0,count:1,original:'一程山海',error:''};
+                return post(url,body); };""")
+            assert page.wait_for("document.querySelector('.reel-lyrics')?.checkVisibility()", 4)
+            page.evaluate("document.querySelector('.reel-lyrics').click()")
+            assert page.wait_for("document.querySelector('.lyric-apply')?.checkVisibility()", 4)
+            page.evaluate("app.lyricDraft.text='[00:01.000]一程山海'")
+            assert page.wait_for("!document.querySelector('.lyric-apply').disabled", 4)
+            page.evaluate("document.querySelector('.lyric-apply').click()")
+            assert page.wait_for("!app.lyricDraft && app.fx.lyrics?.includes('一程山海')", 4)
+            page.evaluate("app.applyPreset('plain')")
+            assert page.evaluate("app.fx.lyrics") == '[00:01.000]一程山海'
+            page.evaluate("app.selectMusic('C:/Music/drive.mp3')")
+            assert page.evaluate("app.fx.lyrics") == ''
+            # Drop the delayed reel settings save from the steps above, so the
+            # switch checks below see only their own requests.
+            page.evaluate("app.selectMusic('');app.fx.game_audio='keep';clearTimeout(app.fxTimer);sent.length=0")
             assert page.wait_for("document.querySelector('#music-recommend') !== null && document.querySelector('.music-find').offsetHeight > 0", 5)
 
             # As installed: recommending is on, the online search is off and shows no search box.

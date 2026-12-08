@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from . import lyrics
 from .compose import AUDIO_RATE, ComposeSettings, encode_args
 from .media import LOCAL_INPUT, bounded_size, ffprobe_for
 
@@ -140,6 +141,7 @@ class _Song:
     volume: float
     length: float
     stream: int
+    lyrics: str = ''
 
 
 def _playlist(tracks, length: float, ffmpeg: str) -> list[_Song]:
@@ -159,7 +161,7 @@ def _playlist(tracks, length: float, ffmpeg: str) -> list[_Song]:
         available = duration - offset
         if available <= 0:
             raise ValueError(f'The source offset is past the end of {path.name}.')
-        songs.append(_Song(path, at, offset, volume, available, stream))
+        songs.append(_Song(path, at, offset, volume, available, stream, item.get('lyrics', '')))
     return songs
 
 
@@ -254,7 +256,14 @@ def _encode(movie: _Movie, image: Path | None, intro: float, songs: list[_Song],
         filters.append(timed_sound(label, seconds, delay, level) + out)
         sounds.append(out)
 
-    copy = movie.video_codec == 'h264' and not image and not preview
+    lines = []
+    for i, song in enumerate(songs):
+        until = songs[i + 1].start if i + 1 < len(songs) else end
+        a, b = max(start, song.start), min(end, until, song.start + song.length)
+        if b > a and song.volume and song.lyrics:
+            lines.extend(lyrics.timeline(song.lyrics, start=song.start - start, end=b - start, offset=song.offset))
+    subtitle = lyrics.ass_filter(lines, scratch, movie.size)
+    copy = movie.video_codec == 'h264' and not image and not preview and not subtitle
     card = min(end, intro) - start
     if card > 0 and image is not None:
         fitted = scratch / 'intro.png'
@@ -320,6 +329,9 @@ def _encode(movie: _Movie, image: Path | None, intro: float, songs: list[_Song],
         filters.append(''.join(pictures) + 'concat=n=2:v=1:a=0[picture]')
         pictures = ['[picture]']
     picture = game_video if copy else pictures[0]
+    if subtitle:
+        filters.append(picture + subtitle + '[captioned]')
+        picture = '[captioned]'
     command.extend(['-filter_complex', ';'.join(filters), '-map', picture, '-map', audio])
     if keep_stem:
         command.extend(['-map', '[sourceaudio]'])

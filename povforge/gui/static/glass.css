@@ -1,26 +1,37 @@
-/* The controls and their focus rings stay in the foreground. Only the live
-   backdrop is sampled by the lens. Before it is ready, use the frosted finish. */
+/* Only the live backdrop is refracted. The reflection is a masked rim,
+   separate from all foreground text, controls and focus rings. */
+:root {
+  --glass-ior: 1.48;
+  --glass-dispersion: .042;
+  --glass-specular: .94;
+  --glass-light: linear-gradient(128deg, white 0%, rgb(255 255 255 / .76) 9%,
+    rgb(255 255 255 / .05) 28%, transparent 54%, rgb(255 255 255 / .13) 78%,
+    rgb(255 255 255 / .7) 98%);
+}
+:root[data-theme="dark"] { --glass-specular: .65; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --glass-specular: .65; }
+}
+:where(.glass-surface) { position: relative; }
 .glass-surface {
   --glass-radius: 20px;
-  --glass-rim: 8px;
+  --glass-rim: 11px;
   --glass-depth: 11px;
-  --glass-base: rgb(22 25 31 / .83);
-  --glass-tint: rgb(13 16 22 / .59);
+  --glass-blur: 3px;
+  --glass-base: light-dark(#f4f6fa, #1c2029);
+  --glass-tint: light-dark(rgb(250 252 255 / .32), rgb(17 21 29 / .35));
   border-radius: var(--glass-radius);
-  /* --glass-density is the Settings slider: the share of each tint that is kept. */
-  background: color-mix(in srgb, var(--glass-base) var(--glass-density, 100%), transparent);
-  -webkit-backdrop-filter: saturate(140%) blur(16px);
-  backdrop-filter: saturate(140%) blur(16px);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .52), inset 0 -1px 0 rgb(20 25 35 / .15),
-              inset 1px 0 0 rgb(255 255 255 / .16), inset -1px 0 0 rgb(255 255 255 / .15),
-              0 3px 10px rgb(0 0 0 / .13);
+  background: var(--glass-base);
+  box-shadow: inset 0 1px 4px rgb(255 255 255 / .20), inset 0 -2px 4px rgb(15 22 41 / .13),
+              inset 0 0 0 1px light-dark(rgb(46 62 91 / .13), rgb(221 233 255 / .20)),
+              0 2px 4px rgb(13 21 40 / .07), 0 9px 22px rgb(13 21 40 / .11);
 }
 .toolbar.glass-surface {
   --glass-radius: 14px;
-  --glass-rim: 10px;
+  --glass-rim: 14px;
   --glass-depth: 14px;
-  --glass-base: var(--toolbar);
-  --glass-tint: color-mix(in srgb, var(--window) 67%, transparent);
+  --glass-base: var(--window);
+  --glass-tint: color-mix(in srgb, var(--window) 38%, transparent);
   /* Keep the existing fixed dock and its flex/wrapping behavior. The small
      gutter lets the scrolling page pass both sides of the lens. */
   margin: 0 8px 6px;
@@ -28,18 +39,30 @@
   border-top-color: transparent;
 }
 .glass-surface[data-glass-ready] {
-  background: linear-gradient(166deg, rgb(255 255 255 / .045), transparent 38%),
+  background: linear-gradient(158deg, rgb(255 255 255 / .12), transparent 32%, transparent 77%, rgb(255 255 255 / .06)),
               color-mix(in srgb, var(--glass-tint) var(--glass-density, 100%), transparent);
-  -webkit-backdrop-filter: var(--glass-filter) saturate(112%);
-  backdrop-filter: var(--glass-filter) saturate(112%);
+  backdrop-filter: blur(var(--glass-blur)) var(--glass-filter) saturate(122%);
+}
+.glass-surface[data-glass-ready]::before, .sidebar-glass::after, [data-native-frame] .workspace-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--glass-light);
+  opacity: var(--glass-specular);
+  mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+  mask-composite: exclude;
 }
 .toolbar.glass-surface .btn:active:not(:disabled) { transform: translateY(1px); }
 .library-controls.glass-surface {
   --glass-radius: 17px;
-  --glass-rim: 10px;
+  --glass-rim: 14px;
   --glass-depth: 14px;
-  --glass-base: var(--toolbar);
-  --glass-tint: color-mix(in srgb, var(--group) 68%, transparent);
+  --glass-base: var(--window);
+  --glass-tint: color-mix(in srgb, var(--group) 35%, transparent);
+  --glass-blur: 4px;
   position: sticky;
   top: 10px;
   z-index: 3;
@@ -49,7 +72,7 @@
 .library-controls.glass-surface .library-search {
   flex: 1 1 175px;
   max-width: 320px;
-  background: color-mix(in srgb, var(--group) 83%, transparent);
+  background: color-mix(in srgb, var(--group) 57%, transparent);
 }
 @media (min-width: 901px) and (min-height: 621px) {
   .content:has(> .library-layout) { scroll-padding-block-start: 130px; }
@@ -63,38 +86,38 @@
 .glass-filter-definitions { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 
 /* Fixed lighting gives the moving sheets something to transmit and refract. */
-.glass-workspace {
+.glass-workspace, html[data-native-frame] body:has(> .workspace-frame > .glass-workspace) {
   --workspace-base: light-dark(#e4e8f0, #171c2a);
   --workspace-warm: color-mix(in srgb, var(--accent) 31%, transparent);
   --workspace-cool: light-dark(rgb(123 163 213 / .51), rgb(68 105 158 / .51));
   --workspace-light: light-dark(rgb(255 255 255 / .74), rgb(189 210 244 / .14));
-  --sheet-tint: light-dark(rgb(250 252 255 / .52), rgb(29 36 49 / .55));
+  --sheet-tint: light-dark(rgb(250 252 255 / .30), rgb(23 29 41 / .34));
   --sheet-stroke: light-dark(rgb(74 88 114 / .21), rgb(209 223 253 / .23));
   --sheet-glint: light-dark(rgb(255 255 255 / .94), rgb(231 240 255 / .40));
   --sheet-shadow: light-dark(rgb(64 73 103 / .13), rgb(0 4 16 / .27));
   background-color: var(--workspace-base);
   background-image:
-    radial-gradient(ellipse 100% 118% at 110% -35%, transparent 72%, var(--workspace-light) 72.3%, transparent 74.4%),
-    radial-gradient(ellipse 105% 127% at 112% -36%, transparent 66%, var(--workspace-light) 71%, transparent 78%),
+    radial-gradient(ellipse 100% 118% at var(--arc-x, 110%) -35%, transparent 72%, var(--workspace-light) 72.3%, transparent 74.4%),
+    radial-gradient(ellipse 105% 127% at calc(var(--arc-x, 110%) + 2%) -36%, transparent 66%, var(--workspace-light) 71%, transparent 78%),
     radial-gradient(ellipse 81% 115% at 108% 66%, var(--workspace-cool), transparent 77%),
-    radial-gradient(ellipse 76% 98% at -6% 9%, var(--workspace-warm), transparent 80%);
+    radial-gradient(ellipse 76% 98% at var(--warm-x, -6%) 9%, var(--workspace-warm), transparent 80%);
 }
 .glass-workspace .library-controls {
-  --glass-base: color-mix(in srgb, var(--group) 81%, var(--workspace-base));
-  --glass-tint: color-mix(in srgb, var(--group) 50%, transparent);
+  --glass-base: var(--group);
+  --glass-tint: color-mix(in srgb, var(--group) 30%, transparent);
   border: 1px solid var(--sheet-stroke);
 }
 .glass-workspace .library-search { background: color-mix(in srgb, var(--group) 60%, transparent); }
 .glass-workspace .group, .glass-workspace .workspace-sheet {
-  background: linear-gradient(115deg, light-dark(rgb(255 255 255 / .28), rgb(204 222 255 / .06)), transparent 52%),
+  background: linear-gradient(115deg, light-dark(rgb(255 255 255 / .15), rgb(204 222 255 / .045)), transparent 52%),
               color-mix(in srgb, var(--sheet-tint) var(--glass-density, 100%), transparent);
   box-shadow: inset 0 1px 0 var(--sheet-glint), 0 3px 14px var(--sheet-shadow);
   border: 1px solid var(--sheet-stroke);
 }
 .workspace-sheet {
-  --glass-lip-height: 12px;
-  --glass-rim: 6px;
-  --glass-depth: 9px;
+  --glass-lip-height: 16px;
+  --glass-rim: 8px;
+  --glass-depth: 8px;
   position: relative;
   border-radius: 17px;
 }
@@ -106,17 +129,18 @@
   left: 0; right: 0;
   height: var(--glass-lip-height);
   border-radius: inherit;
-  background: linear-gradient(to bottom, var(--sheet-glint), transparent 35%);
+  background: radial-gradient(ellipse 64% 34% at 9% 0, var(--sheet-glint), transparent);
+  opacity: var(--glass-specular);
   mask-image: linear-gradient(to bottom, black, transparent);
 }
 .workspace-sheet::before { top: 0; }
 .workspace-sheet::after {
   bottom: 0;
-  background: linear-gradient(to top, var(--sheet-glint), transparent 30%);
+  background: radial-gradient(ellipse 48% 28% at 94% 100%, var(--sheet-glint), transparent);
   mask-image: linear-gradient(to top, black, transparent);
 }
 .workspace-sheet[data-glass-ready]::before, .workspace-sheet[data-glass-ready]::after {
-  backdrop-filter: var(--glass-filter);
+  backdrop-filter: blur(2px) var(--glass-filter);
 }
 .glass-workspace .demo-art {
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
@@ -131,6 +155,7 @@
 .glass-workspace .demo-card.selected { background: transparent; }
 .glass-workspace .demo-card:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .glass-surface[data-glass-ready]::before, .sidebar-glass::after, [data-native-frame] .workspace-frame::after { content: none; }
   .glass-workspace { background: var(--window); }
   .glass-workspace .workspace-sheet::before, .glass-workspace .workspace-sheet::after { content: none; }
   .glass-workspace .workspace-sheet, .glass-workspace .group, .glass-workspace .library-search,
@@ -149,7 +174,7 @@
 }
 @media (prefers-reduced-transparency: reduce) {
   .glass-surface, .glass-surface[data-glass-ready] {
-    background: #191c21;
+    background: var(--group);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }

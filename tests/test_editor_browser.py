@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import subprocess
 import threading
 from http.server import ThreadingHTTPServer
@@ -12,6 +13,14 @@ from povforge.tools import find_ffmpeg
 
 @pytest.mark.skipif(not cdp.find_browser() or not find_ffmpeg(), reason="browser and FFmpeg required")
 def test_library_edit_review_and_export_from_actual_controls(tmp_path, monkeypatch):
+    from povforge.gui import lyric_tools
+    calls = []
+
+    def translate(line):
+        calls.append(line)
+        return '前方的路'
+
+    monkeypatch.setattr(lyric_tools, '_translate', translate)
     ffmpeg = find_ffmpeg()
     output = tmp_path / 'movies'
     output.mkdir()
@@ -65,6 +74,29 @@ def test_library_edit_review_and_export_from_actual_controls(tmp_path, monkeypat
             p.evaluate("document.querySelector('.edit-add-song').click()")
             assert p.wait_for('app.editor.tracks.length===2',10)
             assert p.evaluate('app.editor.tracks[1].start') == '0:05'
+            p.evaluate("document.querySelector('.edit-lyrics').click()")
+            assert p.wait_for("document.querySelector('#lyrics-lrc')?.checkVisibility()", 5)
+            p.evaluate(r"""(()=>{
+              const file=document.querySelector('.lyric-sheet input[type=file]'),dt=new DataTransfer();
+              dt.items.add(new File(['[00:00]The road ahead\n[00:02]山海相见'],'sample.lrc'));
+              file.files=dt.files;file.dispatchEvent(new Event('change',{bubbles:true}));
+            })()""")
+            assert p.wait_for("app.lyricDraft?.info?.missing===1 && !app.lyricDraft.busy", 5)
+            assert not calls
+            p.evaluate("document.querySelector('.lyric-translate').click()")
+            assert p.wait_for("app.lyricDraft?.info?.missing===0 && !app.lyricDraft.busy", 5)
+            assert calls == ['The road ahead']
+            assert p.evaluate("document.querySelector('.lyric-sample').innerText") == 'The road ahead\n前方的路'
+            if os.environ.get('POVFORGE_UI_SHOTS'):
+                shots = Path(os.environ['POVFORGE_UI_SHOTS'])
+                shots.mkdir(parents=True, exist_ok=True)
+                p.screenshot(shots / 'lyrics-editor.png')
+            p.evaluate("document.querySelector('.lyric-apply').click()")
+            assert p.wait_for("!app.lyricDraft && app.editor.tracks[0].lyrics?.includes('前方的路')", 5)
+            assert p.evaluate("!app.editOptions().tracks[1].lyrics")
+            p.evaluate("window.oldPreview=app.editPreview;document.querySelector('.edit-lyrics-preview').click()")
+            assert p.wait_for("!app.editBusy && ((app.editPreview && app.editPreview!==oldPreview) || app.editError)", 40)
+            assert not p.evaluate('app.editError')
             p.evaluate("""(async()=>{
               const canvas=document.createElement('canvas');canvas.width=10;canvas.height=10;
               const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
@@ -72,10 +104,10 @@ def test_library_edit_review_and_export_from_actual_controls(tmp_path, monkeypat
               document.querySelector('.edit-drop').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:files}));
             })()""", await_promise=True)
             assert p.wait_for('app.editor.image?.name==="scoreboard.png" && !app.editBusy',8)
-            p.evaluate("document.querySelectorAll('.edit-track-preview')[1].click()")
-            assert p.wait_for("app.editPreview && !app.editBusy",15)
+            p.evaluate("oldPreview=app.editPreview;document.querySelectorAll('.edit-track-preview')[1].click()")
+            assert p.wait_for("app.editPreview && app.editPreview!==oldPreview && !app.editBusy",40)
             p.evaluate("document.querySelector('.edit-export').click()")
-            assert p.wait_for("app.editResult?.path || !!app.editError",25), p.evaluate('app.editError')
+            assert p.wait_for("app.editResult?.path || !!app.editError",45), p.evaluate('app.editError')
             assert not p.evaluate('app.editError'), p.evaluate('app.editError')
             result=Path(p.evaluate('app.editResult.path'))
             assert result != movie and result.is_file()

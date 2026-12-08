@@ -5,7 +5,7 @@
 [data-order-path] { transition: translate .26s cubic-bezier(.2, .8, .2, 1); }
 [data-order-sorting] { overflow: visible; }
 [data-order-path][data-order-lifted] {
-  --lift-fill: color-mix(in srgb, var(--group) 86%, transparent);
+  --lift-fill: color-mix(in srgb, var(--group) 65%, transparent);
   --lift-shadow: 0 0 0 1px color-mix(in srgb, var(--label) 9%, transparent),
                  0 18px 38px rgb(0 0 0 / .24), 0 5px 12px rgb(0 0 0 / .14);
   position: relative; z-index: 2;
@@ -17,8 +17,8 @@
   scale: 1.018;
   background: var(--lift-fill);
   box-shadow: var(--lift-shadow);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(5px) saturate(120%);
+  backdrop-filter: blur(5px) saturate(120%);
   /* translate has no transition here: the row stays under the pointer. */
   transition: scale .18s cubic-bezier(.2, .8, .2, 1), box-shadow .18s ease, background-color .18s ease;
 }
@@ -30,6 +30,10 @@
   /* It keeps its own surface until it is nearly down, so the rows it passes do not show through it. */
   transition: translate .26s cubic-bezier(.2, .8, .2, 1), scale .26s cubic-bezier(.2, .8, .2, 1),
               box-shadow .2s ease .1s, background-color .2s ease .12s;
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  [data-order-path][data-order-lifted] { --lift-fill: var(--group); }
+  [data-order-path][data-order-lifted="held"] { backdrop-filter: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-order-path], [data-order-path][data-order-lifted] { transition: none; }

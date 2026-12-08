@@ -249,7 +249,8 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
             page.call('Page.navigate', url=url)
             assert page.wait_for("document.querySelectorAll('.demo-card').length === 5", 15)
             page.evaluate("window.visible=s=>!!document.querySelector(s)?.getBoundingClientRect().height")
-            assert page.evaluate("visible('.library') && !visible('.setup-continue')")
+            # The demo request may finish before Alpine has revealed the booted workspace.
+            assert page.wait_for("Alpine.$data(document.body).booted && visible('.library') && !visible('.setup-continue')", 5)
             assert page.evaluate("document.querySelector('.sidebar .demo-card') === null")
             assert page.evaluate("document.querySelector('.sidebar .app-head') === null")
             assert page.evaluate("document.querySelector('#record-resolution') === null")

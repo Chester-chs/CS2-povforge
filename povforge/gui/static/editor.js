@@ -60,7 +60,8 @@ function movieEditorState() {
     },
     editOptions() {
       const e = this.editor;
-      const tracks = e.tracks.map(t => ({id:t.id, at:this.editTime(t.start), offset:this.editTime(t.offset), volume:Number(t.volume)}));
+      const tracks = e.tracks.map(t => ({id:t.id, at:this.editTime(t.start), offset:this.editTime(t.offset),
+        volume:Number(t.volume), ...(t.lyrics ? {lyrics:t.lyrics} : {})}));
       for (let i = 1; i < tracks.length; i++) {
         if (tracks[i].at <= tracks[i-1].at) throw Error(this.editText('下一首歌的开始时间要晚于上一首。', 'Each song must start after the previous one.'));
       }

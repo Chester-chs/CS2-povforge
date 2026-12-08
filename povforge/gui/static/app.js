@@ -5,6 +5,7 @@
 document.addEventListener("alpine:init", () => {
   Alpine.data("povforge", () => ({
     ...(typeof movieEditorState === 'function' ? movieEditorState() : {}),
+    ...(typeof lyricsState === 'function' ? lyricsState() : {}),
     videosOpen: false, libraryVideos: [], videosBusy: false, videosError: '', videoQuery: '', videoMode: 'all',
     videoFreeBytes: null, videoFolder: '', videoFoldersOpen: false,
     playingVideo: null, playerSrc: '', playerEvents: [], playerCurrent: 0, playerDuration: 0,
@@ -547,6 +548,7 @@ document.addEventListener("alpine:init", () => {
       if (this.fx.music === path) this.selectMusic("");
     },
     selectMusic(path) {
+      if (this.fx.music !== path) this.fx.lyrics = "";
       this.fx.music = path;
       if (path && this.fx.game_audio === "keep") this.fx.game_audio = "low";
       this.saveFx();
@@ -1571,7 +1573,7 @@ document.addEventListener("alpine:init", () => {
       if (this.weaponSelectionEmpty || this.reel.sources.some(s => s.loading || s.error)) return;
       const wasRunning = this.job.state === "running";
       const effects = this.chronologicalReel ? { ...this.fxDefaults(),
-        ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "game_audio", "kill_counter"]
+        ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter"]
           .filter(k => this.fx?.[k] !== undefined).map(k => [k, this.fx[k]])) } : { ...this.fx };
       effects.camera = this.cameraSettings(effects.camera);
       effects.kill_counter = ['kills','kill_events','kills_deaths'].includes(this.reel.content) && effects.kill_counter === true;
@@ -1604,7 +1606,7 @@ document.addEventListener("alpine:init", () => {
     },
     // the parts of the effects that make a look (not the music file or the texts)
     fxLook(fx) {
-      const skip = new Set(["music", "music_volume", "music_start", "music_sync", "game_audio", "intro_text", "intro_sub", "outro_text", "grade_match", "camera", "kill_counter"]);
+      const skip = new Set(["music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "intro_text", "intro_sub", "outro_text", "grade_match", "camera", "kill_counter"]);
       const full = { ...this.fxDefaults(), ...fx };
       return JSON.stringify(Object.keys(full).filter(k => !skip.has(k)).sort().map(k => [k, full[k]]));
     },
@@ -1618,6 +1620,7 @@ document.addEventListener("alpine:init", () => {
     keepOwn() {
       const f = this.fx || {};
       return { music: f.music || "", music_volume: f.music_volume ?? 0.8, music_start: f.music_start || 0, music_sync: f.music_sync === true, game_audio: f.game_audio || "keep", kill_counter: f.kill_counter === true,
+               lyrics: f.lyrics || "",
                intro_text: f.intro_text || "", intro_sub: f.intro_sub || "", outro_text: f.outro_text || "" };
     },
     applyPreset(key) {
@@ -1625,7 +1628,7 @@ document.addEventListener("alpine:init", () => {
       const mine = (this.prefs.fx_presets || []).find(p => "my:" + p.name === key);
       const own = this.keepOwn();
       const texts = { intro_text: own.intro_text, intro_sub: own.intro_sub, outro_text: own.outro_text,
-                      music: own.music, music_volume: own.music_volume, music_start: own.music_start, music_sync: own.music_sync, game_audio: own.game_audio, kill_counter: own.kill_counter };
+                      music: own.music, music_volume: own.music_volume, music_start: own.music_start, music_sync: own.music_sync, lyrics: own.lyrics, game_audio: own.game_audio, kill_counter: own.kill_counter };
       this.fx = mine ? { ...this.fxDefaults(), ...mine.fx, ...texts } : { ...this.fxDefaults(), ...texts };
       this.fx.camera = camera;
       this.fxPreset = mine ? key : "plain"; this.saveFx();
@@ -1693,7 +1696,7 @@ document.addEventListener("alpine:init", () => {
     applyRef() {
       const camera = this.cameraSettings(this.fx?.camera);
       const look = { ...this.styleRef.effects };
-      for (const k of ["music", "music_volume", "music_start", "music_sync", "game_audio"]) delete look[k];
+      for (const k of ["music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio"]) delete look[k];
       this.fx = { ...this.fxDefaults(), ...look, ...this.keepOwn() };
       this.fx.camera = camera;
       this.fxPreset = "ref"; this.saveFx();
@@ -1707,7 +1710,7 @@ document.addEventListener("alpine:init", () => {
     async savePreset() {
       const name = this.fxSaveName.trim();
       if (!name) return;
-      const list = (this.prefs.fx_presets || []).filter(p => p.name !== name).concat([{ name, fx: { ...this.fx } }]);
+      const list = (this.prefs.fx_presets || []).filter(p => p.name !== name).concat([{ name, fx: { ...this.fx, lyrics: "" } }]);
       this.prefs = await this.post("/api/prefs", { fx_presets: list });
       this.fxPreset = "my:" + name; this.fxSaveOpen = false; this.fxSaveName = "";
     },
@@ -1720,9 +1723,9 @@ document.addEventListener("alpine:init", () => {
     get reelPlayersLine() { return [...new Set(this.reel.items.map(c => c.name))].join(" · "); },
     async pickMusic() {
       const r = await this.post("/api/pick", { kind: "audio" });
-      if (r.path) { this.fx.music = r.path; this.fxChanged(); }
+      if (r.path) this.selectMusic(r.path);
     },
-    clearMusic() { this.fx.music = ""; this.fxChanged(); },
+    clearMusic() { this.selectMusic(""); },
     async copyStyle() {
       const r = await this.post("/api/pick", { kind: "video" });
       if (r.path) this.openReference(r.path);
@@ -1850,7 +1853,7 @@ document.addEventListener("alpine:init", () => {
       const name = (this.styleRef.presetName || "").trim().slice(0, 40);
       if (!name) return;
       const fx = { ...this.fxDefaults(), ...this.styleRef.effects };
-      for (const k of ["music", "music_volume", "music_start", "music_sync", "game_audio"]) delete fx[k];   // music is chosen on its own
+      for (const k of ["music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio"]) delete fx[k];   // music is chosen on its own
       const list = (this.prefs.fx_presets || []).filter(p => p.name !== name).concat([{ name, fx, source: this.styleRef.name }]);
       this.prefs = await this.post("/api/prefs", { fx_presets: list });
       this.fx = { ...fx, ...this.keepOwn() };

@@ -1,18 +1,21 @@
 /* The fixed navigation has no scrolling page behind it. Its material comes
    from a stationary field of the current accent and a separately edged pane. */
+.sidebar-glass, [data-native-frame] .workspace-frame {
+  --nav-outline: light-dark(rgb(47 48 58 / .15), rgb(225 231 246 / .14));
+  --nav-corner: 19px;
+  --nav-shadow: inset 2px 2px 3px rgb(255 255 255 / .16), inset -1px -2px 4px rgb(7 14 37 / .09),
+                0 4px 12px rgb(16 19 31 / .10);
+}
 .sidebar-glass {
   --nav-glint: light-dark(rgb(255 255 255 / .94), rgb(255 255 255 / .30));
-  --nav-outline: light-dark(rgb(47 48 58 / .15), rgb(225 231 246 / .14));
   --nav-accent-glow: color-mix(in srgb, var(--accent) 23%, transparent);
   --nav-active-fill: light-dark(rgb(255 255 255 / .65), rgb(150 155 172 / .18));
   --nav-active-edge: color-mix(in srgb, var(--accent) 27%, var(--nav-outline));
   --nav-material:
     radial-gradient(105% 36% at -19% 12%, var(--nav-accent-glow), transparent),
     radial-gradient(150% 43% at 118% 104%, color-mix(in srgb, var(--accent) 15%, transparent), transparent),
-    linear-gradient(135deg, light-dark(rgb(255 255 255 / .82), rgb(222 230 255 / .08)), transparent 38%),
-    color-mix(in srgb, color-mix(in srgb, var(--sidebar) 88%, transparent) var(--glass-density, 100%), transparent);
-  --nav-shadow: inset 1px 1px 0 var(--nav-glint), inset -1px -1px 0 rgb(255 255 255 / .13),
-                0 2px 6px rgb(16 19 31 / .09);
+    linear-gradient(135deg, light-dark(rgb(255 255 255 / .45), rgb(222 230 255 / .065)), transparent 38%),
+    color-mix(in srgb, color-mix(in srgb, var(--sidebar) 48%, transparent) var(--glass-density, 100%), transparent);
   position: relative;
   isolation: isolate;
   min-width: 0;
@@ -25,10 +28,26 @@
   z-index: -1;
   inset: 5px 3px 5px 4px;
   pointer-events: none;
-  border: 1px solid var(--nav-outline);
-  border-radius: 19px;
   background: var(--nav-material);
+}
+.sidebar-glass::before, [data-native-frame] .workspace-frame {
+  border: 1px solid var(--nav-outline);
+  border-radius: var(--nav-corner);
   box-shadow: var(--nav-shadow);
+}
+.sidebar-glass::after { inset: 5px 3px 5px 4px; z-index: -1; border-radius: var(--nav-corner); }
+/* Both panes show the sidebar's glint. A percentage gradient would stretch the
+   glint along the much wider workspace, so its stops are measured in the
+   sidebar's own gradient length: the left pane's diagonal at 128deg is
+   width * sin + height * |cos|. The far-corner stops count back from each end. */
+[data-native-frame] :is(.sidebar-glass, .workspace-frame) {
+  --pane-run: calc((var(--side-w) - 7px) * .788 + (100vh - var(--caption-height) - 12px) * .6157);
+}
+[data-native-frame] :is(.sidebar-glass, .workspace-frame)::after {
+  background: linear-gradient(128deg, white 0, rgb(255 255 255 / .76) calc(var(--pane-run) * .09),
+    rgb(255 255 255 / .05) calc(var(--pane-run) * .28), transparent calc(var(--pane-run) * .54),
+    rgb(255 255 255 / .13) calc(100% - var(--pane-run) * .22),
+    rgb(255 255 255 / .7) calc(100% - var(--pane-run) * .02));
 }
 .sidebar-glass .notes-nav {
   background: color-mix(in srgb, var(--group) 50%, transparent);
@@ -66,7 +85,7 @@
     background: var(--nav-material);
     box-shadow: var(--nav-shadow);
   }
-  .sidebar-glass::before { content: none; }
+  .sidebar-glass::before, .sidebar-glass::after { content: none; }
   .sidebar-glass > * { flex-shrink: 0; }
   .sidebar-glass .side-scroll { flex: none; overflow: visible; }
 }

@@ -14,10 +14,12 @@ pov-player:fullscreen video { width: 100%; height: 100%; max-height: none; objec
 
 .media-transport.glass-surface {
   --glass-radius: 21px;
-  --glass-rim: 7px;
-  --glass-depth: 10px;
-  --glass-base: light-dark(rgb(249 249 251 / .78), rgb(23 24 28 / .80));
-  --glass-tint: light-dark(rgb(252 252 253 / .53), rgb(13 14 18 / .63));
+  --glass-rim: 11px;
+  --glass-depth: 9px;
+  --glass-blur: 2px;
+  --glass-base: var(--group);
+  --glass-tint: light-dark(rgb(252 252 253 / .30), rgb(13 14 18 / .36));
+  --transport-contrast: light-dark(rgb(255 255 255 / .56), rgb(0 0 0 / .62));
   position: absolute;
   left: 10px; right: 10px; bottom: 10px;
   z-index: 1;
@@ -26,6 +28,11 @@ pov-player:fullscreen video { width: 100%; height: 100%; max-height: none; objec
   padding: 0 7px;
   border-radius: var(--glass-radius);
   color: var(--label);
+}
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  pov-player[data-playing] .media-transport[data-glass-ready] {
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-live-filter) saturate(122%);
+  }
 }
 pov-player[data-idle]:not(:has(:focus-visible, :active, .media-menu:not([hidden]))) .media-transport {
   opacity: 0; pointer-events: none;
@@ -40,7 +47,7 @@ pov-player[data-idle]:not(:has(:focus-visible)) video { cursor: none; }
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .media-transport > button:active { transform: scale(.92); }
-.media-transport svg { width: 17px; height: 17px; pointer-events: none; }
+.media-transport svg { width: 17px; height: 17px; pointer-events: none; filter: drop-shadow(0 0 1px light-dark(white, black)); }
 .media-play svg { width: 18px; height: 18px; }
 .media-transport button:focus-visible, .media-transport input:focus-visible, .media-menu :focus-visible {
   outline: 2px solid var(--label); outline-offset: 1px;
@@ -56,6 +63,9 @@ pov-player:fullscreen .media-fullscreen .collapse-glyph { display: inline; }
 .media-time {
   white-space: nowrap; flex: none; font: 600 11px/1 var(--font);
   font-variant-numeric: tabular-nums;
+  border-radius: 6px;
+  background: var(--transport-contrast);
+  box-shadow: 0 0 0 3px var(--transport-contrast);
 }
 .media-transport input[type="range"] {
   width: 0; min-width: 0; margin: 0; height: 28px; touch-action: none;
@@ -102,5 +112,7 @@ pov-player:fullscreen .media-fullscreen .collapse-glyph { display: inline; }
 }
 @media (forced-colors: active) {
   .media-transport.glass-surface { color: CanvasText; }
+  .media-transport svg { filter: none; }
+  .media-time { background: Canvas; box-shadow: none; }
   .media-transport input[type="range"] { appearance: auto; }
 }

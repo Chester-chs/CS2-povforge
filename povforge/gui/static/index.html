@@ -16,6 +16,7 @@
 <script defer src="/static/window-frame.js"></script>
 <script defer src="/static/glass.js"></script>
 <script defer src="/static/editor.js"></script>
+<script defer src="/static/lyrics.js"></script>
 <link rel="stylesheet" href="/static/player-controls.css">
 <script defer src="/static/player-controls.js"></script>
 <script defer src="/static/text.js"></script>
@@ -25,7 +26,6 @@
 <body x-data="povforge" x-init="boot()" @keydown.escape.window="cancelDemoDrag()">
 <div id="icons" hidden></div>
 <header class="window-caption" data-window-titlebar>
-  <div class="caption-lens glass-surface" aria-hidden="true"></div>
   <div class="window-drag" data-window-drag>
     <img src="/static/title-mark.png" width="24" height="21" alt="" draggable="false">
     <span class="window-wordmark">POVForge</span>
@@ -845,6 +845,10 @@
             <input id="music-sync" type="checkbox" class="switch" x-model="fx.music_sync" @change="fxChanged()">
           </li>
           <li class="row sub" x-show="fx.music">
+            <span class="row-main"><b x-text="t('lyricsTitle')"></b><small x-text="t(fx.lyrics ? 'lyricsOn' : 'lyricsLayout')"></small></span>
+            <button class="btn small reel-lyrics" @click="openLyrics()" x-text="t(fx.lyrics ? 'lyricsEdit' : 'lyricsAdd')"></button>
+          </li>
+          <li class="row sub" x-show="fx.music">
             <span class="row-main"><small x-text="t('gameAudio')"></small></span>
             <div class="segmented tiny" role="radiogroup" :aria-label="t('gameAudio')">
               <template x-for="o in ['keep', 'low', 'mute']" :key="o"><button role="radio" :aria-checked="fx.game_audio === o" @click="fx.game_audio = o; fxChanged()" x-text="t('game_' + o)"></button></template>
@@ -1154,6 +1158,8 @@
                   <label><span x-text="editText('音量','Volume')+' '+Math.round(track.volume*100)+'%'"></span><input type="range" min="0" max="2" step=".05" x-model.number="track.volume"></label>
                 </div>
                 <div class="edit-actions"><button class="btn small edit-track-preview" @click="editListen(track.start)" :disabled="!!editBusy" x-text="editText('试听衔接','Preview switch')"></button>
+                  <button class="btn small edit-lyrics" @click="openLyrics(track)" :disabled="!!editBusy" x-text="t(track.lyrics ? 'lyricsEdit' : 'lyricsAdd')"></button>
+                  <button class="btn small edit-lyrics-preview" x-show="track.lyrics" @click="previewLyrics(track)" :disabled="!!editBusy" x-text="t('lyricsPreview')"></button>
                   <button class="btn small" x-show="i>0" @click="moveEditSong(i,-1)" :disabled="!!editBusy" x-text="editText('上移','Move up')"></button>
                   <button class="btn small" x-show="i<editor.tracks.length-1" @click="moveEditSong(i,1)" :disabled="!!editBusy" x-text="editText('下移','Move down')"></button>
                   <button class="btn small" @click="editor.tracks.splice(i,1);editResult=null" :disabled="!!editBusy" x-text="t('remove')"></button></div>
@@ -1430,6 +1436,54 @@
     </template>
   </div>
 </div>
+
+<template x-if="lyricDraft">
+  <div class="sheet-backdrop lyric-backdrop" @keydown.escape.window="closeLyrics()">
+    <div class="sheet lyric-sheet" role="dialog" aria-modal="true" aria-labelledby="lyrics-heading">
+      <div class="lyric-bar">
+        <h2 id="lyrics-heading" x-text="t('lyricsTitle')"></h2>
+        <button class="icon-btn" @click="closeLyrics()" :aria-label="t('close')"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <p class="lyric-name" x-text="lyricDraft.name" :title="lyricDraft.name"></p>
+      <div class="lyric-bar">
+        <input class="text-input" x-ref="lyricSearch" x-model="lyricDraft.query" :placeholder="t('lyricsQuery')" :aria-label="t('lyricsQuery')"
+          @keydown.enter.prevent="findLyrics()" :disabled="!!lyricDraft.busy" maxlength="200">
+        <button class="btn small lyric-search" @click="findLyrics()" :disabled="!!lyricDraft.busy || !lyricDraft.query.trim()" x-text="t(lyricDraft.busy==='search' ? 'lyricsSearching' : 'lyricsSearch')"></button>
+        <input type="file" x-ref="lyricFile" accept=".lrc,.txt" hidden @change="importLyrics($el)">
+        <button class="btn small lyric-import" @click="$refs.lyricFile.click()" :disabled="!!lyricDraft.busy" x-text="t('lyricsImport')"></button>
+      </div>
+      <div class="lyric-matches" x-show="lyricDraft.results.length">
+        <template x-for="(result,i) in lyricDraft.results" :key="i">
+          <button class="lyric-match" @click="chooseLyrics(result.text)" :disabled="!!lyricDraft.busy">
+            <span x-text="result.name"></span><b x-text="editClock(result.seconds)"></b>
+          </button>
+        </template>
+      </div>
+      <p class="hint" x-text="t('lyricsNetwork')"></p>
+      <label for="lyrics-lrc" x-text="t('lyricsFormat')"></label>
+      <textarea class="text-input" id="lyrics-lrc" x-model="lyricDraft.text" :disabled="!!lyricDraft.busy" maxlength="131072"
+        @input="lyricDraft.info=null; lyricDraft.error=''" :placeholder="t('lyricsExample')" spellcheck="false"></textarea>
+      <div class="lyric-bar">
+        <button class="btn small lyric-check" @click="prepareLyrics()" :disabled="!!lyricDraft.busy || !lyricDraft.text.trim()" x-text="t('lyricsCheck')"></button>
+        <button class="btn small lyric-translate" x-show="lyricDraft.busy!=='translate'" @click="prepareLyrics('translate')"
+          :disabled="!!lyricDraft.busy || !lyricDraft.text.trim() || lyricDraft.info?.missing===0" x-text="t('lyricsTranslate')"></button>
+        <button class="btn small" x-show="lyricDraft.busy==='translate'" @click="lyricDraft.stop=true" :disabled="lyricDraft.stop" x-text="t('lyricsStop')"></button>
+        <span class="lyric-count" role="status" x-text="lyricStatus()"></span>
+      </div>
+      <div class="lyric-sample" x-show="lyricDraft.info">
+        <b x-text="lyricDraft.info?.original"></b>
+        <span x-show="lyricDraft.info?.translation" x-text="lyricDraft.info?.translation"></span>
+      </div>
+      <p class="hint" x-text="t('lyricsLayout')"></p>
+      <p x-show="lyricDraft.error" role="alert" class="err" x-text="lyricDraft.error"></p>
+      <div class="lyric-bar lyric-footer">
+        <button class="btn small" x-show="lyricDraft.existing" :disabled="!!lyricDraft.busy" @click="applyLyrics('')" x-text="t('lyricsRemove')"></button>
+        <button class="btn" @click="closeLyrics()" x-text="t('cancel')"></button>
+        <button class="btn primary lyric-apply" :disabled="!!lyricDraft.busy || !lyricDraft.text.trim()" @click="prepareLyrics('save')" x-text="t('lyricsApply')"></button>
+      </div>
+    </div>
+  </div>
+</template>
 
 <div class="hud" aria-live="polite">
   <template x-for="m in toasts" :key="m.id">

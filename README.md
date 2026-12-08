@@ -102,7 +102,7 @@ Click **Play video** in the library, then jump to rounds, kills, deaths or repla
 
 ### Glass controls in the workspace
 
-The red-orange P and italic **POVForge** wordmark share one continuous glass title bar with the minimize, maximize and close buttons. Hovering or using keyboard focus highlights the individual button. Drag the empty part of the bar to move the window, or double-click it to maximize or restore. A narrow gap separates the title bar from the panels below. The workspace keeps all four rounded corners when maximized.
+The red-orange P, italic **POVForge** wordmark and window buttons sit directly on the workspace background. There is no full-width rule under the title. The sidebar and workspace below each keep their own complete rounded outline. Both panels use the same border, corner radius, shadow and edge highlight. The highlight is sized to the sidebar, so the much wider workspace shows the same corner glint instead of a long stretched one. Hovering or using keyboard focus highlights the individual button. Drag the empty space along the top to move the window, or double-click it to maximize or restore. The workspace keeps all four rounded corners when maximized.
 
 The match list and selected demos sit on translucent panels over a background tinted with your accent color. Map names, scores, map numbers and controls stay in the foreground as you select and scroll. Choose a theme or accent in **Settings → Appearance**. **Glass transparency** on the same page sets how much shows through the panels, the sidebar and the bars: 0% is the standard look, and the slider goes up to 80%. A small sample under the slider changes as you drag it.
 
@@ -110,7 +110,9 @@ To change the order of matches, drag a row by its grip: the row lifts off the li
 
 The sidebar follows your accent color and highlights the current mode with a glass outline. On the match picker, search, add and refresh share a glass bar. As you scroll, its edges bend match names and row dividers passing underneath. In smaller windows, the bar scrolls with the page to leave room for matches. The bottom action bar on the player and highlights screens uses the same effect.
 
-Playback controls in the library, cut editor, recording samples and reference previews also use this finish. The timecode uses the same foreground color as the icons in both themes. The effect is drawn in the desktop interface. Exported MP4s keep their original picture. Controls use a frosted finish when SVG refraction is unavailable and a solid background when reduced transparency is requested.
+The standard 0% setting has a lighter tint. Curved edges magnify the background, with a reflection from the upper left and a faint separation of colors at the rim. At 80% the panels are clearest. Text and icons sit above the lens. Long lists only refract along the top and bottom edges.
+
+The library, cut editor, recording samples and reference previews use the same player controls. During playback the bar uses a single refraction pass and keeps the timecode on a small contrasting surface. Pausing restores the full color effect. Glass stays in the interface and never appears in an MP4. Browsers without the required Chromium support use an unfiltered surface. Reduced transparency and forced colors disable the lens, and reduced motion disables control animations.
 
 Move the pointer over a playing video or use Tab to bring its controls back. Drag the timeline to seek. With the player focused, Space or K plays and pauses, the left and right arrows jump five seconds, M toggles mute and F toggles full screen. When a button has focus, Space activates that button.
 
@@ -119,6 +121,14 @@ Move the pointer over a playing video or use Tab to bring its controls back. Dra
 Open **Video library → Edit**, or choose a local video with **Open movie to edit**. **Play cut points** plays two seconds on each side of every join. Move a cut in steps of about 0.25 seconds and audition the result. Extending a shot uses available footage from its matching original recording. On older movies, mark cuts on the seek bar or use **Find scene changes** to review possible boundaries.
 
 Under **Intro & music**, drop a scoreboard image and set its duration. Add local songs in order and set each song's start on the movie clock, its offset within the song, and its volume. Use **Preview switch** to hear a change together with game sound. For an older mixed soundtrack, you can supply a separately saved gameplay track. **Export a new MP4** saves a copy alongside the original and adjusts its event navigation.
+
+### Lyrics and translation
+
+Choose a song in the reel's **Music** section or in **Intro & music** on an existing movie. Select **Add lyrics**. Import a timed LRC, paste lines such as `[00:12.50]The road ahead | 前方的路`, or use **Find lyrics online** and select the matching track length. You can also give the two languages the same timestamp on separate lines. Choose **Translate missing lines** for English lyrics, check the wording, then **Apply lyrics**. Chinese lyrics need no translation. In the movie editor, **Preview lyrics** plays a short excerpt with the captions.
+
+English appears above Chinese, with a single line for Chinese originals. Text sits below the crosshair and above the standard HUD. Lyrics follow the song offset, beat sync, repeats and track changes. They are embedded in exported frames, so keep a clean source for later edits. Changing the reel music clears its lyrics.
+
+Local import, preview and export work offline. Only the search button sends your search terms to [LRCLIB](https://lrclib.net/docs). Translation sends missing English lines to [MyMemory](https://mymemory.translated.net/doc/spec.php). Service availability and quotas can vary. You can edit the translation by hand and retry unfinished lines. Neither service receives audio or video.
 
 ### Try a representative recording
 

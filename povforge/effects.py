@@ -3,8 +3,8 @@ kill moments (slow motion, punch zoom, flash, shake), a colour look, cinema
 bars, an ending and background music. All chosen before recording, applied
 when the reel is put together.
 
-The reel is put together in three steps, so every frame is encoded only once
-and memory use stays small however long the reel is:
+The reel is put together in three steps. Only optional timed lyrics need
+another picture encode after the final music start has been chosen.
 
 1. each moment is cut from its recording with its effects; its picture goes
    into up to three files (the head and the tail that take part in a
@@ -72,6 +72,7 @@ DEFAULTS: dict = {
     "grade": "none", "grade_match": None, "letterbox": False,
     "outro": "none", "outro_text": "", "outro_seconds": 2.0,
     "music": "", "music_volume": 0.8, "music_start": 0.0, "music_sync": False, "game_audio": "keep",
+    "lyrics": "",
     "pace": "normal",
     "camera": normalize_camera(None),
 }
@@ -116,6 +117,8 @@ def normalize(fx: dict | None) -> dict:
     out["music_start"] = _num(out["music_start"], 0.0, 3600.0, 0.0)
     for k in ("intro_text", "intro_sub", "outro_text", "music"):
         out[k] = str(out[k] or "")
+    if not out["music"] or not isinstance(out["lyrics"], str):
+        out["lyrics"] = ""
     gm = out["grade_match"]
     out["grade_match"] = ({k: float(gm[k]) for k in ("sat", "luma", "spread", "u", "v") if k in gm}
                           if isinstance(gm, dict) else None)
@@ -128,7 +131,7 @@ def for_event_reel(fx: dict | None) -> dict:
     """Event modes expose audio and victim replays, without hidden highlight styles."""
     source = normalize(fx)
     return normalize({k: source[k] for k in (
-        "camera", "music", "music_volume", "music_start", "music_sync", "game_audio", "kill_counter")})
+        "camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter")})
 
 
 class MissingMusic(ValueError, FileNotFoundError):
@@ -138,13 +141,17 @@ class MissingMusic(ValueError, FileNotFoundError):
 def check_music(fx: dict | None) -> None:
     """Stop before recording when the chosen background music is gone, instead of
     quietly publishing a reel without it."""
-    music = normalize(fx)["music"]
+    options = normalize(fx)
+    music = options["music"]
     if music and not Path(music).is_file():
         # ValueError: the CLI reports it as a readable "Error: ..." line for the app.
         raise MissingMusic(
             f"找不到背景音乐文件（可能已移动、改名或删除）：{music}。请重新选择音乐或去掉音乐后再录制。 "
             f"Background music not found (moved, renamed or deleted?): {music}. "
             "Choose the music again, or remove it, then record again.")
+    if options["lyrics"]:
+        from .lyrics import parse
+        parse(options["lyrics"])
 
 
 def is_plain(fx: dict | None) -> bool:
@@ -677,8 +684,18 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
     mix_sound(rendered, crossings, fx, total, sound, s)
 
     out.parent.mkdir(parents=True, exist_ok=True)
+    mux = ["-c", "copy"]
+    if fx["lyrics"] and fx["music_volume"]:
+        from . import lyrics
+        from .movie_edit import audio_duration
+        lines = lyrics.timeline(fx["lyrics"], start=0, end=total, offset=fx["music_start"],
+                                loop=audio_duration(Path(fx["music"]), s.ffmpeg))
+        subtitle = lyrics.ass_filter(lines, work, size, letterbox=fx["letterbox"])
+        if subtitle:
+            _log("Effects: adding timed lyrics ...")
+            mux = ["-vf", subtitle, *video_args(s), "-c:a", "copy"]
     _run([s.ffmpeg, "-y", "-loglevel", "error", "-i", str(picture), "-i", str(sound), "-map", "0:v", "-map", "1:a",
-          "-c", "copy", "-movflags", "+faststart", str(out)])
+          *mux, "-movflags", "+faststart", str(out)])
     from . import cut_review, video_index
     durations = [r.seconds for r in rendered]
     markers = [moments[v].events if kind == 'moment' else [] for kind, v in seq]

@@ -224,6 +224,7 @@ class MovieEditor:
             if result and start <= result[-1]['at']:
                 raise ValueError('Song start times must be in increasing order.')
             result.append({'path':self._asset(s, track.get('id'), 'audio'), 'at':start,
+                           'lyrics':track.get('lyrics', ''),
                            'offset':number(track.get('offset', 0), 'Song offset', 0, 1e7),
                            'volume':number(track.get('volume', .65), 'Music volume', 0, 2)})
         image = self._asset(s, options['image'], 'image') if options.get('image') else None

@@ -3,20 +3,21 @@
 .workspace-frame { display: contents; }
 html[data-native-frame] {
   --caption-height: 38px;
-  --workspace-corner: 20px;
-  --frame-base: light-dark(#e3e7ef, #1b202b);
-  --frame-stroke: light-dark(rgb(75 83 106 / .27), rgb(211 224 246 / .25));
-  --frame-highlight: light-dark(rgb(255 255 255 / .88), rgb(237 244 255 / .24));
+  --frame-base: var(--window);
 }
 html[data-native-frame] body {
   grid-template-rows: var(--caption-height) minmax(0,1fr);
   row-gap: 7px;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse 68% 57% at 12% -11%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 83%),
-    radial-gradient(ellipse 56% 45% at 86% -14%, light-dark(rgb(155 186 223 / .64), rgb(85 117 163 / .47)), transparent 80%),
-    var(--frame-base);
+  background: var(--frame-base);
 }
+html[data-native-frame] body:has(> .workspace-frame > .glass-workspace) {
+  --arc-x: 117%;
+  --warm-x: 12%;
+}
+/* One canvas spans the title, gutter and workspace. Only the window body
+   paints the lighting in glass.css, so the arc stays continuous on resize. */
+html[data-native-frame] .workspace-frame > .content.glass-workspace { background: transparent; }
 [data-native-frame] .window-caption {
   position: relative;
   z-index: 35;
@@ -26,21 +27,6 @@ html[data-native-frame] body {
   height: var(--caption-height);
   align-items: stretch;
   user-select: none;
-}
-.window-caption::before {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background:
-    radial-gradient(ellipse 94% 1900% at 102% -720%, transparent 74%, var(--frame-highlight) 74.4%, transparent 76%),
-    linear-gradient(106deg, color-mix(in srgb, var(--accent) 17%, transparent), transparent 52%,
-                    light-dark(rgb(136 177 218 / .31), rgb(104 144 192 / .26)));
-}
-.window-caption .caption-lens {
-  position: absolute; inset: 0; pointer-events: none;
-  --glass-radius: 0px; --glass-rim: 7px; --glass-depth: 10px;
-  --glass-base: color-mix(in srgb, var(--group) 55%, transparent);
-  --glass-tint: color-mix(in srgb, var(--group) 22%, transparent);
-  border-bottom: 1px solid var(--frame-stroke);
-  box-shadow: inset 0 1px 0 var(--frame-highlight), inset 0 -1px 0 var(--frame-highlight);
 }
 .window-drag {
   position: relative; display: flex; align-items: center; flex: 1; gap: 9px; padding-inline: 13px;
@@ -89,14 +75,15 @@ html[data-native-frame] body {
 [data-window-maximized] .restore-glyph { display: inline; }
 
 [data-native-frame] .sidebar { grid-area: 2/1; height: auto; min-height: 0; }
-[data-native-frame] .sidebar-glass::before { top: 0; }
+[data-native-frame] .sidebar-glass::before, [data-native-frame] .sidebar-glass::after { top: 0; }
+/* The sidebar owns the outline, shadow and directional glint for both panes.
+   The highlight sits over the frame border, outside the scrolling content. */
+[data-native-frame] .workspace-frame::after { inset: -1px; z-index: 3; }
 [data-native-frame] .workspace-frame {
   display: grid; grid-area: 2/2; min-width: 0; min-height: 0;
   margin: 0 4px 5px 0;
   /* Clip the native scrollbar and anchor fixed action bars within the same edge. */
-  overflow: clip; contain: layout paint;
-  border: 1px solid var(--frame-stroke); border-radius: var(--workspace-corner);
-  box-shadow: 0 0 0 1px var(--frame-highlight);
+  overflow: clip; overflow-clip-margin: 1px; contain: layout paint;
 }
 [data-native-frame] .content { height: auto; min-height: 0; }
 [data-native-frame] .toolbar { left: 0; }
@@ -113,13 +100,11 @@ html[data-native-frame] body {
   .window-buttons button:active svg { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  html[data-native-frame] body { background: var(--frame-base); }
-  .window-caption::before { content: none; }
-  .window-caption .caption-lens.glass-surface { background: var(--group); }
+  html[data-native-frame] body:has(> .workspace-frame > .glass-workspace) { background: var(--frame-base); }
+  [data-native-frame] .sidebar-glass::before, [data-native-frame] .workspace-frame { box-shadow: none; }
 }
 @media (forced-colors: active) {
-  html[data-native-frame] body { background: Canvas; }
-  .window-caption::before { content: none; }
-  [data-native-frame] .workspace-frame, .window-caption .caption-lens { border-color: ButtonBorder; box-shadow: none; }
+  html[data-native-frame] body, html[data-native-frame] body:has(> .workspace-frame > .glass-workspace) { background: Canvas; }
+  [data-native-frame] .sidebar-glass::before, [data-native-frame] .workspace-frame { border-color: ButtonBorder; box-shadow: none; }
   .window-buttons button:hover, [data-max-hover] [data-window-maximize] { outline: 1px solid Highlight; outline-offset: -4px; }
 }

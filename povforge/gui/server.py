@@ -1964,6 +1964,9 @@ def make_handler(app: App):
                 if url.path == "/api/queue/retry":
                     app.queue.retry(int(b.get("id", 0)))
                     return self._json(app.queue.snapshot())
+                if url.path.startswith("/api/lyrics/"):
+                    from . import lyric_tools
+                    return self._json(*lyric_tools.handle(url.path.removeprefix("/api/lyrics/"), b))
                 if url.path in ("/api/music/score", "/api/music/search", "/api/music/add"):
                     from . import music
                     answer = {"score": music.score, "search": music.search, "add": music.add}[url.path.rsplit("/", 1)[1]]

@@ -1,8 +1,70 @@
 # POVForge handoff
 
-Last updated 2026-12-07, for v0.29.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-08, for v0.30.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.30.0 (2026-12-08)
+
+The owner reviewed the before/after screenshots and asked for this release.
+The Kill POV help line in text.js now states the v0.29.0 cut rules (it still
+said "within 5 seconds"). The lyrics User-Agent names the real repository.
+
+- The P, wordmark and window buttons sit directly on one background painted by
+  the window body. The owner wants the wordmark directly on the background.
+  Keep the 38 px caption free of any full-width rule, shadow or separate lens.
+  After the transparent 7 px gap, both lower panels must retain complete rounded
+  outlines, including their individual top borders. Keep the native drag region,
+  window buttons and corner clip. Pixel tests distinguish the seamless caption
+  from the two panel outlines in both themes.
+- The workspace frame shares the sidebar's border, radius, shadow and glint.
+  A percentage gradient stretched the glint along the five-times-wider frame,
+  so sidebar-glass.css measures both glints in --pane-run, the sidebar's own
+  128deg gradient length (from --side-w and the window height). The sidebar
+  renders as before (at most 2/255 per pixel at 1260x820). Checked in both
+  themes at 0, 40 and 80 percent in headless Edge only, not in the app window.
+- In glass.js a quarter superellipse and Snell's law give a lookup table for
+  inward refraction. A half-resolution PNG is generated only at first layout
+  and on a debounced size change. Two 16 px lips share one map on long lists.
+  Three RGB samples use the same image. A playing video uses a single sample,
+  switching back to three when paused. The controls and text are outside the
+  filter. The CSS light is fixed at upper left with a weaker opposite glint.
+  Tune --glass-rim, --glass-depth, --glass-ior, --glass-dispersion and
+  --glass-specular in glass.css. The existing slider still sets --glass-density.
+  No third-party code or runtime dependencies were added.
+- For the optics see [Kube's derivation](https://kube.io/blog/liquid-glass-css-svg/),
+  the [archisvaze SVG demo](https://github.com/archisvaze/liquid-glass),
+  [iyinchao's visual reference](https://github.com/iyinchao/liquid-glass-studio)
+  and the [rdev channel split](https://github.com/rdev/liquid-glass-react).
+- Lyrics are optional on reel music and each editor song. lyrics.py handles
+  timed LRC, English over Chinese, single Chinese lines, offsets, loops, song
+  changes and preview windows. The final picture uses FFmpeg's ass filter
+  when captions overlap the output. A reel without captions retains its fast
+  mux. Export and preview use the saved text offline. Baked text cannot be
+  removed by replacing an audio track. Keep a caption-free original.
+- gui/lyric_tools.py implements explicit LRCLIB lookup and MyMemory translation.
+  The search receives the text of the search box. Translation receives only
+  missing English lines, with repeated lines reused. Users can correct the
+  LRC in the dialog or continue a partial translation. Screen and audio data
+  stay local. The separate Openverse switch is unchanged.
+
+Open .test-tmp/glass-review/index.html for the local comparison viewer.
+The before and after folders have same-position headless Edge screenshots for
+light and dark, each at 0%, 40% and 80%, for the library, scrolled list and
+paused player. The two title-orange pairs reproduce the owner's accent.
+The bounds.json files compare 21 element rectangles against the original
+checkout in the library, scrolled list, player and settings. All matched.
+The screenshots use the workspace_site fake API and a synthetic video. The
+version in that test fixture is a placeholder. Look and feel of the highlights,
+dispersion and title alignment were judged from screenshots. Automated tests
+also inspect the PNG channels, rendered rim, shared color field, both playback
+filters, reduced transparency, forced colors, contrast and the editor's MP4s.
+Headless Edge tests do not verify rendering in the native WebView2 window or
+guarantee frame rate on another PC. The first playback stress samples had
+dropped frames. The controlled 720p60 comparison in playback/video-comparison.json
+reported 0 dropped frames in both single-pass playback intervals (247 and 246
+frames) and no map rebuilds. No game or Steam launch, settings change or
+release was used for these checks.
 
 ## Start here
 

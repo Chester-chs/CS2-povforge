@@ -1,7 +1,52 @@
 import pytest
+from PIL import Image
 
 from povforge import cdp
 from test_workspace_browser import workspace_site
+
+
+@pytest.mark.skipif(cdp.find_browser() is None, reason="Chromium required")
+def test_caption_and_workspace_share_one_accent_and_light_arc(workspace_site, tmp_path):
+    url, state = workspace_site
+    state['prefs']['accent'] = 'orange'
+    with cdp.Browser() as browser:
+        page = browser.page()
+        try:
+            page.call('Emulation.setDeviceMetricsOverride', width=1260, height=820, deviceScaleFactor=1, mobile=False)
+            page.call('Page.navigate', url=url)
+            assert page.wait_for("window.Alpine && Alpine.$data(document.body).booted", 12)
+            page.evaluate("document.documentElement.setAttribute('data-native-frame','')")
+            assert page.wait_for("document.querySelector('[data-window-titlebar]').checkVisibility()", 5)
+            for theme in ('light', 'dark'):
+                page.evaluate(f"Alpine.$data(document.body).setAppearance('{theme}')", await_promise=True)
+                page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))", await_promise=True)
+                crop = dict(x=0, y=0, width=1260, height=60)
+                with Image.open(page.screenshot(tmp_path / f'caption-{theme}.png', crop)) as shot:
+                    rgb = shot.convert('RGB')
+                    # Compare blank areas above/below the gap, clear of the logo and title text.
+                    for x in (280, 480, 860, 1060):
+                        a, b = rgb.getpixel((x, 18)), rgb.getpixel((x, 52))
+                        assert max(abs(i-j) for i, j in zip(a, b)) <= 7, (theme, x, a, b)
+                    # The transparent caption ends at y=38. Both panel outlines
+                    # start at y=45. Look for the two distinct visual conditions.
+                    for x in (145, 280, 480, 860, 1060):
+                        def row(y):
+                            return [sum(channel)/25 for channel in zip(
+                                *(rgb.getpixel((dx, y)) for dx in range(x-12, x+13)))]
+
+                        def jump(y):
+                            return max(abs(i-j) for i, j in zip(row(y-1), row(y)))
+
+                        assert max(map(jump, range(35, 41))) <= 3, (theme, x, 'caption divider')
+                        assert max(map(jump, range(44, 48))) >= 8, (theme, x, 'missing panel outline')
+                    peaks = [max(range(480, 820), key=lambda x: sum(rgb.getpixel((x, y)))) for y in (18, 52)]
+                    assert 0 < peaks[1] - peaks[0] < 42, (theme, peaks)
+            for name, value in [('prefers-reduced-transparency', 'reduce'), ('forced-colors', 'active')]:
+                page.call('Emulation.setEmulatedMedia', features=[dict(name=name, value=value)])
+                assert page.evaluate("getComputedStyle(document.body).backgroundImage==='none' && "
+                                     "getComputedStyle(document.querySelector('.window-caption')).backdropFilter==='none'")
+        finally:
+            page.close()
 
 
 @pytest.mark.skipif(cdp.find_browser() is None, reason="Chromium required")
@@ -31,7 +76,12 @@ def test_window_controls_require_native_frame_and_keep_inner_corners(workspace_s
                 };
             """)
             assert page.wait_for("bar.checkVisibility() && maxButton.title==='最大化'", 5)
-            assert page.evaluate("bar.querySelectorAll('.glass-surface').length") == 1
+            assert page.evaluate("""!bar.querySelector('.glass-surface') &&
+                [bar,bar.querySelector('.window-drag'),bar.querySelector('.window-wordmark')].every(el=>{
+                  const s=getComputedStyle(el);
+                  return s.backgroundColor==='rgba(0, 0, 0, 0)' && s.backgroundImage==='none' &&
+                    s.boxShadow==='none' && s.borderBottomWidth==='0px' && s.backdropFilter==='none';
+                })""")
             assert page.evaluate("""(()=>{
                 const group=bar.querySelector('.window-buttons');
                 return getComputedStyle(group).backgroundColor==='rgba(0, 0, 0, 0)' &&
@@ -45,7 +95,27 @@ def test_window_controls_require_native_frame_and_keep_inner_corners(workspace_s
                 getComputedStyle(frame).borderRadius,c.bottom]})()""")
             assert size[:4] == [0, 38, 46, 46]
             assert page.evaluate("captionGaps()") == [7, 7]
-            assert size[4] >= 38 and size[5] == "20px" and size[6] < page.evaluate("innerHeight")
+            assert page.evaluate("""(()=>{
+              const a=getComputedStyle(frame), b=getComputedStyle(sidebar,'::before');
+              return a.borderTopWidth==='1px' && a.borderTopColor!=='rgba(0, 0, 0, 0)' &&
+                getComputedStyle(sidebar,'::after').content!=='none' &&
+                ['backgroundImage','maskImage','opacity'].every(k=>
+                  getComputedStyle(sidebar,'::after')[k]===getComputedStyle(frame,'::after')[k]) &&
+                ['border','borderRadius','boxShadow'].every(k=>a[k]===b[k]) &&
+                sidebar.getBoundingClientRect().bottom-parseFloat(b.bottom)===frame.getBoundingClientRect().bottom;
+            })()""")
+            # The glint is measured in the sidebar's own gradient length, so the
+            # wide workspace shows the same corner highlight instead of a stretched one.
+            run = page.evaluate("""(()=>{
+              const glint=getComputedStyle(sidebar,'::after'), w=sidebar.getBoundingClientRect().width-
+                parseFloat(glint.left)-parseFloat(glint.right), h=sidebar.getBoundingClientRect().height-
+                parseFloat(glint.top)-parseFloat(glint.bottom), a=128*Math.PI/180;
+              const probe=host=>{const p=document.createElement('div');p.style.cssText='position:absolute;width:var(--pane-run)';
+                host.append(p);const v=p.getBoundingClientRect().width;p.remove();return v};
+              return [w*Math.sin(a)+h*Math.abs(Math.cos(a)), probe(sidebar), probe(frame)];
+            })()""")
+            assert abs(run[0] - run[1]) < 1 and run[1] == run[2], run
+            assert size[4] >= 38 and size[5] == "19px" and size[6] < page.evaluate("innerHeight")
             assert page.evaluate("getComputedStyle(frame).overflowY") == "clip"
             assert page.evaluate("""(()=>{const b=frame.getBoundingClientRect();
                 return [b.left+2,b.right-2].every(x=>[b.top+2,b.bottom-2].every(y=>
