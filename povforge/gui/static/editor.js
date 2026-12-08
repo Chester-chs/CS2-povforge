@@ -31,7 +31,7 @@ function movieEditorState() {
         }
         if (data.cancelled) return;
         this.editor = { ...data, cuts:(data.cuts || []).map(c => ({...c, delta:0})),
-          tracks:[], image:null, intro:3, game:null, gameVolume:1, aspect:'landscape', verticalTitle:'' };
+          tracks:[], image:null, intro:3, game:null, gameVolume:1, aspect:'landscape', verticalTitle:'', verticalLayout:'full' };
         this.editIndex = 0; this.editTab = 'cuts'; this.editResult = null;
         this.$nextTick(() => this.$refs.movieEditor?.scrollIntoView({block:'start'}));
       } catch (e) { if (id === this.editRequest) this.editError = e.message; }
@@ -67,7 +67,8 @@ function movieEditorState() {
       }
       return {adjustments:this.editChanges(), tracks, image:e.image?.id || '', intro_seconds:Number(e.intro),
         game_source:e.game?.id || '', game_volume:Number(e.gameVolume), aspect:e.aspect === 'portrait' ? 'portrait' : 'landscape',
-        vertical_title:(e.verticalTitle || '').trim() || this.editMovieTitle()};
+        vertical_title:(e.verticalTitle || '').trim() || this.editMovieTitle(),
+        vertical_layout:e.verticalLayout === 'zoom' ? 'zoom' : 'full'};
     },
     editMovieTitle() { return String(this.editor?.name || '').replace(/\.[^.]+$/, ''); },
     editTotal() {

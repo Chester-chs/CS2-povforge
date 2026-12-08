@@ -825,13 +825,17 @@
           </div>
           <template x-if="fx.aspect === 'portrait' || fx.aspect === 'both'">
             <div class="row sub vertical-setup">
-              <div class="vertical-preview" aria-hidden="true">
+              <div class="vertical-preview" aria-hidden="true" :data-layout="fx.vertical_layout || 'full'">
                 <span class="vp-title" x-text="verticalTitle.trim() || verticalTitleDefault"></span>
                 <span class="vp-sub" x-show="verticalStats && verticalStatsLine" x-text="verticalStatsLine"></span>
-                <span class="vp-band"></span>
+                <span class="vp-band"></span><span class="vp-radar"></span><span class="vp-kill"></span>
                 <span class="vp-lyrics" x-show="fx.music && fx.lyrics" x-text="t('lyricsTitle')"></span>
               </div>
               <div class="vertical-fields">
+                <div class="segmented tiny" role="radiogroup" :aria-label="t('verticalLayout')">
+                  <template x-for="o in ['full', 'zoom']" :key="o"><button role="radio" :data-vlayout="o" :aria-checked="(fx.vertical_layout || 'full') === o" @click="fx.vertical_layout = o; fxChanged()" x-text="t('vlayout_' + o)"></button></template>
+                </div>
+                <small class="hint" x-text="t('vlayoutNote_' + (fx.vertical_layout || 'full'))"></small>
                 <label for="vertical-title"><b x-text="t('verticalTitle')"></b></label>
                 <input id="vertical-title" class="text-input inline" maxlength="60" x-model="verticalTitle" :placeholder="verticalTitleDefault">
                 <label class="vertical-stats"><input id="vertical-stats" type="checkbox" class="switch" x-model="verticalStats"><span x-text="t('verticalStats')"></span></label>
@@ -1213,6 +1217,8 @@
             <button role="radio" :aria-checked="editor.aspect !== 'portrait'" @click="editor.aspect='landscape';editResult=null" x-text="editText('原画幅','Original')"></button>
             <button role="radio" class="edit-portrait" :aria-checked="editor.aspect === 'portrait'" @click="editor.aspect='portrait';editResult=null" x-text="editText('竖屏 9:16','Vertical 9:16')"></button>
           </div>
+          <select class="select edit-vertical-layout" x-show="editor.aspect === 'portrait'" x-model="editor.verticalLayout" @change="editResult=null" :aria-label="editText('竖屏排版','Vertical layout')">
+            <option value="full" x-text="editText('完整画面','Whole picture')"></option><option value="zoom" x-text="editText('放大居中','Zoomed centre')"></option></select>
           <input class="text-input inline edit-vertical-title" x-show="editor.aspect === 'portrait'" maxlength="60" x-model="editor.verticalTitle" :placeholder="editMovieTitle()" :aria-label="editText('竖屏标题','Vertical title')"></div>
         <button class="btn primary edit-export" @click="exportMovieEdit()" :disabled="!!editBusy || !editChanged()" x-text="editText('另存 MP4','Export a new MP4')"></button></footer>
     </section>

@@ -342,7 +342,7 @@ def _formats(cfg: Config, final: Path, fx: dict | None, title: str) -> Path:
     _log("Making the vertical video ...")
     with _reel_destination(target, work) as staged:
         vertical.convert(final, staged, work, cfg.compose, title=fx["vertical_title"] or title,
-                         sub=fx["vertical_sub"])
+                         sub=fx["vertical_sub"], layout=fx["vertical_layout"])
     if fx["aspect"] == "portrait":
         video_index.forget(final, work)
         final.unlink(missing_ok=True)

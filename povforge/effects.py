@@ -29,7 +29,7 @@ from pathlib import Path
 from .compose import AUDIO_RATE, ComposeSettings, concat_line
 from .media import ffprobe_for, probe
 from .camera import normalize_camera
-from .vertical import ASPECTS, SUB_MAX, TITLE_MAX, clean_text
+from .vertical import ASPECTS, LAYOUTS, SUB_MAX, TITLE_MAX, clean_text
 from .cut_rules import PACES     # pace name -> seconds (before, after); None = the settings
 
 # --- the choices ----------------------------------------------------------------
@@ -77,7 +77,7 @@ DEFAULTS: dict = {
     "pace": "normal",
     "camera": normalize_camera(None),
     # Output format (vertical.py): landscape only, vertical only, or both files.
-    "aspect": "landscape", "vertical_title": "", "vertical_sub": "",
+    "aspect": "landscape", "vertical_title": "", "vertical_sub": "", "vertical_layout": "full",
 }
 
 # Looks are not made up here: the app only offers "no effects" and the styles the
@@ -106,7 +106,7 @@ def normalize(fx: dict | None) -> dict:
     out["grade"] = pick("grade", GRADES)
     out["kill_scope"], out["game_audio"] = pick("kill_scope", KILL_SCOPES), pick("game_audio", GAME_AUDIO)
     out["pace"] = pick("pace", PACES)
-    out["aspect"] = pick("aspect", ASPECTS)
+    out["aspect"], out["vertical_layout"] = pick("aspect", ASPECTS), pick("vertical_layout", LAYOUTS)
     out["vertical_title"] = clean_text(out["vertical_title"], TITLE_MAX)
     out["vertical_sub"] = clean_text(out["vertical_sub"], SUB_MAX)
     out["camera"] = normalize_camera(out["camera"])
@@ -140,7 +140,7 @@ def for_event_reel(fx: dict | None) -> dict:
     source = normalize(fx)
     return normalize({k: source[k] for k in (
         "camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter",
-        "aspect", "vertical_title", "vertical_sub")})
+        "aspect", "vertical_title", "vertical_sub", "vertical_layout")})
 
 
 class MissingMusic(ValueError, FileNotFoundError):
@@ -168,7 +168,7 @@ def is_plain(fx: dict | None) -> bool:
     fx = normalize(fx)
     fx["pace"] = DEFAULTS["pace"]
     # The format is made from the finished picture: it never needs the effects path.
-    for k in ("aspect", "vertical_title", "vertical_sub"):
+    for k in ("aspect", "vertical_title", "vertical_sub", "vertical_layout"):
         fx[k] = DEFAULTS[k]
     if not fx["music"]:
         fx["music_sync"] = False
@@ -720,8 +720,8 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
     if portrait is not None:
         from . import vertical
         _log("Effects: making the vertical video ...")
-        vertical.encode(picture, sound, portrait, work, size, total, s,
-                        title=fx["vertical_title"] or title, sub=fx["vertical_sub"], lines=lines)
+        vertical.encode(picture, sound, portrait, work, size, total, s, title=fx["vertical_title"] or title,
+                        sub=fx["vertical_sub"], lines=lines, layout=fx["vertical_layout"])
     from . import cut_review, video_index
     durations = [r.seconds for r in rendered]
     markers = [moments[v].events if kind == 'moment' else [] for kind, v in seq]
@@ -820,7 +820,8 @@ def describe(fx: dict) -> list[str]:
     if camera["victim"]:
         out.append("victim perspectives " + ("at the end" if fx["camera"]["placement"] == "end" else "after each kill"))
     if fx["aspect"] != "landscape":
-        out.append("vertical 9:16" if fx["aspect"] == "portrait" else "landscape + vertical 9:16")
+        layout = " (zoomed centre)" if fx["vertical_layout"] == "zoom" else ""
+        out.append(("vertical 9:16" if fx["aspect"] == "portrait" else "landscape + vertical 9:16") + layout)
     return out
 
 

@@ -1,21 +1,15 @@
-## PovForge v0.31.1
+## PovForge v0.32.0
 
-### 不会再多开一个 PovForge
+### 竖屏新排版：放大居中
 
-- PovForge 已经开着时再启动一次，不会再多开一个，而是把已打开的窗口调到前面，最小化的也会恢复。
-- 以前会多开一个：两个 PovForge 会一起盯着官匹下载文件夹、一起处理录制队列，可能把同一场比赛录两次。
-- 如果窗口已经关掉、但还在后台把录制做完，再次打开会回到它的页面。
+- 竖屏成片多了一种排版 **放大居中**：准星周围的正方形画面放大到整个宽度，人物和交火更清楚；1080p 录像正好 1:1，不会变糊。
+- CS2 原版小地图和右上角的击杀栏移到画面上方、标题下面；队伍栏、血量和弹药留在正方形画面里；歌词放在画面下方。
+- 小地图的位置会从录像里自动找出来，不同选手的小地图大小不同也没关系。旧录像（v0.26.4 之前）没有小地图时，只移击杀栏。
+- 集锦页面的竖屏设置和成片编辑里都能选：完整画面（原来的样子）或放大居中。
 
-### 连续调设置不会再互相覆盖
+### Vertical videos: a zoomed-centre layout
 
-- 在设置里连续拖动两个滑块（例如弹出窗口圆角和玻璃透明度）时，后一个改动偶尔会被前一次保存盖回去，页面和保存的设置都变回旧值。现在设置按改动的先后逐个保存，每个值都能保住。
-
-### PovForge no longer starts twice
-
-- Starting PovForge while it is open now brings the open window to the front, restored if it was minimized, instead of starting a second copy.
-- Before, a second copy started: both copies would watch the matchmaking downloads folder and run the recording queue, and could record the same match twice.
-- If the window is closed but a recording is still being finished in the background, starting the app again shows its page.
-
-### Quick changes to settings no longer undo each other
-
-- Moving two sliders in Settings one after the other (for example the popup corner radius and glass transparency) could let the earlier save finish last and put the second value back, both on the page and in the saved settings. Settings are now saved one after another, in the order you change them, and every value is kept.
+- Vertical videos have a new layout, **Zoomed centre**: the square around the crosshair fills the width, so players and fights are bigger; 1080p recordings are used 1:1, so nothing gets blurry.
+- The CS2 radar and the kill feed from the top-right corner move above the picture, under the title; the team bar, health and ammo stay in the square; lyrics go below it.
+- The radar is found in each recording, whatever its size in the player's settings. Older recordings (before v0.26.4) have no radar, and then only the kill feed moves.
+- Both the reel page's vertical settings and the cut editor offer Whole picture (as before) or Zoomed centre.

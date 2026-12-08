@@ -1,8 +1,24 @@
 # POVForge handoff
 
-Last updated 2026-12-08, for v0.31.1. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-08, for v0.32.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.32.0 (2026-12-08)
+
+Phase 2 of the vertical videos: `effects` `vertical_layout` ("full" | "zoom"), kept by
+`for_event_reel`, reset by `is_plain`, left out of `fxLook` and kept by `keepOwn`; the cut
+editor has the same choice (`MovieEditor._portrait` -> `layout`). "zoom" (`vertical.zoom_parts`)
+puts the square around the crosshair at (0, 420) 1080x1080, the radar at (30, 180) scaled to
+224 px high, and the kill feed crop (x 74.5%..99.6%, y 6.2%..25% of the source) in the room left
+on the right with a thin frame; title above, lyrics below the square. `find_radar` samples ten
+frames of the top-left third and votes for the long straight edges that stay put: top and left
+near the corner, bottom at least 15% of the height down, and the right edge chosen by the
+radar's shape (width 1.2-1.5 x height) so the team bar's card edges at x 515/593 are skipped.
+Measured on two reels the owner made today (karrigan, kyousuke): radar (5, 4, 389, 292) at
+1080p, found in about 6 s on the whole video. The cut editor caches the answer per file version
+(`radar_of`). Older recordings (before v0.26.4) have no radar: `find_radar` returns None and
+only the kill feed moves. Not checked: a player with a much larger or smaller radar scale.
 
 ## New in v0.31.1 (2026-12-08)
 

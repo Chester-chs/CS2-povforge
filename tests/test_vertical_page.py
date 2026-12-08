@@ -65,10 +65,20 @@ def test_reel_format_choice_sends_the_vertical_title_and_line(workspace_site):  
             page.evaluate("app.startReel(false)", await_promise=True)
             fx = state['submitted'][-1]['effects']
             assert (fx['aspect'], fx['vertical_title'], fx['vertical_sub']) == ('both', 'Test', 'Dust2 · 2 杀')
+            assert fx['vertical_layout'] == 'full'
+            # The zoomed layout: chosen on the page, shown in the small preview, sent with the reel.
+            page.evaluate("document.querySelector('[data-vlayout=zoom]').click()")
+            assert page.wait_for("app.fx.vertical_layout === 'zoom' && document.querySelector('.vertical-preview').dataset.layout === 'zoom'", 3)
+            assert page.evaluate("getComputedStyle(document.querySelector('.vp-radar')).display") == 'block'
+            if screenshots:
+                page.evaluate("document.querySelector('.aspect-options').scrollIntoView({block:'start'})")
+                page.screenshot(Path(screenshots) / 'vertical-format-zoom.png')
+            page.evaluate("app.startReel(false)", await_promise=True)
+            assert state['submitted'][-1]['effects']['vertical_layout'] == 'zoom'
             # A style never changes the format: it is kept like the music.
             page.evaluate("app.applyPreset('plain')")
-            assert page.evaluate("app.fx.aspect") == 'both'
-            assert page.evaluate("app.fxLook({aspect:'portrait'}) === app.fxLook({})")
+            assert page.evaluate("[app.fx.aspect, app.fx.vertical_layout]") == ['both', 'zoom']
+            assert page.evaluate("app.fxLook({aspect:'portrait',vertical_layout:'zoom'}) === app.fxLook({})")
 
             page.evaluate("document.querySelector('[data-aspect=landscape]').click()")
             assert page.wait_for("app.fx.aspect === 'landscape' && !document.querySelector('.vertical-setup')", 3)
@@ -101,6 +111,9 @@ assert.ok(s.editChanged());
 let o = s.editOptions();
 assert.strictEqual(o.aspect, 'portrait');
 assert.strictEqual(o.vertical_title, 'm0NESY 高光集锦');
+assert.strictEqual(o.vertical_layout, 'full');
+s.editor.verticalLayout = 'zoom';
+assert.strictEqual(s.editOptions().vertical_layout, 'zoom');
 s.editor.verticalTitle = '  一打三  ';
 assert.strictEqual(s.editOptions().vertical_title, '一打三');
 console.log('ok');
@@ -125,7 +138,8 @@ console.log(JSON.stringify(sandbox.T));
     texts = json.loads(result.stdout)
     keys = ['aspectTitle', 'aspectLabel', 'aspectHelp', 'aspect_landscape', 'aspect_portrait', 'aspect_both',
             'aspectNote_landscape', 'aspectNote_portrait', 'aspectNote_both', 'verticalTitle', 'verticalStats',
-            'verticalKills', 'aspectTime', 'playVertical']
+            'verticalKills', 'aspectTime', 'playVertical', 'verticalLayout', 'vlayout_full', 'vlayout_zoom',
+            'vlayoutNote_full', 'vlayoutNote_zoom']
     for lang in ('zh', 'en'):
         assert all(texts[lang].get(k) for k in keys), lang
     assert '{n}' in texts['zh']['verticalKills'] and '{n}' in texts['en']['verticalKills']

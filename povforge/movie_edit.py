@@ -336,9 +336,12 @@ def _encode(movie: _Movie, image: Path | None, intro: float, songs: list[_Song],
         picture = '[captioned]'
     if portrait is not None:
         from . import vertical
+        layout = portrait.get('layout', 'full')
+        radar = vertical.radar_of(movie.path, ffmpeg, movie.size, movie.duration) if layout == 'zoom' else None
         text = vertical.subtitles(scratch, movie.size, duration, title=portrait.get('title', ''),
-                                  sub=portrait.get('sub', ''), lines=lines)
-        filters.append(vertical.graph(movie.size, subtitle=text, inp=picture, out='[vertical]'))
+                                  sub=portrait.get('sub', ''), lines=lines, layout=layout)
+        filters.append(vertical.graph(movie.size, subtitle=text, inp=picture, out='[vertical]',
+                                      layout=layout, radar=radar))
         picture = '[vertical]'
     command.extend(['-filter_complex', ';'.join(filters), '-map', picture, '-map', audio])
     if keep_stem:

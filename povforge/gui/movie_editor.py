@@ -236,14 +236,16 @@ class MovieEditor:
     @staticmethod
     def _portrait(options):
         """The vertical 9:16 format with its title, or None for the movie's own shape."""
-        from ..vertical import SUB_MAX, TITLE_MAX, clean_text
+        from ..vertical import LAYOUTS, SUB_MAX, TITLE_MAX, clean_text
         aspect = options.get('aspect', 'landscape')
         if aspect not in ('landscape', 'portrait'):
             raise ValueError('Invalid video format.')
         if aspect == 'landscape':
             return None
+        layout = options.get('vertical_layout', 'full')
         return {'title':clean_text(options.get('vertical_title', ''), TITLE_MAX),
-                'sub':clean_text(options.get('vertical_sub', ''), SUB_MAX)}
+                'sub':clean_text(options.get('vertical_sub', ''), SUB_MAX),
+                'layout':layout if layout in LAYOUTS else 'full'}
 
     def _remember_preview(self, s, path):
         result = self._register(s, MediaFile.register(path, 'video'))

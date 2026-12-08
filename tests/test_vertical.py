@@ -210,7 +210,10 @@ def test_the_app_reports_and_remembers_the_vertical_copy(tmp_path, monkeypatch):
 def test_the_editor_format_option_is_checked():
     from povforge.gui.movie_editor import MovieEditor
     assert MovieEditor._portrait({}) is None and MovieEditor._portrait({'aspect': 'landscape'}) is None
-    assert MovieEditor._portrait({'aspect': 'portrait', 'vertical_title': 'A\nB'}) == {'title': 'A B', 'sub': ''}
+    assert MovieEditor._portrait({'aspect': 'portrait', 'vertical_title': 'A\nB'}) == {'title': 'A B', 'sub': '',
+                                                                                        'layout': 'full'}
+    assert MovieEditor._portrait({'aspect': 'portrait', 'vertical_layout': 'zoom'})['layout'] == 'zoom'
+    assert MovieEditor._portrait({'aspect': 'portrait', 'vertical_layout': 'tilted'})['layout'] == 'full'
     with pytest.raises(ValueError):
         MovieEditor._portrait({'aspect': 'square'})
 
@@ -233,3 +236,62 @@ def test_the_cut_editor_exports_and_previews_vertical_movies_with_lyrics_below(t
         assert rgb[1320:1430, 200:880].min(axis=2).max() > 200     # lyrics below the picture
         assert rgb[520:600, 300:780].min(axis=2).max() > 200       # the title above it
         assert rgb[700:760, 40:80].min(axis=2).max() < 120         # and no lyrics over the picture
+
+
+def test_the_zoomed_layout_places_the_square_radar_and_kill_feed():
+    parts = vertical.zoom_parts((1920, 1080), (5, 4, 389, 292))
+    assert parts['square'] == (420, 0, 1080, 1080) and parts['square_at'] == (0, 420, 1080, 1080)
+    assert parts['radar_at'] == (30, 180, 298, 224)
+    x, y, w, h = parts['kill_at']
+    assert x + w == 1050 and h <= 224 and x > 30 + 298                # beside the radar, inside the margin
+    alone = vertical.zoom_parts((1920, 1080), None)
+    assert 'radar' not in alone and alone['kill_at'][0] * 2 + alone['kill_at'][2] == 1080   # centred
+    flt = vertical.graph((1920, 1080), layout='zoom', radar=(5, 4, 389, 292))
+    assert 'crop=1080:1080:420:0' in flt and 'crop=389:292:5:4' in flt and 'overlay=0:420' in flt
+    assert 'overlay=30:180' in flt and flt.endswith('[vertical]') and 'drawbox' in flt
+    assert 'crop=389' not in vertical.graph((1920, 1080), layout='zoom')
+    assert vertical.zoom_parts((1280, 720), None)['square'] == (280, 0, 720, 720)
+
+
+def test_texts_move_with_the_zoomed_layout(tmp_path):
+    lines = [Line(1, 3, Cue(1000, 'Clear skies', '晴空万里'))]
+    vertical.subtitles(tmp_path, (1920, 1080), 10, title='标题', sub='Dust2', lines=lines, layout='zoom')
+    rows = [r for r in (tmp_path / 'vertical.ass').read_text(encoding='utf-8').splitlines() if r.startswith('Dialogue:')]
+    assert r'\pos(540,78)' in rows[0] and r'\pos(540,148)' in rows[1]       # above the radar row
+    assert r'\pos(540,1570)' in rows[2] and r'\pos(540,1628)' in rows[3]   # below the square
+
+
+def radar_clip(path, *, radar=True, size=(960, 540), seconds=6):
+    """Noise that changes every frame, with a still radar panel in the corner from 1.5 s on."""
+    w, h = size
+    s = w / 960
+    box = f'x={round(3 * s)}:y={round(2 * s)}:w={round(194 * s)}:h={round(146 * s)}'
+    panel = (rf',drawbox={box}:color=0x2d1e3a:t=fill:enable=gte(t\,1.5),'
+             rf'drawbox={box}:color=0x8a78a0:t={round(2 * s)}:enable=gte(t\,1.5)') if radar else ''
+    ffmpeg('-f', 'lavfi', '-i', f'color=c=gray:s={w}x{h}:r=24:d={seconds}',
+           '-vf', f'noise=alls=40:allf=t{panel}', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path)
+    return path
+
+
+@needs_ffmpeg
+def test_the_radar_is_found_by_its_still_frame_lines(tmp_path):
+    found = vertical.find_radar(radar_clip(tmp_path / 'radar.mp4'), FFMPEG, (960, 540), 6)
+    assert found is not None
+    x, y, w, h = found
+    assert abs(x - 2) <= 3 and abs(y - 1) <= 3 and abs(w - 198) <= 6 and abs(h - 150) <= 6, found
+    assert vertical.find_radar(radar_clip(tmp_path / 'plain.mp4', radar=False), FFMPEG, (960, 540), 6) is None
+
+
+@needs_ffmpeg
+def test_a_zoomed_copy_moves_the_radar_above_the_square(tmp_path):
+    src = radar_clip(tmp_path / 'reel.mp4', size=(1920, 1080))
+    work = tmp_path / 'work'
+    out = tmp_path / 'zoom.mp4'
+    vertical.convert(src, out, work, ComposeSettings(ffmpeg=FFMPEG), title='标题', layout='zoom')
+    info = probe(out, FFMPEG)
+    assert (info.width, info.height) == (1080, 1920)
+    rgb = frame(out, 4.0)
+    x, y, w, h = vertical.zoom_parts((1920, 1080), (5, 3, 396, 300))['radar_at']
+    inside = rgb[y + h // 2 - 10:y + h // 2 + 10, x + w // 2 - 10:x + w // 2 + 10].reshape(-1, 3).mean(axis=0)
+    assert inside[2] > inside[1] + 8 and inside.mean() < 80, inside    # the dark purple panel, moved up
+    assert abs(rgb[960, 540].mean() - 128) < 50                          # the grey square around the crosshair
