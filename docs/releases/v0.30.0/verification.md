@@ -34,3 +34,8 @@ MyMemory; neither service was called live. Glass, window frame and panel outline
 headless Edge with screenshots in both themes at 0, 40 and 80 percent; the sidebar
 renders within 2/255 per pixel of v0.29.0 at 1260x820. Not checked in the native
 WebView2 window. No CS2 or HLAE launch: behaviour in the real game is unverified.
+
+In-app update: the owner's installed copy went from 0.29.0 to 0.30.0 on 2026-12-08 at
+12:09 local time (update.log: 22 files replaced, 0 removed; app.log: 0.8 MB) and
+restarted as 0.30.0. A screen capture of its native window showed "PovForge 0.30.0"
+under the sidebar and the new title bar and panels; the app was not otherwise used.
