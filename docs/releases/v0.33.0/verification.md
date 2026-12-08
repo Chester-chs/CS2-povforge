@@ -34,3 +34,11 @@ choosing Through smoke changes the estimate. A part demo
 in a match restart (begin_new_match at tick 33123, after its last round) and the match is
 counted from the last restart, so it has no events to filter. Not checked: a recording made with a kill-type filter, and the
 page inside the WebView2 window. No CS2 or HLAE launch.
+
+In-app update: on 2026-12-08 at 20:55 local time the owner's installed copy, which was
+not running, was started as 0.32.0, found 0.33.0 on its own at start-up and showed
+"更新到 0.33.0" in the sidebar. The update was started from that button, in a browser tab
+on the app's local page, and went from 0.32.0 to 0.33.0 (update.log: 16 files replaced,
+0 removed). The app restarted as 0.33.0 with its native window, as the only PovForge
+process, and its page has the six kill-type chips. The update dialog showed the notes'
+"###" heading marks as written: `notesText` turns "- " into bullets but leaves headings.
