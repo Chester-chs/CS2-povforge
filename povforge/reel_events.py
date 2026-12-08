@@ -136,7 +136,7 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
             raise ValueError(f"Round {item.round} has no first-person events for the selected content mode.")
         solo = []
         for d in ds:
-            if item.mode=='duel' and item.weapons and not d.matches_weapons(item.weapons):
+            if item.mode=='duel' and item.filtered and not item.matches(d):
                 continue
             players = [item.steamid, item.opponent] if item.mode == "duel" else [item.steamid]
             for sid in players:
@@ -153,8 +153,8 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
                                        kill_ticks=prev.kill_ticks + kills)
                 else:
                     solo.append(view)
-        if item.weapons:
-            matching={d.tick for d in ds if d.attacker_steamid==item.steamid and d.matches_weapons(item.weapons)}
+        if item.filtered:
+            matching={d.tick for d in ds if d.attacker_steamid==item.steamid and item.matches(d)}
             solo=[v for v in solo if matching.intersection(v.kill_ticks)]
         if item.mode == "kill_events":
             # After the weapon filter: the cuts belong to the shots that reach the video.
@@ -193,7 +193,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
     else:
         sources, views = trial_views
     if not views:
-        raise ValueError('No first-person events match the selected weapon filter.')
+        raise ValueError('No first-person events match the selected weapon and kill type filter.')
     # The shots a kill-POV video opens and closes with reach further than the pace allows.
     opened, closed = (views[0], views[-1]) if trial_views is None and items[0].mode == "kill_events" else (None, None)
     grouped = {}

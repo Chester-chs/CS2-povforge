@@ -9,6 +9,13 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 
 
+# How a kill was made, as the demo records it: through smoke, without the scope, through
+# a wall, while the attacker was blinded, while the attacker was in the air, and from at
+# least LONG_RANGE metres. Over 755 kills of five pro demos, 8% were that far.
+KILL_TRAITS = ("smoke", "noscope", "wallbang", "blind", "air", "long")
+LONG_RANGE = 35.0
+
+
 @dataclass(frozen=True)
 class Player:
     steamid: str
@@ -31,6 +38,7 @@ class Death:
     headshot: bool = False
     utility_kind: str | None = None
     teamkill: bool | None = None
+    traits: tuple[str, ...] = ()      # from KILL_TRAITS, in that order
 
     def is_frag(self, sides: dict[str, int] | None = None) -> bool:
         if not self.attacker_steamid or self.attacker_steamid == self.victim_steamid:

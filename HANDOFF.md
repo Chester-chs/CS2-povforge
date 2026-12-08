@@ -1,8 +1,28 @@
 # POVForge handoff
 
-Last updated 2026-12-08, for v0.32.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-08, for v0.33.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.33.0 (2026-12-08)
+
+Kill types: `model.KILL_TRAITS` ("smoke", "noscope", "wallbang", "blind", "air", "long") on
+`Death.traits`, read by `demo.kill_traits` from the demoparser2 `player_death` fields
+thrusmoke, noscope, penetrated > 0, attackerblind, attackerinair and distance >= `LONG_RANGE`.
+35 m comes from 755 kills of five local pro demos: median 17.2 m, p90 33.1 m, p95 38.4 m, so it
+keeps the longest ~8%. `recording_details.VERSION` is 4 and every event has `traits`, so
+inspections saved by older versions are read again. `ReelItem.traits` (whitelisted, kept in
+KILL_TRAITS order), `ReelItem.filtered` and `ReelItem.matches(death)`: a kill passes when it
+uses a chosen weapon (if any are chosen) and has any chosen type (if any are chosen).
+`reel.run`, `reel_events.select_views` and `trial.reel_views` all use `matches`; the page has
+the same rule in `killPasses` (eventWindows, itemEvents, weaponMatch, the estimate and
+`musicPlanKey`), and `tests/test_kill_traits.py` runs the page code in node against the Python
+selection on the same events. Queue items, saved tasks, the reel spec and recording presets
+carry `traits`; coop sends none. Expanded rounds list the types after the weapon and headshot
+(`eventLabel`), and each type chip counts the players' own kills (`traitCounts`). Checked on a
+local full match (falcons-vs-100-thieves, Cache): 17 rounds, 121 events, the event types equal
+to those of the parsed kills. Part demos such as `...-p1.dem` that yield no rounds have no
+events, as before. Not done: no badge in the video for the kill type.
 
 ## New in v0.32.0 (2026-12-08)
 

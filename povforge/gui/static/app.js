@@ -25,7 +25,7 @@ document.addEventListener("alpine:init", () => {
     demoOrder: [], orderSave: Promise.resolve(), prefsWrite: Promise.resolve(), prefsSaves: 0, prefsSaving: 0, orderDrag: null, orderScrollFrame: 0, orderLanding: null,
     settingsOpen: false, settingsTab: 'appearance', appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
-    reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [] },
+    reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [], traits: [] },
     otherReel: null, coopDraft: null, matchBatch: null, batchSubmitting: false, inspectionQueue: Promise.resolve(),
     reelModes: [
       {value: 'kill_events', label: 'modeKills', help: 'modeKillsHelp', icon: 'crosshair'},
@@ -297,7 +297,8 @@ document.addEventListener("alpine:init", () => {
       try {
         await this.savePrefs();
         this.prefs=await this.post('/api/profiles/save',{name:this.profileName.trim(),
-          mode:this.reelOpen?this.reel.content:'match',weapons:this.reelOpen?(this.reel.weapons || []):[]});
+          mode:this.reelOpen?this.reel.content:'match',weapons:this.reelOpen?(this.reel.weapons || []):[],
+          traits:this.reelOpen && this.reel.content !== 'coop'?(this.reel.traits || []):[]});
         this.profileSelected=this.profileName.trim();this.profileName='';
         this.toast(this.lang==='zh'?'录制预设已保存':'Recording preset saved');
       } catch(e) {this.toast(e.message);}
@@ -312,7 +313,8 @@ document.addEventListener("alpine:init", () => {
         if(result.profile.mode==='match') this.openMatchMode();
         else {
           this.openReel(false,result.profile.mode);
-          this.reel.weapons=this.reel.content === 'coop' ? [] : result.profile.weapons || [];this.recompute();
+          this.reel.weapons=this.reel.content === 'coop' ? [] : result.profile.weapons || [];
+          this.reel.traits=this.reel.content === 'coop' ? [] : result.profile.traits || [];this.recompute();
         }
         this.recordChecks=null;
         this.toast(this.lang==='zh'?'预设已应用，请核对选手和内容':'Preset applied. Review the player and clips.');
@@ -407,7 +409,7 @@ document.addEventListener("alpine:init", () => {
     // Changes whenever the planned video does, so scores made for another plan are dropped.
     get musicPlanKey() {
       const r = this.reel;
-      return JSON.stringify([r.content, r.weapons || [], this.fx?.pace || "", r.items.map(i => i.key || [i.demo, i.steamid, i.round])]);
+      return JSON.stringify([r.content, r.weapons || [], r.traits || [], this.fx?.pace || "", r.items.map(i => i.key || [i.demo, i.steamid, i.round])]);
     },
     // Estimated from the plan before anything is recorded: the kills of the chosen
     // player, counted from the start of the main footage. Effects such as slow motion
@@ -913,7 +915,7 @@ document.addEventListener("alpine:init", () => {
         if (this.reel.content === 'coop') { this.coopDraft = this.reel; this.otherReel = null; }
         this.verticalTitle = "";
         this.reel = { title: "", titleEdited: false, mode: "same", content: "kills", steamid: this.player.steamid, items: [], reordered: false,
-                      sources: [{ path: this.demo.path, info: this.demo, loading: false, error: "", steamid: this.player.steamid }], weapons: [] };
+                      sources: [{ path: this.demo.path, info: this.demo, loading: false, error: "", steamid: this.player.steamid }], weapons: [], traits: [] };
       }
       if (fromMatch || this.reel.content !== content) this.setReelContent(content);
       this.libraryOpen = !fromMatch && !this.reel.sources.length;
@@ -1004,7 +1006,7 @@ document.addEventListener("alpine:init", () => {
       if (content === 'coop' && this.reel.content !== content) {
         this.otherReel = this.reel;
         this.reel = this.coopDraft || {...this.otherReel, title:'', titleEdited:false,
-          autoDirector:true, items:[], weapons:[], pendingSources:[], sources:this.otherReel.sources.map(x => ({...x, loading:false, error:""}))};
+          autoDirector:true, items:[], weapons:[], traits:[], pendingSources:[], sources:this.otherReel.sources.map(x => ({...x, loading:false, error:""}))};
       } else if (content !== 'coop' && this.reel.content === 'coop' && this.otherReel) {
         this.coopDraft = this.reel;
         this.reel = this.otherReel; this.otherReel = null;
@@ -1162,7 +1164,7 @@ document.addEventListener("alpine:init", () => {
                      clutch: c, score: k * 10 + hs + (c ? 25 * c : 0) });
         });
       }
-      if (this.reel.content === 'coop' || !this.reel.weapons?.length) return out;
+      if (this.reel.content === 'coop' || !this.killFiltered) return out;
       return out.map(item => {
         const events=this.itemEvents(item), kills=events.filter(e=>e.attacker===item.steamid && e.victim!==item.steamid);
         return {...item,k:item.mode==='duel'?events.length:kills.length,hs:kills.filter(e=>e.headshot).length,
@@ -1217,7 +1219,7 @@ document.addEventListener("alpine:init", () => {
           const events = candidates.filter(c => c.mode === "duel" || c.k > 0 || (c.mode === "kills_deaths" && c.died));
           this.reel.items = this.sortReelItems(kept.concat(events));
         } else {
-          const suggested = candidates.filter(c => this.reel.weapons?.length || c.k >= this.cutRules.highlight_kills || c.clutch >= 1);
+          const suggested = candidates.filter(c => this.killFiltered || c.k >= this.cutRules.highlight_kills || c.clutch >= 1);
           this.reel.items = this.addHighlights(kept, suggested, changed && this.reel.reordered);
         }
       }
@@ -1390,6 +1392,30 @@ document.addEventListener("alpine:init", () => {
       this.reel.weapons = this.allWeaponsSelected ? null : [];
       this.recompute();
     },
+    // The kill types the demos record (model.KILL_TRAITS). A kill passes the filters when it
+    // uses a chosen weapon and has one of the chosen types (ReelItem.matches); none chosen keeps all.
+    killTraits: ['smoke', 'noscope', 'wallbang', 'blind', 'air', 'long'],
+    get killFiltered() { return !!(this.reel.weapons?.length || this.reel.traits?.length); },
+    killPasses(e) {
+      const weapons = this.reel.weapons || [], traits = this.reel.traits || [];
+      return (!weapons.length || weapons.includes(e.weapon_filter) || weapons.includes(this.weaponKey(e.weapon)))
+        && (!traits.length || traits.some(t => (e.traits || []).includes(t)));
+    },
+    toggleTrait(trait) {
+      const current = this.reel.traits || [];
+      this.reel.traits = current.includes(trait) ? current.filter(t => t !== trait) : [...current, trait];
+      this.recompute();
+    },
+    // How many of the players' own kills in the chosen matches have each type.
+    get traitCounts() {
+      const counts = {};
+      for (const s of this.reel.sources) for (const e of s.info?.recording_details?.events || []) {
+        if (!e.pov || e.attacker === e.victim || !(e.attacker === this.srcPlayerId(s) || (this.reel.content === 'duel' && e.attacker === s.opponent))) continue;
+        for (const t of e.traits || []) counts[t] = (counts[t] || 0) + 1;
+      }
+      return counts;
+    },
+    traitNames(e) { return (e.traits || []).map(t => this.t('trait_' + t)); },
     toggleWeapon(weapon) {
       const current = this.reel.weapons || [];
       const next = current.includes(weapon) ? current.filter(w => w !== weapon) : [...current, weapon];
@@ -1432,7 +1458,7 @@ document.addEventListener("alpine:init", () => {
       options.delete('utility_damage');
       return [...options].sort().concat('utility_impact','utility_damage');
     },
-    weaponMatch(item) { return !this.weaponSelectionEmpty && (this.allWeaponsSelected || this.eventWindows(item).length > 0); },
+    weaponMatch(item) { return !this.weaponSelectionEmpty && ((this.allWeaponsSelected && !this.reel.traits?.length) || this.eventWindows(item).length > 0); },
     eventWindows(item, info = this.itemInfo(item), mode = this.reel.content) {
       if (mode !== 'match' && this.weaponSelectionEmpty) return [];
       const events = this.rawItemEvents(item,info,mode).slice().sort((a,b)=>a.time-b.time);
@@ -1446,10 +1472,8 @@ document.addEventListener("alpine:init", () => {
         if (mode !== 'duel' && prev && a <= prev.end) { prev.end=Math.max(b,prev.end);prev.events.push(e); }
         else windows.push({start:a,end:b,events:[e]});
       }
-      const selected=this.reel.weapons || [];
-      const shown = !selected.length ? windows : windows.filter(w => w.events.some(e =>
-        (mode === 'duel' || e.attacker === item.steamid) && e.attacker !== e.victim && e.pov &&
-        (selected.includes(e.weapon_filter) || selected.includes(this.weaponKey(e.weapon)))));
+      const shown = !this.killFiltered ? windows : windows.filter(w => w.events.some(e =>
+        (mode === 'duel' || e.attacker === item.steamid) && e.attacker !== e.victim && e.pov && this.killPasses(e)));
       if (mode === 'kill_events') {
         // After the weapon filter, as in reel_events.select_views: the cuts belong to the shots
         // that reach the video, and only the last shot of a round can run into the player's death.
@@ -1491,7 +1515,7 @@ document.addEventListener("alpine:init", () => {
         const info = this.itemInfo(item), details = info?.recording_details;
         if (!details) return null;
         let windows = this.eventWindows(item, info, mode);
-        if (mode === 'kills' && !windows.length && !this.reel.weapons?.length) {
+        if (mode === 'kills' && !windows.length && !this.killFiltered) {
           const duration = details.seconds[item.steamid]?.[item.round - 1] || 0;
           windows = [{ start: Math.max(0, duration - 8), end: duration, events: [] }];
         }
@@ -1507,7 +1531,7 @@ document.addEventListener("alpine:init", () => {
       return shots;
     },
     itemEvents(item, info = this.itemInfo(item), mode = this.reel.content) {
-      if (mode === 'match' || this.allWeaponsSelected) return this.rawItemEvents(item,info,mode);
+      if (mode === 'match' || (this.allWeaponsSelected && !this.reel.traits?.length)) return this.rawItemEvents(item,info,mode);
       return [...new Set(this.eventWindows(item,info,mode).flatMap(w => w.events))];
     },
     weaponSummary(item, info = this.itemInfo(item), mode = this.reel.content) {
@@ -1524,7 +1548,7 @@ document.addEventListener("alpine:init", () => {
     },
     eventLabel(e, info) {
       const name = sid => this.playerIn(info, sid)?.name || sid || (this.lang === 'zh' ? '环境' : 'World');
-      return `${this.clock(e.time)} · ${name(e.attacker)} → ${name(e.victim)} · ${this.eventWeaponName(e)}${e.headshot ? (this.lang === 'zh' ? ' · 爆头' : ' · HS') : ''}${e.posthumous ? (this.lang === 'zh' ? ' · 死亡后击杀' : ' · Posthumous') : ''}`;
+      return `${this.clock(e.time)} · ${name(e.attacker)} → ${name(e.victim)} · ${this.eventWeaponName(e)}${e.headshot ? (this.lang === 'zh' ? ' · 爆头' : ' · HS') : ''}${this.traitNames(e).map(t => ' · ' + t).join('')}${e.posthumous ? (this.lang === 'zh' ? ' · 死亡后击杀' : ' · Posthumous') : ''}`;
     },
     get matchEstimate() {
       const rs = this.customRounds ? this.chosenRounds : this.roundList, seconds = this.demo?.recording_details?.seconds?.[this.player?.steamid];
@@ -1596,6 +1620,7 @@ document.addEventListener("alpine:init", () => {
       const body = { title: this.reel.title.trim() || this.t(this.currentReelMode.label), summary: this.t("reelSummary", {matches:this.reelMatchCount, n:this.reel.items.length}),
                      items: this.reel.items.map(c => ({ demo: c.path, steamid: c.steamid, round: c.round, name: c.name,
                        mode: c.mode || "kills", opponent: c.opponent || "", weapons: this.reel.weapons || [],
+                       traits: c.mode === 'coop' ? [] : this.reel.traits || [],
                        ...(c.mode === 'coop' ? {teammate:c.teammate, teammate_name:c.teammate_name, switches:c.switches,
                          auto_director:!!c.auto_director} : {}) })), effects };
       if (trial) body.trial = true;

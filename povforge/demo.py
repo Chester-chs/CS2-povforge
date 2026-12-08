@@ -21,7 +21,7 @@ import tempfile
 import numpy as np
 import pandas as pd
 
-from .model import Death, Player, Round
+from .model import KILL_TRAITS, LONG_RANGE, Death, Player, Round
 from .planner import build_rounds
 
 DEFAULT_TICKRATE = 64.0
@@ -225,6 +225,14 @@ def _event_ticks(parser, name: str) -> list[int]:
     return [int(t) for t in df["tick"].tolist()]
 
 
+def kill_traits(row: dict) -> tuple[str, ...]:
+    """The KILL_TRAITS of one player_death row; missing fields count as no."""
+    found = {"smoke": _flag(row.get("thrusmoke")), "noscope": _flag(row.get("noscope")),
+             "wallbang": _int(row.get("penetrated")) > 0, "blind": _flag(row.get("attackerblind")),
+             "air": _flag(row.get("attackerinair")), "long": _float(row.get("distance")) >= LONG_RANGE}
+    return tuple(t for t in KILL_TRAITS if found[t])
+
+
 def _read_deaths(parser) -> list[Death]:
     try:
         frame = parser.parse_event("player_death", player=["team_num"])
@@ -244,7 +252,7 @@ def _read_deaths(parser) -> list[Death]:
             friendly = (a == b and attacker != victim) if a in (2, 3) and b in (2, 3) else None
             deaths.append(Death(int(row["tick"]), victim, attacker,
                                 row.get("weapon") if isinstance(row.get("weapon"), str) else None,
-                                _flag(row.get("headshot")), teamkill=friendly))
+                                _flag(row.get("headshot")), teamkill=friendly, traits=kill_traits(row)))
 
     ambiguous = [i for i, death in enumerate(deaths) if death.weapon_filter is None]
     if not ambiguous:

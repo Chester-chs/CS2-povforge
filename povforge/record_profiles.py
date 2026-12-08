@@ -20,9 +20,9 @@ def normalize(row):
     fps = options.get('record_fps', 60)
     if type(fps) is not int or fps not in RATES:
         raise ValueError('Invalid recording frame rate.')
-    weapons = list(ReelItem(demo='profile', steamid='profile', round=1,
-                            weapons=row.get('weapons', [])).weapons)
-    return {'name': name.strip(), 'mode': row['mode'], 'weapons': weapons,
+    item = ReelItem(demo='profile', steamid='profile', round=1, weapons=row.get('weapons', []),
+                    traits=row.get('traits', []))
+    return {'name': name.strip(), 'mode': row['mode'], 'weapons': list(item.weapons), 'traits': list(item.traits),
             'options': {'record_fps': fps, **{k: options[k] for k in FLAGS if type(options.get(k)) is bool}}}
 
 
@@ -38,8 +38,8 @@ def saved(prefs):
     return rows
 
 
-def save(prefs, name, mode, weapons):
-    row = normalize({'name': name, 'mode': mode, 'weapons': weapons,
+def save(prefs, name, mode, weapons, traits=()):
+    row = normalize({'name': name, 'mode': mode, 'weapons': weapons, 'traits': traits,
                      'options': {k: prefs[k] for k in ('record_fps', *FLAGS) if k in prefs}})
     rows = [r for r in saved(prefs) if r['name'] != row['name']]
     if len(rows) >= 20:

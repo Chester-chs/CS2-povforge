@@ -93,19 +93,19 @@ def reel_views(items, sources, *, load=None, seconds=SECONDS):
                    {d.attacker_steamid, d.victim_steamid} == {item.steamid, item.opponent}]
         else:
             own = [d for d in own if d.attacker_steamid == item.steamid]
-        hit = next((d for d in own if not item.weapons or d.matches_weapons(item.weapons)), None)
+        hit = next((d for d in own if not item.filtered or item.matches(d)), None)
         if hit:
             targets = [item.steamid, item.opponent] if item.mode == 'duel' else [item.steamid]
             return ([_view(data, item.demo, r, sid, hit.tick, seconds=seconds / len(targets), sides=side)
                      for sid in targets], hit.tick)
-        if fallback is None and not item.weapons and item.mode in ('kills', 'kills_deaths'):
+        if fallback is None and not item.filtered and item.mode in ('kills', 'kills_deaths'):
             death = next((d for d in events if d.victim_steamid == item.steamid), None)
             if death or item.mode == 'kills':
                 focus = death.tick if death else r.freeze_end_tick
                 fallback = [_view(data, item.demo, r, item.steamid, focus, seconds=seconds, sides=side)], focus
     if fallback:
         return fallback
-    raise ValueError('所选回合和武器没有可试录的事件。 No matching event for the trial.')
+    raise ValueError('所选回合、武器和击杀类型没有可试录的事件。 No matching event for the trial.')
 
 
 def clutch_pieces(pieces, sources, fps):

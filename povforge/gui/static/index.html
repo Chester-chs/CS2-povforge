@@ -636,6 +636,16 @@
       </div>
       <p class="hint" x-show="weaponSelectionEmpty" x-text="lang === 'zh' ? '尚未选择。请选择武器、道具或「全部武器」。' : 'Select a weapon, a utility type, or All weapons.'"></p>
       <p class="hint" x-show="!weaponSelectionEmpty" x-text="lang === 'zh' ? '道具砸死指投掷物直接命中，道具击杀指爆炸或燃烧致死。混合武器连杀会完整保留。' : 'Grenade impact means a direct hit. Utility damage means an explosion or fire. Mixed-weapon streaks stay together.'"></p>
+      <div class="trait-filter">
+        <span class="trait-label" x-text="t('killTypes')"></span>
+        <div class="weapon-choices">
+          <template x-for="trait in killTraits" :key="trait">
+            <button type="button" class="weapon-choice" :data-trait="trait" :aria-pressed="!!reel.traits?.includes(trait)" @click="toggleTrait(trait)">
+              <span x-text="t('trait_' + trait)"></span><small class="num trait-count" x-text="traitCounts[trait] || 0"></small></button>
+          </template>
+        </div>
+        <p class="hint" x-text="t('killTypesHelp')"></p>
+      </div>
     </fieldset>
     <div class="group-title with-control" x-show="reel.content !== 'coop'">
       <h3 x-text="t('reelItems')"></h3>

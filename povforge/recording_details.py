@@ -3,7 +3,7 @@ from .demo import event_round_end
 from .planner import plan_segments
 from .reel_events import first_person_kills
 
-VERSION = 3
+VERSION = 4      # v4 adds the kill traits (model.KILL_TRAITS)
 
 
 def build(demo):
@@ -19,6 +19,7 @@ def build(demo):
                 'attacker': d.attacker_steamid, 'victim': d.victim_steamid,
                 'weapon': d.weapon or '', 'weapon_filter': d.weapon_filter,
                 'headshot': bool(d.headshot), 'teamkill': bool(d.teamkill), 'pov': d in supported,
+                'traits': list(d.traits),
                 'posthumous': d.is_frag() and d not in supported})
     seconds = {}
     for p in demo.players:

@@ -29,7 +29,7 @@ from .extras import _cut, kill_windows
 from .hlae import actual_starts, clip_id
 from .media import probe
 from . import pipeline
-from .model import Plan
+from .model import KILL_TRAITS, Plan
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,7 @@ class ReelItem:
     teammate: str = ""
     switches: tuple[tuple[int, str], ...] = ()
     auto_director: bool = False
+    traits: tuple[str, ...] = ()      # kill types to keep (model.KILL_TRAITS); none = every kill
 
     def __post_init__(self):
         if not isinstance(self.weapons,(list,tuple)) or len(self.weapons)>100:
@@ -54,6 +55,10 @@ class ReelItem:
             if not re.fullmatch(r'[a-z0-9_]{1,48}',weapon): raise ValueError('Invalid weapon filter.')
             values.append(weapon)
         object.__setattr__(self,'weapons',tuple(sorted(set(values))))
+        if (not isinstance(self.traits, (list, tuple)) or len(self.traits) > 100
+                or any(t not in KILL_TRAITS for t in self.traits)):
+            raise ValueError('Invalid kill type filter.')
+        object.__setattr__(self, 'traits', tuple(t for t in KILL_TRAITS if t in self.traits))
         if self.mode not in {"kills", "kill_events", "kills_deaths", "duel", "coop"}:
             raise ValueError("Unknown reel content mode.")
         if self.round < 1 or not self.steamid or not self.demo:
@@ -77,12 +82,22 @@ class ReelItem:
             cuts.append(tuple(cut))
         object.__setattr__(self, "switches", tuple(cuts))
 
+    @property
+    def filtered(self) -> bool:
+        return bool(self.weapons or self.traits)
+
+    def matches(self, death) -> bool:
+        """A kill passes when it uses a chosen weapon and has one of the chosen kill types."""
+        return ((not self.weapons or death.matches_weapons(self.weapons))
+                and (not self.traits or any(t in death.traits for t in self.traits)))
+
 
 def load_spec(path: Path) -> tuple[str, list[ReelItem]]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     items = [ReelItem(str(i["demo"]), str(i["steamid"]), int(i["round"]),
                       str(i.get("mode", "kills")), str(i.get("opponent", "")), i.get('weapons',()),
-                      i.get("teammate", ""), i.get("switches", ()), i.get("auto_director", False))
+                      i.get("teammate", ""), i.get("switches", ()), i.get("auto_director", False),
+                      i.get("traits", ()))
              for i in data.get("items", [])]
     if not items:
         raise ValueError("The highlight reel has no rounds.")
@@ -150,20 +165,20 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
     if any(it.mode != "kills" for it in items):
         from .reel_events import run_events
         return run_events(cfg, title, items, placeholder, fx)
-    if any(it.weapons for it in items):
+    if any(it.filtered for it in items):
         from .reel_events import load_sources, first_person_kills
         from .demo import event_round_end
         sources=load_sources(cfg,items)
         def matches(item):
-            if not item.weapons: return True
+            if not item.filtered: return True
             data,_=sources[item.demo]
             r=next((r for r in data.rounds if r.number==item.round),None)
             if r is None: return False
             deaths=[d for d in data.deaths if r.freeze_end_tick<=d.tick<event_round_end(data,r)]
-            return any(d.attacker_steamid==item.steamid and d.matches_weapons(item.weapons)
+            return any(d.attacker_steamid==item.steamid and item.matches(d)
                        for d in first_person_kills(deaths))
         items=[it for it in items if matches(it)]
-        if not items: raise ValueError('No kills match the selected weapon filter.')
+        if not items: raise ValueError('No kills match the selected weapon and kill type filter.')
     h = cfg.highlights
     fx = effects.normalize(fx)
     pace = effects.pace_seconds(fx, h.before, h.after)

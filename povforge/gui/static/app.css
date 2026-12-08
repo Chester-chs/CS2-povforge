@@ -879,6 +879,9 @@ body .sheet, .popup-preview { border-radius: var(--popup-radius, 14px); }
 .weapon-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; clear: both; }
 .weapon-choice { display: inline-flex; gap: 5px; align-items: center; min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: 9px; background: var(--fill); color: var(--label); font: inherit; cursor: pointer; }
 .weapon-choice:hover { border-color: var(--accent); }
+.trait-filter { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--separator); }
+.trait-filter .trait-label { display: block; margin-bottom: 10px; font-weight: 600; }
+.weapon-choice .trait-count { color: var(--label-2); font-weight: 400; }
 .weapon-choice[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--fill)); font-weight: 600; }
 .weapon-choice[aria-pressed="true"]::before { content: "✓" / ""; }
 .weapon-filter .hint { margin-top: 12px; }

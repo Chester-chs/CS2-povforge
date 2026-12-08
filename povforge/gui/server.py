@@ -1111,12 +1111,12 @@ class Queue:
         for source in items:
             fields = {"demo": str(source["demo"]), "steamid": str(source["steamid"]), "round": int(source["round"]),
                       "mode": str(source.get("mode", "kills")), "opponent": str(source.get("opponent", "")),
-                      "weapons": source.get("weapons", [])}
+                      "weapons": source.get("weapons", []), "traits": source.get("traits", [])}
             if fields["mode"] == "coop":
                 fields.update(teammate=source.get("teammate", ""), switches=source.get("switches", []),
                               auto_director=source.get("auto_director", False))
             validated = ReelItem(**fields)
-            fields["weapons"] = list(validated.weapons)
+            fields["weapons"], fields["traits"] = list(validated.weapons), list(validated.traits)
             if validated.mode == "coop":
                 fields["switches"] = [list(cut) for cut in validated.switches]
                 fields["teammate_name"] = str(source.get("teammate_name") or "")[:160]
@@ -1704,7 +1704,8 @@ def make_handler(app: App):
                     try:
                         selected = None
                         if url.path == '/api/profiles/save':
-                            record_profiles.save(updated,b.get('name'),b.get('mode'),b.get('weapons',[]))
+                            record_profiles.save(updated,b.get('name'),b.get('mode'),b.get('weapons',[]),
+                                                 b.get('traits',[]))
                         elif url.path == '/api/profiles/apply':
                             selected = record_profiles.apply(updated,b.get('name'))
                         elif url.path == '/api/profiles/remove':
