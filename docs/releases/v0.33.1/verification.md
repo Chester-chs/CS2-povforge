@@ -26,3 +26,14 @@ heading as a plain line, then all five bullets. updater.latest_release() run fro
 source gets the v0.33.1 notes whole, from the first Chinese bullet to the end of the
 English one. Not checked: an installed 0.33.1 showing a later release with headings,
 which needs that later release. No CS2 or HLAE launch.
+
+In-app update: on 2026-12-08 at 23:26 local time the owner's installed copy had been
+running as 0.33.0 since 20:55, before 0.33.1 was published, and showed no update, so
+"检查更新" was used in a browser tab on the app's local page. The sheet read
+"PovForge 0.33.1 可以更新了" and, in Chinese, showed the one Chinese bullet with no
+heading marks. The 0.33.0 server still passed the title line "## PovForge v0.33.1"
+through, so in English that sheet would have shown the line above the English bullet.
+The update went from 0.33.0 to 0.33.1 (update.log: 5 files replaced, 0 removed). The app
+restarted as 0.33.1 with its native window, as the only PovForge process; its page
+reports 0.33.1 and still has the six kill-type chips, and "检查更新" now says 0.33.1 is
+the latest version.
