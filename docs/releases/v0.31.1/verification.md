@@ -32,6 +32,12 @@ settings saved one request at a time).
 Checks: tests/test_single_instance.py with a real mutex and a minimized tkinter window
 that comes back; the app started from source twice with a separate state folder, where
 the second start exited in under a second and the first window became the foreground
-window; tests/test_prefs_saves.py answering two waiting saves newest-first. Not checked:
-a second start of the installed app after updating to this version, and the in-app
-update itself. No CS2 or HLAE launch.
+window; tests/test_prefs_saves.py answering two waiting saves newest-first. No CS2 or HLAE launch.
+
+In-app update: on 2026-12-08 at 17:12 local time the owner's installed copy went from
+0.31.0 to 0.31.1 (update.log: 7 files replaced, 0 removed) and restarted as 0.31.1. The
+update was started from the app's own dialog, opened in a browser tab on the app's
+local page because another session held the screen. Then, with its window minimized,
+PovForge.exe was started again: that second start exited after 0.4 s, app.log says
+"PovForge is already open: showing its window.", the first window was restored and
+became the foreground window, and only one PovForge process was running.
