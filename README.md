@@ -205,6 +205,7 @@ POVForge temporarily applies recording settings. Before starting CS2, it backs u
 - **Reference link fails:** save the video yourself if permitted, then select the local file.
 - **Low disk space** can be reclaimed by cleaning recording plans, positions, inputs and raw takes. Saved match-list analysis and published videos' round, kill, death and replay markers remain available. Recording again rebuilds the footage. Store your original demos outside the work-files directory.
 - **A compressed demo is refused:** `.dem.gz`, `.dem.bz2` and `.dem.zst` files that would unpack to more than 8 GB are not CS2 demos and are not unpacked, so a damaged or hostile file cannot fill the disk.
+- **Starting PovForge again:** when PovForge is already open, starting it again brings the open window to the front, restored if it was minimized, instead of starting a second copy. Two copies would both watch the matchmaking downloads folder and both run the recording queue. If its window is closed but it is still finishing a recording in the background, its page opens again.
 - **Updates:** use **Check for updates**, or install a newer `PovForge-Setup.exe` over the existing installation. A downloaded installer runs only after it matches the checksum published with the release (`SHA256SUMS.txt`, also readable when GitHub's API is not). If no checksum can be read, the app opens the release page instead, where you can download the installer yourself. Uninstall through Windows Settings → Apps.
 
 ## Optional: source installation and command line

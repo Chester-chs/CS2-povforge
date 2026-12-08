@@ -2159,10 +2159,27 @@ NO_THROTTLE = ["--disable-background-timer-throttling", "--disable-renderer-back
 
 
 def main(port: int = 0, open_browser: bool = True) -> None:
+    instance = None
+    if open_browser:
+        # A second copy would watch the same matchmaking folder and run the same queue.
+        from .single_instance import Instance
+        instance = Instance(app_dir())
+        if not instance.first:
+            print("PovForge is already open: showing its window.", flush=True)
+            if not instance.show_running():
+                url = instance.running_url()
+                if url:
+                    open_window(url)
+                else:
+                    instance.tell_running()
+            instance.close()
+            return
     app = App()
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"PovForge is running at {url} (close this window to quit)", flush=True)
+    if instance is not None:
+        instance.remember(url)
     native = None
     if open_browser:
         from .native_window import create
@@ -2216,3 +2233,6 @@ def main(port: int = 0, open_browser: bool = True) -> None:
         app.checker.close()
         if auto is not None:
             auto.close()
+        if instance is not None:
+            instance.forget()
+            instance.close()

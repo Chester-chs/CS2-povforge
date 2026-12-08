@@ -1,8 +1,25 @@
 # POVForge handoff
 
-Last updated 2026-12-08, for v0.31.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-08, for v0.31.1. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.31.1 (2026-12-08)
+
+One PovForge per state folder (povforge/gui/single_instance.py). Starting the app while it
+runs used to start a second copy; on 2026-12-08 that happened three times on the owner's PC
+(once the second copy fell back to an Edge window because WebView2 was busy). Two copies would
+both watch the matchmaking folder and run the queue. `server.main` now takes the mutex
+`Local\PovForge-<sha256 of the state folder>` before `App()` when it opens a window; the server
+without a window (`open_browser=False`, tests) is never held back. A second start finds the
+running window by its exact title and by the program file of its process (`_this_program`, not
+`sys.executable`, because a venv's python.exe runs the interpreter as a child), restores and
+raises it, and exits. A copy without such a window (Edge fallback, or still finishing a job
+after its window closed) gets `open_window` onto the page saved in `<state>/instance.json`;
+otherwise a message box says it is open. The self-updater waits for the old process before
+relaunching, so the mutex is free by then. Checked with tests (real mutex, a minimized tkinter
+window restored) and by starting the app from source twice with a separate state folder: the
+second start exited in under a second and the first window became the foreground window.
 
 ## New in v0.31.0 (2026-12-08)
 

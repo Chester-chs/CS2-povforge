@@ -1,0 +1,130 @@
+"""Starting PovForge twice brings the open window back (povforge/gui/single_instance.py)."""
+import json
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+
+from povforge.gui import server, single_instance
+from povforge.gui.single_instance import Instance
+
+windows_only = pytest.mark.skipif(sys.platform != 'win32', reason='Windows mutex and windows')
+
+
+@windows_only
+def test_only_the_first_copy_of_a_state_folder_is_first(tmp_path):
+    a = Instance(tmp_path / 'one')
+    b = Instance(tmp_path / 'one')
+    c = Instance(tmp_path / 'other')
+    try:
+        assert a.first and not b.first and c.first
+    finally:
+        for i in (a, b, c):
+            i.close()
+    again = Instance(tmp_path / 'one')       # gone with the copies that held it
+    try:
+        assert again.first
+    finally:
+        again.close()
+
+
+@windows_only
+def test_the_running_page_is_only_trusted_from_a_live_copy_of_this_program(tmp_path):
+    first = Instance(tmp_path)
+    try:
+        first.remember('http://127.0.0.1:4757/')
+        assert json.loads(first.file.read_text(encoding='utf-8')) == {'pid': os.getpid(), 'url': 'http://127.0.0.1:4757/'}
+        assert first.running_url() == ''                     # this process is not "another copy"
+        # The interpreter this test runs in, as the program file another copy would run.
+        other = subprocess.Popen([single_instance._this_program(), '-c', 'import time; time.sleep(30)'])
+        try:
+            first.file.write_text(json.dumps({'pid': other.pid, 'url': 'http://127.0.0.1:4757/'}), encoding='utf-8')
+            assert first.running_url() == 'http://127.0.0.1:4757/'
+            for bad in ({'pid': other.pid, 'url': 'https://example.org/'}, {'pid': str(other.pid), 'url': 'x'}, []):
+                first.file.write_text(json.dumps(bad), encoding='utf-8')
+                assert first.running_url() == ''
+        finally:
+            other.kill()
+            other.wait()
+        first.file.write_text(json.dumps({'pid': other.pid, 'url': 'http://127.0.0.1:4757/'}), encoding='utf-8')
+        assert first.running_url() == ''                     # that copy has ended
+        first.file.write_text(json.dumps({'pid': os.getpid(), 'url': 'http://127.0.0.1:4757/'}), encoding='utf-8')
+        first.forget()
+        assert not first.file.exists()
+    finally:
+        first.close()
+
+
+@windows_only
+def test_the_minimized_window_of_the_running_copy_comes_back(tmp_path):
+    base = single_instance._this_program()
+    code = ("import tkinter as tk; root = tk.Tk(); root.title('PovForge'); root.geometry('320x200');"
+            "root.update(); root.iconify(); root.update(); print('ready', flush=True); root.after(20000, root.destroy);"
+            "root.mainloop()")
+    try:
+        copy = subprocess.Popen([base, '-c', code], stdout=subprocess.PIPE, text=True)
+    except OSError:
+        pytest.skip('Python without tkinter')
+    try:
+        if copy.stdout.readline().strip() != 'ready':
+            pytest.skip('tkinter could not open a window')
+        deadline = time.monotonic() + 5
+        while not single_instance.windows() and time.monotonic() < deadline:
+            time.sleep(.1)
+        [hwnd] = single_instance.windows()
+        user32 = single_instance._api()[1]
+        assert user32.IsIconic(hwnd)
+        assert Instance(tmp_path).show_running(wait=3)
+        deadline = time.monotonic() + 3
+        while user32.IsIconic(hwnd) and time.monotonic() < deadline:
+            time.sleep(.05)
+        assert not user32.IsIconic(hwnd)
+        # Another program's window with the same title is never taken for PovForge.
+        assert single_instance.windows(program=r'C:\Windows\explorer.exe') == []
+    finally:
+        copy.kill()
+        copy.wait()
+
+
+class FakeInstance:
+    shown, url, told = True, '', []
+
+    def __init__(self, state):
+        self.first = False
+        self.closed = False
+
+    def show_running(self, wait=12.0):
+        return FakeInstance.shown
+
+    def running_url(self):
+        return FakeInstance.url
+
+    def tell_running(self):
+        FakeInstance.told.append(True)
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize('shown,url,expected', [
+    (True, '', ([], [])),                                       # the window came back
+    (False, 'http://127.0.0.1:4757/', (['http://127.0.0.1:4757/'], [])),   # a window onto its page
+    (False, '', ([], [True])),                                  # nothing to show: say it runs
+])
+def test_a_second_start_shows_the_first_copy_and_starts_nothing(monkeypatch, shown, url, expected):
+    FakeInstance.shown, FakeInstance.url, FakeInstance.told = shown, url, []
+    opened = []
+    monkeypatch.setattr(single_instance, 'Instance', FakeInstance)
+    monkeypatch.setattr(server, 'open_window', lambda u: opened.append(u))
+    monkeypatch.setattr(server, 'App', lambda: pytest.fail('a second copy must not start'))
+    server.main(0)
+    assert (opened, FakeInstance.told) == expected
+
+
+def test_a_server_without_a_window_is_never_held_back(monkeypatch):
+    monkeypatch.setattr(single_instance, 'Instance', lambda state: pytest.fail('no window, no guard'))
+    monkeypatch.setattr(server, 'App', lambda: (_ for _ in ()).throw(RuntimeError('started')))
+    with pytest.raises(RuntimeError, match='started'):
+        server.main(0, open_browser=False)
