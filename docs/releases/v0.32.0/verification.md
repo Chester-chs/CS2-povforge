@@ -31,5 +31,10 @@ with the zoomed layout in the scratch folder and looked at: title and maps/kills
 the radar on the left and the framed kill feed on the right of the row above the
 square, the team bar, health and ammo in the square. The page's format section was
 checked in headless Edge. Not checked: a player whose radar scale differs a lot from
-these two, the page inside the WebView2 window, and the in-app update to this version.
-No CS2 or HLAE launch.
+these two, and the page inside the WebView2 window. No CS2 or HLAE launch.
+
+In-app update: on 2026-12-08 at 18:23 local time the owner's installed copy, started as
+0.31.1, found 0.32.0 on its own at start-up and showed "更新到 0.32.0" in the sidebar. The
+update was started from that button, in a browser tab on the app's local page, and went
+from 0.31.1 to 0.32.0 (update.log: 14 files replaced, 0 removed). The app restarted as
+0.32.0 with its native window, as the only PovForge process.
