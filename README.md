@@ -122,6 +122,16 @@ Open **Video library → Edit**, or choose a local video with **Open movie to ed
 
 Under **Intro & music**, drop a scoreboard image and set its duration. Add local songs in order and set each song's start on the movie clock, its offset within the song, and its volume. Use **Preview switch** to hear a change together with game sound. For an older mixed soundtrack, you can supply a separately saved gameplay track. **Export a new MP4** saves a copy alongside the original and adjusts its event navigation.
 
+### Vertical videos (9:16)
+
+**Video format** on the reel page offers **Landscape 16:9** (the default, as before), **Vertical 9:16** or **Both**. The vertical video is 1080×1920 for phone apps: the whole game picture, HUD and radar included, is scaled down into the middle, never enlarged or cropped, and a blurred, darkened copy of the same picture fills the space above and below. A title sits above the picture: the reel's name unless you type one under **Vertical title**. With **Show the maps and kills under the title**, a second line gives the maps and the video's kills, such as `Dust2 · 4 kills`. Lyrics, when added, sit below the picture, above the area where phone apps put their own captions.
+
+- **Vertical 9:16** keeps only the vertical file, named with `(vertical)`, without cinema bars. **Both** makes the landscape video and then `name (vertical).mp4` beside it. Both are in the video library, and the finished job gets a **Play vertical video** button.
+- The vertical video keeps the kill and cut markers of the landscape one, so you can jump to kills and review cuts in the library. Its cuts can be moved earlier but not later, because the original recordings are landscape.
+- The vertical video is encoded once more, taking about 1–2 times its length. Recording is unchanged, and so are the CS2 and HLAE settings.
+- With **Both**, a trial recording makes only the vertical sample, so the new layout can be checked first. Automatic matchmaking recordings use the format chosen here.
+- Existing videos can be converted too: open one under **Video library → Edit**, switch **Format** at the bottom to **Vertical 9:16**, change the title if you like, and press **Export a new MP4** to get `name (vertical).mp4`. Music and lyrics are placed for the vertical frame, and **Preview switch** and **Preview lyrics** show the vertical picture. Lyrics already burnt into an older video stay inside the picture.
+
 ### Lyrics and translation
 
 Choose a song in the reel's **Music** section or in **Intro & music** on an existing movie. Select **Add lyrics**. Import a timed LRC, paste lines such as `[00:12.50]The road ahead | 前方的路`, or use **Find lyrics online** and select the matching track length. You can also give the two languages the same timestamp on separate lines. Choose **Translate missing lines** for English lyrics, check the wording, then **Apply lyrics**. Chinese lyrics need no translation. In the movie editor, **Preview lyrics** plays a short excerpt with the captions.

@@ -282,7 +282,8 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
         order = reel._camera_order(cfg, title, items, windows, contexts, fx, placeholder, demo_sources=sources,
                                    ordered_spans=[((v.demo, v.steamid, v.round), spans[v]) for v in views],
                                    **trial_camera)
-        return reel._plain_join(cfg, title, order) if effects.is_plain(fx) else reel._with_effects(cfg, title, order, fx)
+        return (reel._formats(cfg, reel._plain_join(cfg, title, order), fx, title) if effects.is_plain(fx)
+                else reel._with_effects(cfg, title, order, fx))
     finally:
         for folder in ('camera pieces', 'reel pieces'):
             shutil.rmtree(work / folder / safe_filename(title), ignore_errors=True)

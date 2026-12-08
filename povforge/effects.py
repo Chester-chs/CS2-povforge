@@ -29,6 +29,7 @@ from pathlib import Path
 from .compose import AUDIO_RATE, ComposeSettings, concat_line
 from .media import ffprobe_for, probe
 from .camera import normalize_camera
+from .vertical import ASPECTS, SUB_MAX, TITLE_MAX, clean_text
 from .cut_rules import PACES     # pace name -> seconds (before, after); None = the settings
 
 # --- the choices ----------------------------------------------------------------
@@ -75,6 +76,8 @@ DEFAULTS: dict = {
     "lyrics": "",
     "pace": "normal",
     "camera": normalize_camera(None),
+    # Output format (vertical.py): landscape only, vertical only, or both files.
+    "aspect": "landscape", "vertical_title": "", "vertical_sub": "",
 }
 
 # Looks are not made up here: the app only offers "no effects" and the styles the
@@ -103,6 +106,9 @@ def normalize(fx: dict | None) -> dict:
     out["grade"] = pick("grade", GRADES)
     out["kill_scope"], out["game_audio"] = pick("kill_scope", KILL_SCOPES), pick("game_audio", GAME_AUDIO)
     out["pace"] = pick("pace", PACES)
+    out["aspect"] = pick("aspect", ASPECTS)
+    out["vertical_title"] = clean_text(out["vertical_title"], TITLE_MAX)
+    out["vertical_sub"] = clean_text(out["vertical_sub"], SUB_MAX)
     out["camera"] = normalize_camera(out["camera"])
     out["transitions"] = {str(int(k)): v for k, v in dict(out["transitions"] or {}).items()
                           if str(k).lstrip("-").isdigit() and v in TRANSITIONS}
@@ -124,6 +130,8 @@ def normalize(fx: dict | None) -> dict:
                           if isinstance(gm, dict) else None)
     if out["grade"] == "match" and not out["grade_match"]:
         out["grade"] = "none"
+    if out["aspect"] == "portrait":
+        out["letterbox"] = False     # the vertical frame already has room above and below
     return out
 
 
@@ -131,7 +139,8 @@ def for_event_reel(fx: dict | None) -> dict:
     """Event modes expose audio and victim replays, without hidden highlight styles."""
     source = normalize(fx)
     return normalize({k: source[k] for k in (
-        "camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter")})
+        "camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter",
+        "aspect", "vertical_title", "vertical_sub")})
 
 
 class MissingMusic(ValueError, FileNotFoundError):
@@ -158,6 +167,9 @@ def is_plain(fx: dict | None) -> bool:
     """Nothing chosen (the pace aside): the reel is joined the quick way, as before."""
     fx = normalize(fx)
     fx["pace"] = DEFAULTS["pace"]
+    # The format is made from the finished picture: it never needs the effects path.
+    for k in ("aspect", "vertical_title", "vertical_sub"):
+        fx[k] = DEFAULTS[k]
     if not fx["music"]:
         fx["music_sync"] = False
     camera = fx["camera"]
@@ -583,8 +595,12 @@ def boundary_kind(fx: dict, index: int) -> str:
 
 def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[int, int], fps: int,
           s: ComposeSettings, title: str = "", source_stats: dict | None = None, source_root: Path | None = None,
-          source_events: dict | None = None) -> Path:
-    """Put the reel together with its effects into ``out``."""
+          source_events: dict | None = None, vertical_out: Path | None = None) -> Path:
+    """Put the reel together with its effects into ``out``.
+
+    ``out`` is vertical when only the vertical format was chosen. With both formats,
+    ``out`` is the landscape video and ``vertical_out`` receives the vertical one.
+    """
     from .media import bounded_size, bounded_fps
     size, fps = bounded_size(*size), bounded_fps(fps)
     fx = normalize(fx)
@@ -684,24 +700,35 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
     mix_sound(rendered, crossings, fx, total, sound, s)
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    mux = ["-c", "copy"]
+    lines = []
     if fx["lyrics"] and fx["music_volume"]:
         from . import lyrics
         from .movie_edit import audio_duration
         lines = lyrics.timeline(fx["lyrics"], start=0, end=total, offset=fx["music_start"],
                                 loop=audio_duration(Path(fx["music"]), s.ffmpeg))
-        subtitle = lyrics.ass_filter(lines, work, size, letterbox=fx["letterbox"])
-        if subtitle:
-            _log("Effects: adding timed lyrics ...")
-            mux = ["-vf", subtitle, *video_args(s), "-c:a", "copy"]
-    _run([s.ffmpeg, "-y", "-loglevel", "error", "-i", str(picture), "-i", str(sound), "-map", "0:v", "-map", "1:a",
-          *mux, "-movflags", "+faststart", str(out)])
+    aspect = fx["aspect"]
+    if aspect != "portrait":
+        mux = ["-c", "copy"]
+        if lines:
+            subtitle = lyrics.ass_filter(lines, work, size, letterbox=fx["letterbox"])
+            if subtitle:
+                _log("Effects: adding timed lyrics ...")
+                mux = ["-vf", subtitle, *video_args(s), "-c:a", "copy"]
+        _run([s.ffmpeg, "-y", "-loglevel", "error", "-i", str(picture), "-i", str(sound), "-map", "0:v",
+              "-map", "1:a", *mux, "-movflags", "+faststart", str(out)])
+    portrait = out if aspect == "portrait" else vertical_out if aspect == "both" else None
+    if portrait is not None:
+        from . import vertical
+        _log("Effects: making the vertical video ...")
+        vertical.encode(picture, sound, portrait, work, size, total, s,
+                        title=fx["vertical_title"] or title, sub=fx["vertical_sub"], lines=lines)
     from . import cut_review, video_index
     durations = [r.seconds for r in rendered]
     markers = [moments[v].events if kind == 'moment' else [] for kind, v in seq]
-    cuts = cut_review.joins(durations, markers, crossings)
+    cuts = joined = cut_review.joins(durations, markers, crossings)
     # For a straight game-audio reel the raw tail can reproduce the outgoing POV, including its K counter.
-    if source_root is not None and is_plain({**fx, 'camera': None, 'kill_counter': False}):
+    # Those raw pictures are landscape, so a vertical video only gets the plain cut points.
+    if source_root is not None and aspect != "portrait" and is_plain({**fx, 'camera': None, 'kill_counter': False}):
         order = [(m.clip, m.start, m.end, m.kills) for m in moments]
         running, counters = 0, []
         for m in moments:
@@ -709,7 +736,10 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
             counters.append(running if fx['kill_counter'] else 0)
         cuts = cut_review.reel_cuts(order, durations, markers, source_root, s.ffmpeg, counters=counters,
                                     source_events=source_events)
-    video_index.write(out, video_index.effect_events(moments, kills, fx, seq, durations, crossings), cuts=cuts)
+    events = video_index.effect_events(moments, kills, fx, seq, durations, crossings)
+    video_index.write(out, events, cuts=cuts)
+    if aspect == "both" and vertical_out is not None:
+        video_index.write(vertical_out, events, cuts=joined)
     return out
 
 
@@ -789,6 +819,8 @@ def describe(fx: dict) -> list[str]:
     camera = fx["camera"]
     if camera["victim"]:
         out.append("victim perspectives " + ("at the end" if fx["camera"]["placement"] == "end" else "after each kill"))
+    if fx["aspect"] != "landscape":
+        out.append("vertical 9:16" if fx["aspect"] == "portrait" else "landscape + vertical 9:16")
     return out
 
 

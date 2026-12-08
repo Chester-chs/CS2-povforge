@@ -234,7 +234,8 @@ def attach_game_source(video: Path, replacement: Path, out: Path, ffmpeg: str) -
 
 def _encode(movie: _Movie, image: Path | None, intro: float, songs: list[_Song], gain: float,
             start: float, end: float, preview: bool, scratch: Path, output: Path, ffmpeg: str,
-            replacement: tuple[Path, int, float] | None, prefer_game_stem: bool, source_start: float) -> None:
+            replacement: tuple[Path, int, float] | None, prefer_game_stem: bool, source_start: float,
+            portrait: dict | None = None) -> None:
     duration = end - start
     command = [ffmpeg, '-nostdin', '-v', 'error', '-y']
     filters, pictures, sounds = [], [], ['[silence]']
@@ -262,8 +263,9 @@ def _encode(movie: _Movie, image: Path | None, intro: float, songs: list[_Song],
         a, b = max(start, song.start), min(end, until, song.start + song.length)
         if b > a and song.volume and song.lyrics:
             lines.extend(lyrics.timeline(song.lyrics, start=song.start - start, end=b - start, offset=song.offset))
-    subtitle = lyrics.ass_filter(lines, scratch, movie.size)
-    copy = movie.video_codec == 'h264' and not image and not preview and not subtitle
+    # A vertical frame draws the lyrics below the picture instead of over it.
+    subtitle = '' if portrait is not None else lyrics.ass_filter(lines, scratch, movie.size)
+    copy = movie.video_codec == 'h264' and not image and not preview and not subtitle and portrait is None
     card = min(end, intro) - start
     if card > 0 and image is not None:
         fitted = scratch / 'intro.png'
@@ -332,6 +334,12 @@ def _encode(movie: _Movie, image: Path | None, intro: float, songs: list[_Song],
     if subtitle:
         filters.append(picture + subtitle + '[captioned]')
         picture = '[captioned]'
+    if portrait is not None:
+        from . import vertical
+        text = vertical.subtitles(scratch, movie.size, duration, title=portrait.get('title', ''),
+                                  sub=portrait.get('sub', ''), lines=lines)
+        filters.append(vertical.graph(movie.size, subtitle=text, inp=picture, out='[vertical]'))
+        picture = '[vertical]'
     command.extend(['-filter_complex', ';'.join(filters), '-map', picture, '-map', audio])
     if keep_stem:
         command.extend(['-map', '[sourceaudio]'])
@@ -349,9 +357,10 @@ def _encode(movie: _Movie, image: Path | None, intro: float, songs: list[_Song],
 def render(video: Path, out: Path, work: Path, ffmpeg: str, *, image: Path | None = None,
            intro_seconds: float = 0, tracks=(), game_volume: float = 1, preview_at: float | None = None,
            game_source: Path | None = None, prefer_game_stem: bool = False,
-           source_start: float = 0, source_duration: float | None = None) -> None:
+           source_start: float = 0, source_duration: float | None = None, portrait: dict | None = None) -> None:
     """Write a fresh MP4. Songs and previews use the final clock (including the intro).
 
+    ``portrait`` makes a vertical 9:16 video with that ``title`` and ``sub`` (vertical.py).
     A preview can take an already-cut excerpt of the gameplay. ``source_start`` locates
     that file within the edited gameplay, and ``source_duration`` is its full film length
     before adding the picture. A new game audio file is anchored to gameplay time zero.
@@ -385,4 +394,4 @@ def render(video: Path, out: Path, work: Path, ffmpeg: str, *, image: Path | Non
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as scratch, _fresh_output(out) as result:
         _encode(movie, image, intro, songs, gain, start, end, preview_at is not None, Path(scratch), result, ffmpeg,
-                replacement, prefer_game_stem, source_start)
+                replacement, prefer_game_stem, source_start, portrait)

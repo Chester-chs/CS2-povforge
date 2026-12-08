@@ -790,6 +790,7 @@ class Job:
         self.planned: list[int] = []
         self.step = (0, 0)           # (done, total) within the current stage
         self.result = ""
+        self.vertical = ""          # the vertical copy, when a reel asked for both formats
         self.highlights = ""
         self.cover = ""
         self.description = ""
@@ -821,7 +822,7 @@ class Job:
         with self.lock:
             return {"state": self.state, "stage": self.stage, "lines": self.lines[-200:],
                     "recorded": self.recorded, "planned": self.planned, "step": list(self.step),
-                    "result": self.result, "highlights": self.highlights, "cover": self.cover,
+                    "result": self.result, "vertical": self.vertical, "highlights": self.highlights, "cover": self.cover,
                     "description": self.description, "title": self.title, "error": self.error,
                     "player": self.player, "demo": self.demo, "item": self.item, "kind": self.kind,
                     "trial": self.trial, "sample": self.sample,
@@ -963,6 +964,8 @@ class Job:
                 self.stage, self.step = "cut", (1, 1)
             elif line.startswith("Done: "):
                 self.result = line[6:].strip()
+            elif line.startswith("Vertical: "):
+                self.vertical = line[10:].strip()
             elif line.startswith("Error: "):
                 self.error = line[7:].strip()
 
@@ -1215,6 +1218,7 @@ class Queue:
                 item["state"] = snap["state"]
                 for k in ("result", "highlights", "cover", "description", "title", "error"):
                     item[k] = snap[k]
+                item["vertical"] = snap.get("vertical", "")
                 if item.get('trial'):
                     item['sample'] = snap.get('sample', {})
             if snap["state"] == "cancelled":
@@ -1232,6 +1236,10 @@ class Queue:
                 completed['maps'] = list(dict.fromkeys(m['map'] for m in metadata
                     if isinstance(m,dict) and isinstance(m.get('map'),str) and m['map']))
             remember(app_dir(), completed, self.prefs, snap.get('elapsed', 0))
+            if completed.get('vertical'):
+                copy = Path(completed['vertical'])
+                remember(app_dir(), {**completed, 'result': str(copy), 'name': copy.stem}, self.prefs,
+                         snap.get('elapsed', 0))
         self._start_next()
 
     def resume(self) -> None:

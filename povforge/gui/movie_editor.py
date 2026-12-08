@@ -231,7 +231,19 @@ class MovieEditor:
         game = self._asset(s, options['game_source'], 'game') if options.get('game_source') else None
         return {'image':image, 'intro_seconds':number(options.get('intro_seconds', 3), 'Intro duration', .1, 60) if image else 0,
                 'tracks':result, 'game_volume':number(options.get('game_volume', 1), 'Game volume', 0, 2),
-                'game_source':game}
+                'game_source':game, 'portrait':self._portrait(options)}
+
+    @staticmethod
+    def _portrait(options):
+        """The vertical 9:16 format with its title, or None for the movie's own shape."""
+        from ..vertical import SUB_MAX, TITLE_MAX, clean_text
+        aspect = options.get('aspect', 'landscape')
+        if aspect not in ('landscape', 'portrait'):
+            raise ValueError('Invalid video format.')
+        if aspect == 'landscape':
+            return None
+        return {'title':clean_text(options.get('vertical_title', ''), TITLE_MAX),
+                'sub':clean_text(options.get('vertical_sub', ''), SUB_MAX)}
 
     def _remember_preview(self, s, path):
         result = self._register(s, MediaFile.register(path, 'video'))
@@ -323,7 +335,8 @@ class MovieEditor:
                 s.video.current()
                 return self._remember_preview(s, preview)
             sound = self._sound(s, options)
-            mix = bool(sound['image'] or sound['tracks'] or sound['game_source'] or sound['game_volume'] != 1)
+            mix = bool(sound['image'] or sound['tracks'] or sound['game_source'] or sound['game_volume'] != 1
+                       or sound['portrait'])
             if not mix and not changes:
                 raise ValueError('Choose an edit before exporting.')
             with tempfile.TemporaryDirectory(dir=s.video.path.parent, prefix='.povforge-edit-') as staging:
@@ -346,7 +359,9 @@ class MovieEditor:
                 # before making the new movie visible, so a failed index save is retryable.
                 if not video_index.relocate(staged, staged, s.work):
                     raise OSError('Could not store the edited movie index in the work folder.')
-                stem = safe_filename(s.video.path.stem + ('（剪辑版）' if lang == 'zh' else ' (edited)'))
+                label = (('（竖屏版）' if lang == 'zh' else ' (vertical)') if sound['portrait'] else
+                         ('（剪辑版）' if lang == 'zh' else ' (edited)'))
+                stem = safe_filename(s.video.path.stem + label)
                 while True:
                     dest = free_name(s.video.path.parent, stem)
                     try:

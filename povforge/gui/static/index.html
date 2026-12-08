@@ -811,6 +811,38 @@
       </div>
     </template>
 
+    <!-- output format: a vertical 9:16 copy for phone apps, made from the finished picture -->
+    <template x-if="fx">
+      <div class="aspect-options">
+        <div class="group-title"><h3 x-text="t('aspectTitle')"></h3></div>
+        <p class="hint below" x-text="t('aspectHelp')"></p>
+        <div class="group">
+          <div class="row">
+            <span class="row-main"><b x-text="t('aspectLabel')"></b><small x-text="t('aspectNote_' + (fx.aspect || 'landscape'))"></small></span>
+            <div class="segmented tiny" role="radiogroup" :aria-label="t('aspectLabel')">
+              <template x-for="o in ['landscape', 'portrait', 'both']" :key="o"><button role="radio" :data-aspect="o" :aria-checked="(fx.aspect || 'landscape') === o" @click="fx.aspect = o; fxChanged()" x-text="t('aspect_' + o)"></button></template>
+            </div>
+          </div>
+          <template x-if="fx.aspect === 'portrait' || fx.aspect === 'both'">
+            <div class="row sub vertical-setup">
+              <div class="vertical-preview" aria-hidden="true">
+                <span class="vp-title" x-text="verticalTitle.trim() || verticalTitleDefault"></span>
+                <span class="vp-sub" x-show="verticalStats && verticalStatsLine" x-text="verticalStatsLine"></span>
+                <span class="vp-band"></span>
+                <span class="vp-lyrics" x-show="fx.music && fx.lyrics" x-text="t('lyricsTitle')"></span>
+              </div>
+              <div class="vertical-fields">
+                <label for="vertical-title"><b x-text="t('verticalTitle')"></b></label>
+                <input id="vertical-title" class="text-input inline" maxlength="60" x-model="verticalTitle" :placeholder="verticalTitleDefault">
+                <label class="vertical-stats"><input id="vertical-stats" type="checkbox" class="switch" x-model="verticalStats"><span x-text="t('verticalStats')"></span></label>
+                <small class="hint" x-text="t('aspectTime')"></small>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </template>
+
     <!-- background music: the user's own files, remembered for next time -->
     <template x-if="fx">
       <div>
@@ -973,6 +1005,7 @@
           <button class="btn primary large" @click="res.trial ? playTrial($refs.trialVideo,viewingItem ? viewId : job.item) : openPath(res.result)"><svg><use href="#i-play"/></svg><span x-text="t('play')"></span></button>
           <button class="btn large trial-record" x-show="res.trial" @click="recordTrialSelection()" x-text="lang==='zh'?'正式录制此选择':'Record this selection'"></button>
           <button class="btn large" x-show="res.highlights" @click="openPath(res.highlights)" x-text="t('playHighlights')"></button>
+          <button class="btn large play-vertical" x-show="res.vertical && !res.trial" @click="openPath(res.vertical)" x-text="t('playVertical')"></button>
           <button class="btn large" @click="openPath(res.result, true)" x-text="t('showFolder')"></button>
         </div>
         <template x-if="res.title">
@@ -1175,6 +1208,12 @@
       </div>
       <footer class="edit-footer"><div aria-live="polite"><p x-show="editBusy" x-text="editStatus()"></p><p class="err" role="alert" x-show="editError" x-text="editError"></p>
         <button class="btn small" x-show="editResult" @click="editResult.catalog_saved===false ? openPath(editResult.path,true) : playVideo(libraryVideos.find(v=>v.path===editResult.path) || editResult)" x-text="editResult?.catalog_saved===false?editText('在文件夹中查看副本','Show copy in folder'):editText('播放导出的副本','Play exported copy')"></button></div>
+        <div class="edit-format"><span x-text="editText('导出画幅','Format')"></span>
+          <div class="segmented tiny" role="radiogroup" :aria-label="editText('导出画幅','Format')">
+            <button role="radio" :aria-checked="editor.aspect !== 'portrait'" @click="editor.aspect='landscape';editResult=null" x-text="editText('原画幅','Original')"></button>
+            <button role="radio" class="edit-portrait" :aria-checked="editor.aspect === 'portrait'" @click="editor.aspect='portrait';editResult=null" x-text="editText('竖屏 9:16','Vertical 9:16')"></button>
+          </div>
+          <input class="text-input inline edit-vertical-title" x-show="editor.aspect === 'portrait'" maxlength="60" x-model="editor.verticalTitle" :placeholder="editMovieTitle()" :aria-label="editText('竖屏标题','Vertical title')"></div>
         <button class="btn primary edit-export" @click="exportMovieEdit()" :disabled="!!editBusy || !editChanged()" x-text="editText('另存 MP4','Export a new MP4')"></button></footer>
     </section>
   </template>

@@ -1,8 +1,43 @@
 # POVForge handoff
 
-Last updated 2026-12-08, for v0.30.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-08, for v0.31.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.31.0 (2026-12-08)
+
+Vertical 9:16 videos (povforge/vertical.py), phase 1 of the plan the owner approved.
+
+- `effects` has `aspect` ("landscape" | "portrait" | "both"), `vertical_title` and
+  `vertical_sub` (one plain line each, cleaned in `normalize`). They never make a reel
+  non-plain (`is_plain` resets them) and are kept by `for_event_reel`. Portrait drops the
+  letterbox. The page sends the title (default: the reel's name) and the maps/kills line;
+  `fxLook` ignores the format, so styles and presets never change it.
+- The frame is 1080x1920: the source scaled down into the middle (`band`), a blurred and
+  darkened copy behind it, the title above and the lyrics below (`subtitles`, one ASS file;
+  typed text is escaped by `lyrics._draw`). Nothing is cropped or enlarged, so the native
+  radar and HUD stay. `graph` is reused by the cut editor with its own labels.
+- Effects reels: `effects.build(..., vertical_out=)` encodes the vertical video from the
+  same joined picture and sound (lyrics placed for it). Portrait only: `out` itself is
+  vertical and gets the vertical name. Plain and coop reels: `reel._formats` converts the
+  published file (`vertical.convert`) and, for portrait only, deletes the landscape one and
+  its index (`video_index.forget`). Vertical files get cut points without `tail` links,
+  because the raw recordings are landscape. The CLI prints `Vertical: <path>` for the
+  second file; the job and queue keep it as `vertical`, and the library remembers it.
+- Trials with both formats make only the vertical sample. Automatic matchmaking reels use
+  the saved `reel_fx`, so they follow the chosen format.
+- Cut editor: `aspect`/`vertical_title` options (`MovieEditor._portrait`); exports
+  `name（竖屏版）.mp4` / `name (vertical).mp4`, and previews show the vertical frame.
+- Speed: on the owner's PC a 10 s 1080p60 excerpt took about 17 s to encode vertically
+  (libx264 veryfast), about twice a plain re-encode; h264_nvenc did it in about 9 s. GPU
+  encoding is not used yet.
+- Phase 2 (a 1:1 zoomed centre with the radar and kill feed moved to the top) needs a new
+  recording with the native radar to measure where it sits. The two reels in the owner's
+  output folder are older recordings without a radar.
+- Checked: unit tests, FFmpeg renders (layout by pixels, title and lyrics positions,
+  markers), the page in headless Edge in both themes, and a 10 s excerpt of the owner's
+  m0NESY reel converted in the scratch folder (not in the output folder). Not checked: a
+  real CS2 recording made with the format chosen, and the page in the WebView2 window.
 
 ## New in v0.30.0 (2026-12-08)
 

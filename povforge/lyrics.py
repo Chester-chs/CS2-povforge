@@ -143,12 +143,19 @@ def _clock(t: float) -> str:
     return f'{seconds//3600}:{seconds//60%60:02}:{seconds%60:02}.{cs:02}'
 
 
-def _draw(text: str, center: int, y: int, size: int) -> str:
+def _draw(text: str, center: int, y: int, size: int, width: float | None = None) -> str:
     # A lyric must never be interpreted as an ASS command or line break.
     text = text.translate(str.maketrans({'\\': '＼', '{': '｛', '}': '｝', '\0': ''}))
-    width = max(1, font(size, cjk=True).getlength(text))
-    scale = min(100, int(center * 1.38 * 100 / width))
+    natural = max(1, font(size, cjk=True).getlength(text))
+    scale = min(100, int((width or center * 1.38) * 100 / natural))
     return rf'{{\pos({center},{y})\fs{size}\fscx{max(1, scale)}}}' + text
+
+
+def filter_for(file: Path) -> str:
+    """The ass filter for a subtitle file, escaped for a filter graph."""
+    # Escape the AVOption value first, then the filter graph (including Windows drive letters).
+    path = file.resolve().as_posix().replace(':', r'\:').replace("'", r"\'")
+    return "ass=filename='" + path.replace("'", r"'\''") + "'"
 
 
 def ass_filter(lines: list[Line], folder: Path, size: tuple[int, int], *, letterbox=False) -> str:
@@ -179,6 +186,4 @@ def ass_filter(lines: list[Line], folder: Path, size: tuple[int, int], *, letter
             rows.append(prefix + _draw(cue.translation, x, y + 20, 34))
     file = folder / 'lyrics.ass'
     file.write_text('\n'.join(rows) + '\n', encoding='utf-8')
-    # Escape the AVOption value first, then the filter graph (including Windows drive letters).
-    path = file.resolve().as_posix().replace(':', r'\:').replace("'", r"\'")
-    return "ass=filename='" + path.replace("'", r"'\''") + "'"
+    return filter_for(file)
