@@ -203,7 +203,9 @@ def _remember_demo(path: str, map_pretty: str, score: str) -> None:
     (app_dir() / "demos.json").write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
 
 
-INSPECT_VERSION = 5       # v5 reads teams when a player disconnected (v4 lost all duels)
+INSPECT_VERSION = 6       # v6 keeps players missing from the player table and rounds before
+                          # a final restart (v5 found no rounds for them); v5 read teams
+                          # when a player disconnected (v4 lost all duels)
 
 
 def _inspection_key(src: Path) -> str:

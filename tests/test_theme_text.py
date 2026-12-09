@@ -96,7 +96,7 @@ def test_primary_button_text_stays_readable_for_all_accent_colors(workspace_site
             page.evaluate("window.app=Alpine.$data(document.body);app.openSettings();app.settingsTab='about'",await_promise=True)
             for theme in ('light','dark'):
                 page.evaluate(f'app.setAppearance({json.dumps(theme)})',await_promise=True)
-                for accent in ('blue','purple','pink','red','orange','yellow','green','graphite'):
+                for accent in ('blue','purple','pink','red','orange','yellow','green','white'):
                     page.evaluate(f"app.prefs.accent={json.dumps(accent)};app.applyTheme()")
                     ratio=page.evaluate(r'''(() => {
                       const el=document.querySelector('.about-page .btn.primary');

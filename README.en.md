@@ -1,0 +1,63 @@
+[简体中文](README.md) | English
+
+# CS2 POVForge
+
+Turn CS2 demos into a player's first-person videos: full-match POVs, kill reels, clutches and duels. PovForge opens CS2 to play the demo, records, edits and exports an MP4 on its own.
+
+![The match list](docs/images/library.png)
+
+## Download
+
+**[Download the installer, PovForge-Setup.exe](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-Setup.exe)** (Windows 10/11)
+
+Prefer not to install? Use the [portable zip](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip): extract all of it and run `PovForge.exe`. The app checks for updates by itself.
+
+You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built in; HLAE, which drives CS2, is one click away the first time you open the app.
+
+## What it does
+
+- **Full match**: pick a match and a player and get every round in their first person, without buying time, pauses or the time after they die. Queue several matches for one video each.
+- **Kills / kills and deaths**: only the moments around each kill (or kill and death), with nearby ones merged.
+- **Highlight reels**: multi-kills and won clutches picked for you, across up to 20 matches, to add, remove and reorder.
+- **Weapon and kill-type filters**: only AK kills, say, or only kills through smoke, no-scopes, wallbangs, while flashed, in the air or from long range.
+- **Clutches and duels**: two teammates closing out a round together, or every fight between two opponents.
+- **The player's own look**: their crosshair, resolution and aspect, and viewmodel; your CS2 settings come back afterwards.
+- **Music**: music synced to the kills, the best fit from your own tracks, free music for commercial use found online, and lyrics on screen.
+- **Vertical videos**: a 9:16 version for phone apps in one step.
+- **Matchmaking autopilot**: download a matchmaking replay in CS2, quit the game, and your video gets recorded.
+- **Video library**: every video in one place, playable by round and kill, to edit again or give an intro and music.
+
+![Setting up a reel](docs/images/reel.png)
+
+## Your first video in three steps
+
+1. Open the app and choose your demo folder and where videos go. RAR and ZIP match archives in the folder are extracted for you.
+2. Pick a mode on the left, then a match and a player in the match list. **Try a 10s sample** shows a sample first.
+3. Press **Make the reel** (or **Add to queue**). CS2 opens, records and closes by itself; don't play games on the PC meanwhile.
+
+Videos go to `Videos/职业选手POV` by default, in a folder per player; change it under **Settings › Saving & folders**.
+
+![Appearance settings](docs/images/settings.png)
+
+## Good to know
+
+- Before recording, quit CS2 and anti-cheat clients such as FACEIT, 5E or Perfect World, and keep Steam running. CS2 starts with `-insecure` to play the demo only; don't join online servers with it.
+- PovForge changes CS2 settings while it records and puts them back afterwards; if a recording is cut short, one click in the app restores them.
+- It goes online only when needed: update checks, the recording tools, players' settings, and the music and lyrics searches you start.
+- Video length is not waiting time: CS2 really plays and records the demo, so try a round or two first to see how fast your PC is.
+- If something goes wrong, export a diagnostics report in Settings. Paths and player identities are hidden, and nothing is uploaded.
+
+The details are in the **[user guide](docs/guide.en.md)**.
+
+## Source and command line
+
+```powershell
+python -m pip install git+https://github.com/Chester-chs/CS2-povforge
+povforge gui
+```
+
+The command line and how to contribute are the last two sections of the user guide.
+
+## Credits and license
+
+Built on [demoparser2](https://github.com/LaihoE/demoparser), [HLAE](https://github.com/advancedfx/advancedfx), FFmpeg and [cs2-map-icons](https://github.com/MurkyYT/cs2-map-icons); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). An independent project, not affiliated with Valve, FACEIT or HLTV. [MIT license](LICENSE).

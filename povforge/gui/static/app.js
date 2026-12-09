@@ -56,7 +56,7 @@ document.addEventListener("alpine:init", () => {
     referenceWizard: { open: false, busy: false, id: "", preview: "", title: "", duration: 0,
       start: 0, end: 5, playSelection: false, description: "", kind: "auto", proposal: null, error: "" },
     referenceRequest: 0,
-    accents: ["blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite"],
+    accents: ["blue", "purple", "pink", "red", "orange", "yellow", "green", "white"],
     options: [
       { key: "intro", label: "optIntro" }, { key: "keyboard", label: "optKeyboard" }, { key: "upload", label: "optUpload" },
     ],
@@ -193,22 +193,22 @@ document.addEventListener("alpine:init", () => {
         {title: '录制前', notes: [
           ['保持 Steam 运行', '录制需要 Steam 在后台运行；CS2 由软件自己启动，不需要你打开。'],
           ['先关掉 CS2 和反作弊客户端', '录制前完全退出 CS2，并关闭 FACEIT、5E、完美等平台的反作弊客户端。'],
-          ['第一次先下载录制组件', '首次打开时点「一键下载录制组件」（HLAE）。CS2 更新后如录制异常，可在「设置 › 通用与存储 › 环境检查」重新检查。'],
+          ['第一次先下载录制组件', '首次打开时点「一键下载录制组件」（HLAE）；CS2 更新后录制异常时，到「设置 › 通用与存储 › 环境检查」重查。'],
           ['留够磁盘空间', '成片和临时录像都要占空间。可在「设置 › 保存与文件夹」运行录制前检查。'],
         ]},
         {title: '录制时', notes: [
-          ['不要操作录制用的 CS2', '软件以 -insecure 方式启动 CS2，只用于播放 demo。不要加入在线服务器，也不要点击、切换游戏窗口。'],
+          ['不要操作录制用的 CS2', '软件以 -insecure 启动 CS2，只用来播放 demo；不要进在线服务器，也别点击或切换游戏窗口。'],
           ['不要同时玩其他游戏', '录制会占用显卡和 CPU，期间请让电脑专心录制。'],
-          ['不用担心游戏设置', '录制前会备份你的 CS2 设置，录完自动恢复。录完后可以正常从 Steam 打开游戏。'],
+          ['不用担心游戏设置', '录制前备份你的 CS2 设置，录完自动恢复，之后照常从 Steam 打开游戏。'],
         ]},
         {title: '画面按选手配置', notes: [
           ['准星来自 demo', '录制时使用选手本场比赛里自己的准星。'],
           ['选手的公开设置', '例如 4:3 拉伸和 HUD 大小。可以在「录制与保存」里填写选手的 ProSettings 页面链接。'],
           ['持枪视角可能有误差', '由于 CS2 demo 本身的问题，持枪视角可能和选手实际看到的略有不同。'],
-          ['残局录制', '优先读取本场持枪视角，并应用已知的选手分辨率和画质。分辨率未知时使用成片尺寸。显示器校色和刷新率无法从 Demo 读取。'],
+          ['残局录制', '优先用本场持枪视角和已知的选手分辨率、画质，分辨率未知时用成片尺寸；Demo 里没有显示器校色和刷新率。'],
         ]},
         {title: '官匹自动录制', notes: [
-          ['下载完一定要退出 CS2', '在 CS2 里下载官匹后退出游戏，软件才会开始。游戏开着时只会等待，不会替你关闭游戏。'],
+          ['下载完一定要退出 CS2', '下载官匹后退出 CS2，软件才会开始；游戏开着时只等待，不会替你关闭。'],
           ['不需要、也不要自己打开 CS2', '软件会自己启动 CS2 录制，录完自动关闭。'],
           ['保持 PovForge 开着', '可以最小化；关掉窗口后不会自动录制，下次打开时会补上期间下载的比赛。'],
           ['只处理开启后新下载的比赛', '以前下载的比赛可以在比赛列表里手动选择。'],
@@ -538,13 +538,18 @@ document.addEventListener("alpine:init", () => {
       this.stopMusicPreview();
       this.toast(this.t("musicPreviewFailed"));
     },
+    // Several tracks at once: Ctrl+A in the file window adds a whole folder of music.
     async addMusic() {
-      const r = await this.post("/api/pick", { kind: "audio" });
-      if (!r.path) return;
-      const name = r.path.split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
-      const list = this.musicLibrary.filter(m => m.path !== r.path).concat([{ path: r.path, name }]);
-      this.prefs = await this.post("/api/prefs", { music_library: list });
-      this.selectMusic(r.path);
+      const r = await this.post("/api/pick", { kind: "audio", multiple: true });
+      const picked = [...new Set((r.paths || []).filter(p => typeof p === "string" && p))];
+      const known = new Set(this.musicLibrary.map(m => m.path));
+      const fresh = picked.filter(p => !known.has(p));
+      const room = Math.max(0, 50 - this.musicLibrary.length);      // MUSIC_LIBRARY_MAX in prefs.py
+      const added = fresh.slice(0, room).map(path => ({ path, name: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, "") }));
+      if (fresh.length > added.length) this.toast(this.t("musicErr_full"));
+      if (added.length) this.prefs = await this.post("/api/prefs", { music_library: this.musicLibrary.concat(added) });
+      if (picked.length === 1) this.selectMusic(picked[0]);
+      else if (added.length) this.toast(this.t("musicAddedMany", { n: added.length }));
     },
     async removeMusic(path) {
       this.prefs = await this.post("/api/prefs", { music_library: this.musicLibrary.filter(m => m.path !== path) });
@@ -1076,9 +1081,9 @@ document.addEventListener("alpine:init", () => {
     get reelContentHelp() {
       if (this.reel.content === "kills") return this.t("reelItemsHelp");
       if (this.reel.content === "duel") return this.lang === "zh"
-        ? "只收录双方互相击杀的交手；每次先 A 后 B，按回合顺序。仅列出有对位交手的敌方选手；未能确认队伍时不能录制。"
+        ? "只收录双方互相击杀的交手，每次先 A 后 B，按回合排列；只列出有交手的敌方选手，队伍无法确认时不能录。"
         : "Only mutual-kill encounters, each A then B in round order. Opponents need confirmed enemy encounters.";
-      return this.lang === "zh" ? "始终使用所选选手的第一人称，按回合和事件时间拼接，相邻片段自动合并；死亡后的延迟击杀不计入。"
+      return this.lang === "zh" ? "全程用所选选手的第一人称，按回合和事件时间拼接，相邻片段合并；阵亡后的延迟击杀不算。"
         : "Always the selected player's first person, in round/event order. Adjacent moments are merged; posthumous kills are excluded.";
     },
     duelOpponents(x) {
@@ -1157,7 +1162,8 @@ document.addEventListener("alpine:init", () => {
           }
           continue;
         }
-        ((this.chronologicalReel ? p.rounds_event_k : null) || p.rounds_k || []).forEach((k, i) => {
+        // An empty list (older versions saved one when the demo had no player table) is not "no kills".
+        ((this.chronologicalReel && p.rounds_event_k?.length ? p.rounds_event_k : null) || p.rounds_k || []).forEach((k, i) => {
           const hs = p.rounds_hs?.[i] || 0, c = p.rounds_clutch?.[i] || 0;
           out.push({ key: x.path + "|" + p.steamid + "|" + (i + 1), path: x.path, map: x.info.map_pretty, steamid: p.steamid,
                      name: p.name, round: i + 1, k, hs, died: !!p.rounds_died?.[i], mode: this.reel.content,
@@ -1821,15 +1827,15 @@ document.addEventListener("alpine:init", () => {
       const p = this.referenceWizard.proposal, zh = this.lang === "zh";
       if (!p) return "";
       if (p.reason === "object_tracking") return zh
-        ? "按你的描述，这个效果需要跟踪刀身或物体，并处理遮挡。当前版本不能自动复刻，不能用全屏滤镜替代；不会改动你的效果设置。"
+        ? "这个效果需要跟踪刀身或物体并处理遮挡，目前不能自动复刻，也不会用全屏滤镜代替；你的效果设置不变。"
         : "Your description requires object tracking and occlusion handling. Automatic recreation is not supported; no global filter will be substituted.";
       if (p.reason === "unknown_effect") return zh
-        ? "暂时无法把这段描述对应到可实现的效果。请明确选择效果类型；复杂粒子、物体跟踪等暂不支持。"
+        ? "这段描述对应不到能做的效果，请直接选效果类型；复杂粒子和物体跟踪暂不支持。"
         : "This description could not be matched to a supported effect. Choose a type explicitly; particles and object tracking are not supported.";
       if (p.status === "not_detected") return zh
-        ? "这段画面没有检测到所选效果的足够证据。请缩小或调整时间范围，不会自动套用其他效果。"
+        ? "这段画面里看不出所选效果，请调整时间范围；不会改套其他效果。"
         : "There is not enough evidence for this effect in the selected range. Adjust the range; unrelated effects will not be applied.";
-      return zh ? "检测到可用的效果线索。下面是模板近似方案，点击应用后才修改对应选项；不代表逐帧复刻。"
+      return zh ? "找到了可用的效果线索。下面是近似方案，点「应用」才会改设置，不是逐帧复刻。"
         : "A supported effect was detected. Review this template approximation; only Apply changes the corresponding options. This is not a frame-exact copy.";
     },
     applyReferenceProposal() {

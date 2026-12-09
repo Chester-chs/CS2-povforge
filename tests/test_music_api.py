@@ -189,3 +189,40 @@ def test_the_page_reaches_the_music_requests_and_saves_the_switches(prefs, monke
         http.shutdown()
         http.server_close()
         worker.join(3)
+
+
+def test_the_file_window_opens_where_the_music_is_and_takes_several_tracks(prefs, tmp_path, monkeypatch):
+    folder = tmp_path / "配乐"
+    folder.mkdir()
+    prefs["music_library"] = [{"path": str(folder / "old.m4a"), "name": "old"}]
+    asked = []
+
+    def pick(initial, kind="demo", *, multiple=False):
+        asked.append((initial, kind, multiple))
+        return [str(folder / "a.m4a"), str(folder / "b.m4a")] if multiple else str(folder / "a.m4a")
+
+    monkeypatch.setattr(server, "pick_file", pick)
+    app = SimpleNamespace(prefs=prefs, last_seen=0, window=None)
+    http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(app))
+    worker = threading.Thread(target=http.serve_forever, daemon=True)
+    worker.start()
+    connection = client.HTTPConnection("127.0.0.1", http.server_port, timeout=3)
+    try:
+        connection.request("GET", "/")
+        token = re.search(rb'name="povforge-token" content="([^"]+)"', connection.getresponse().read())[1].decode()
+
+        def post(data):
+            connection.request("POST", "/api/pick", json.dumps(data), {"Content-Type": "application/json", "X-Povforge-Token": token})
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+
+        assert post({"kind": "audio", "multiple": True}) == (200, {"paths": [str(folder / "a.m4a"), str(folder / "b.m4a")]})
+        assert post({"kind": "audio"}) == (200, {"path": str(folder / "a.m4a")})
+        assert post({"kind": "video", "multiple": True}) == (200, {"path": str(folder / "a.m4a")})   # several: music only
+        assert asked[:2] == [(str(folder), "audio", True), (str(folder), "audio", False)]
+        assert asked[2][1:] == ("video", False)
+    finally:
+        connection.close()
+        http.shutdown()
+        http.server_close()
+        worker.join(3)

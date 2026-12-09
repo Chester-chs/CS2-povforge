@@ -25,7 +25,7 @@ def default_output() -> Path:
 
 WORK_DIR_NAME = "工作文件"     # inside the output folder; same as Config.work_dir_name
 
-ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite")
+ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "white")   # white replaced graphite
 FONTS = ("system", "segoe", "yahei", "simsun", "arial")
 FRAME_RATES = (24, 30, 60, 120, 144, 240)
 # Slider ranges of the appearance page: setting -> (lowest, highest, value of a new install).
@@ -115,6 +115,10 @@ def load_prefs() -> dict:
     prefs["record_fps"] = record_fps(prefs)
     if prefs.get("font") not in FONTS:
         prefs["font"] = "system"
+    if prefs.get("accent") == "graphite":       # the quiet choice of 0.33 and older
+        prefs["accent"] = "white"
+    if prefs.get("accent") not in ACCENTS:
+        prefs["accent"] = "blue"
     for key, (low, high, new) in SLIDERS.items():
         if type(prefs.get(key)) is not int or not low <= prefs[key] <= high:
             prefs[key] = new

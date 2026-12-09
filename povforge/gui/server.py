@@ -540,11 +540,14 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
         print(f"Reading the teams of {src.name} failed: {sides_error}", flush=True)
 
     def per_round(sid: str) -> dict:
+        # Every list has one entry per round, also for a player the demo's tables miss:
+        # the page reads an empty list as "no rounds at all".
         rows = table.get(sid)
+        event_k, gone = event_kills.get(sid, [0] * n), died.get(sid, [False] * n)
         if not rows:
-            return {"rounds_k": kills.get(sid, []), "rounds_event_k": event_kills.get(sid, []), "rounds_died": died.get(sid, []),
+            return {"rounds_k": kills.get(sid, [0] * n), "rounds_event_k": event_k, "rounds_died": gone,
                     "rounds_hs": [0] * n, "rounds_clutch": [0] * n, "rounds_won": [None] * n}
-        return {"rounds_k": [r.kills for r in rows], "rounds_event_k": event_kills.get(sid, []), "rounds_died": died.get(sid, []),
+        return {"rounds_k": [r.kills for r in rows], "rounds_event_k": event_k, "rounds_died": gone,
                 "rounds_hs": [r.headshots for r in rows], "rounds_clutch": [r.clutch for r in rows],
                 "rounds_won": [r.won for r in rows]}
 
@@ -1818,8 +1821,14 @@ def make_handler(app: App):
                 if url.path == "/api/pick":
                     kind = b.get("kind") if b.get("kind") in FILE_KINDS else "video"
                     start = str(Path(app.prefs["output"]) if kind == "video" else Path.home() / "Music")
+                    if kind == "audio":     # open where the last track of the music list came from
+                        tracks = music_entries(app.prefs.get("music_library"))
+                        if tracks and Path(tracks[-1]["path"]).parent.is_dir():
+                            start = str(Path(tracks[-1]["path"]).parent)
                     if not Path(start).is_dir():
                         start = str(Path.home())
+                    if kind == "audio" and b.get("multiple") is True:
+                        return self._json({"paths": pick_file(start, kind, multiple=True) or []})
                     return self._json({"path": pick_file(start, kind)})
                 if url.path == "/api/style/analyze":
                     _count_inspection(app, 1)

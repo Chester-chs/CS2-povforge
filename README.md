@@ -1,272 +1,63 @@
-English | [简体中文](README.zh-CN.md)
+简体中文 | [English](README.en.md)
 
 # CS2 POVForge
 
-Turn a Counter-Strike 2 demo into a chosen player's first-person video, a highlight reel, or a sequence of kills and deaths. POVForge runs on Windows, plays the demo through CS2, records the selected moments and exports an MP4. You do not need to record your screen manually.
+把 CS2 的 demo 做成选手的第一人称视频：整场 POV、击杀集锦、残局配合、双人对位都能做。软件自己打开 CS2 播放 demo、录制、剪辑，最后导出 MP4。
 
-## Download
+![比赛列表](docs/images/library.png)
 
-**[Download the Windows installer — PovForge-Setup.exe](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-Setup.exe)**
+## 下载
 
-Run the installer, then click the red-orange **P** on the desktop or Start menu to open **PovForge**. The same icon identifies its window on the taskbar. It installs for the current Windows user. You do not need to install Python separately.
+**[下载安装包 PovForge-Setup.exe](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-Setup.exe)**（Windows 10/11）
 
-For a portable copy, download **[PovForge-windows.zip](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip)**, extract the entire archive and open `PovForge.exe` inside the extracted folder. Do not run it from inside the ZIP.
+不想安装可以用 [免安装版 zip](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip)，完整解压后运行 `PovForge.exe`。软件会自动检查更新。
 
-[Releases](https://github.com/Chester-chs/CS2-povforge/releases/latest) contains release notes and all downloads. This README describes the current source; the published installer may not yet contain unreleased changes.
+需要 Steam 和 Counter-Strike 2。视频编码工具 FFmpeg 已内置，控制 CS2 的 HLAE 在第一次打开时一键下载。
 
-## Before your first recording
+## 主要功能
 
-- Use Windows 10/11 with Steam and Counter-Strike 2 installed.
-- Have a CS2 demo ready (`.dem`, `.dem.zst`, `.dem.gz` or `.dem.bz2`). The match library also extracts `.dem` files from RAR and ZIP tournament archives.
-- Keep enough disk space for both the finished video and temporary recordings.
-- Keep Steam running; close CS2 and anti-cheat clients such as FACEIT before recording.
+- **整场录制**：选比赛和选手，录下他每一回合的第一人称，自动跳过买枪、暂停和阵亡后的时间。可以一次排好多场，每场一个视频。
+- **击杀视角 / 击杀和死亡视角**：只留击杀（或击杀与死亡）前后的画面，相邻的自动合并。
+- **高光集锦**：自动挑出多杀和赢下的残局，最多可跨 20 场比赛，能手动增减和排序。
+- **按武器和击杀类型筛选**：例如只要 AK，或只要穿烟、盲狙、穿墙、被闪时、空中、远距离的击杀。
+- **残局配合、双人对位**：两名队友的残局配合，或两名对手的每一次交手。
+- **画面按选手配置**：用选手本人的准星、分辨率比例和持枪视角录制，录完恢复你自己的 CS2 设置。
+- **配乐**：配乐自动卡在击杀上；能从你的曲库推荐最合拍的歌，也能联网找可商用的免费音乐，还能加歌词字幕。
+- **竖屏版**：一键导出 9:16 竖屏，适合抖音、快手和 B 站。
+- **官匹自动录制**：在 CS2 里下载官匹回放，退出游戏后自动录好你的视频。
+- **成片库**：所有视频集中管理，按回合和击杀跳转播放，能再剪辑、加片头和配乐。
 
-FFmpeg, the video encoder, is included in the Windows app. On first launch, click **Download the recording add-on** to download HLAE from its official GitHub release. HLAE controls CS2's demo playback and is downloaded separately so it can be updated when CS2 changes.
+![集锦设置](docs/images/reel.png)
 
-Recording starts CS2 through HLAE with `-insecure`. Use this session only for demos; do not join online servers. The app closes its recording session when finished. Afterwards, you can start CS2 normally from Steam.
+## 三步做出第一个视频
 
-## Make your first video
+1. 打开软件，选好 demo 文件夹和视频保存位置。RAR、ZIP 比赛包放进文件夹会自动解压。
+2. 在左边选模式，在比赛列表里选比赛和选手。可以先点 **试录约 10 秒** 看看效果。
+3. 点 **开始制作**。CS2 会自动打开，录完自动关闭，期间不要用这台电脑玩游戏。
 
-1. **Set up once, then open a demo.** Confirm your demo and output folders on first launch. Once configured and ready, the app opens the **Whole match** page directly. Search its match list or click **Add demo files** to choose local files. You can revisit preparation through **Settings → General & storage → Environment check**.
-2. **Choose a player.** Click their name in the scoreboard. Keep all rounds selected for a whole-match POV, or select one or two rounds for a short first try.
-3. **Choose the output.** Use **Record** for a POV video, or **Make a reel** for the modes below. Output is fixed at 1080P; choose the frame rate and optional overlays as needed.
-4. **Start and wait.** POVForge launches CS2, seeks to the required rounds, records and composes the video. Avoid playing another game during recording.
-5. **Open the result.** Use the play or folder button. New installs save to `Videos/职业选手POV`, with every mode organized by player ID; change this under **Settings › Saving & folders**.
+成片默认存在 `视频/职业选手POV`，按选手分文件夹。
 
-The sidebar starts with **Read before you start** for first-time users, followed by the recording modes and **Auto matchmaking**. You can browse and queue other demos while a recording runs.
+![外观设置](docs/images/settings.png)
 
-Click **Add folder** and choose the parent folder for your events. Drop RAR or ZIP match archives into that folder or its subfolders, then click **Refresh**. The first scan extracts playable demos and lists a row per map. Later scans reuse the extracted files. You can also click **Add demo files** and use Ctrl or Shift to choose multiple files.
+## 需要知道的事
 
-Each of the six recording and editing modes accepts up to **20 matches per selection**. Use **Select multiple** for whole matches. In a larger library, search or select matches individually, or fill the selection in list order. Deselect one match to choose another.
+- 录制前关闭 CS2 和 FACEIT、5E、完美等反作弊客户端，保持 Steam 运行。CS2 会以 `-insecure` 启动，只用来播放 demo，不要进在线服务器。
+- 软件会临时改 CS2 的设置，录完自动恢复；录制被打断时，可以在软件里一键还原。
+- 只在需要时联网：检查更新、下载录制组件、读取选手设置，以及你自己打开的音乐和歌词搜索。
+- 成片时长不等于等待时间：软件要通过 CS2 实际播放和录制，建议先录一两个回合了解速度。
+- 出问题时可以在设置里导出诊断报告，路径和选手身份会隐藏，也不会自动上传。
 
-**Arrange your matches.** Maps with an explicit number in a best-of-three series start in **Map 1 → Map 2 → Map 3** order. For example, `m1-ancient` precedes `m2-dust2` in the same series, even if Dust2 was extracted last. You can arrange unnumbered demos by hand.
+详细说明见 **[使用指南](docs/guide.zh-CN.md)**。
 
-Drag the six-dot handle on the left of a row, or focus it and press ↑ or ↓ to move the match. After selecting matches, click **Continue** to adjust their order again under **Demos**. Whole-match batch recording also supports reordering. PovForge saves the custom order on this PC across refreshes and restarts. Click **Restore default order** above the list to go back to map order.
-
-- **Whole match** offers **Select multiple**. Choose a player for each match, or apply one player across their matches. Queue the selection to produce a separate MP4 for each match in the order shown in the batch. Open a single match to customize its rounds.
-- **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data**, **Clutch teamwork** and **Highlight reel** combine selected moments into one video. Select the matches, click **Continue**, and choose the players or rounds. Use **Choose matches** to change the sources.
-
-Frame rate is under **Recording & saving** in the main area; after you pick a player it also shows exactly where this video will be saved (duels go to player A's folder, reels with several players go to “Multi-player reels”). Settings has appearance, general/storage, saving & folders, and about/update pages. **Saving & folders** holds the output folder, the **Create a folder per player ID** switch, every known player folder, and preflight checks. The sidebar grows with large windows. Choose a theme, accent, font and popup corner radius, adjust language and storage, or check for updates.
-
-Demo analysis is saved locally and reused after restarting the app. **Analysis saved** marks a reusable result. The first read, a changed file, or an update to parsing rules requires analysis again; ordinary app updates keep compatible results. This cache speeds up choosing a match, not the real-time recording itself.
-
-## Automatic matchmaking recording
-
-Official matchmaking (Premier / Competitive) replays can be handled end to end: download the match in CS2, quit CS2, and PovForge cuts and records your own POV automatically. **You never open CS2 yourself for this.**
-
-1. In PovForge click **Auto matchmaking** in the sidebar (next to Whole match, Demo kill POV and the other modes) and turn on **Record matchmaking downloads automatically**. Keep PovForge open (minimized is fine).
-2. In CS2 go to Watch → Your Matches, click download on the match and let it finish.
-3. **Quit CS2.**
-4. Once the game has closed, PovForge reads the match, picks your rounds, queues the recording, launches CS2 itself, then closes it and restores your game settings. The video appears in your player folder in the Video library.
-
-The same page lets you choose **Whose POV** (by default the Steam account most recently signed in on this PC), **What to make** (Highlights, Kill POV, Kills & deaths POV or Whole match) and the CS2 replays folder (normally found automatically).
-
-Before the first use, read **Read before you start** at the top of the sidebar; it opens automatically on first launch. Click **Got it, let’s start** when done.
-
-Good to know:
-
-- Do not open CS2 yourself, and leave the game window alone while it records.
-- Always quit CS2 after downloading. While the game is open PovForge only waits; it never closes your game.
-- Close anti-cheat clients such as FACEIT before recording, or PovForge keeps waiting.
-- Only matches downloaded after you turn this on are handled; older ones can be picked manually in the match list.
-- Official replays are kept only for a limited time, so download the matches you want soon.
-- Nothing is recorded while PovForge is closed; matches downloaded meanwhile are picked up next time it opens.
-- Highlights use rounds with 3+ kills or a won clutch, otherwise rounds with kills. Matches without the chosen account are skipped.
-- Automatic tasks appear in the queue like any other and can be cancelled or removed.
-
-## Each player's own look
-
-On by default (Recording & saving → **Match each player’s look**). Each player is recorded as close to their own screen as possible:
-
-- **Crosshair:** the player's own crosshair from the demo.
-- **Resolution and aspect:** read from [prosettings.net](https://prosettings.net/). FalleN plays 1280×960 4:3 stretched, so the game is recorded in 4:3 (at 1440×1080 for sharpness) and stretched to the 1920×1080 video; black-bar setups keep their bars.
-- **Viewmodel, bob and HUD:** also from prosettings.net, e.g. `viewmodel_fov 60; viewmodel_offset_x 1; viewmodel_offset_y 1; viewmodel_offset_z -1`.
-
-They apply only while recording; your own CS2 settings are restored afterwards. After choosing a player, Recording & saving shows what was found and its source. If the wrong player or nobody was found, enter their page link, or use your own settings for that player. Lookups are kept on this PC for a week and the last copy is used offline.
-
-In **Clutch teamwork**, the recorder opens a private configuration for each player. It captures at the known player resolution and applies the player's scaling when exporting to 1080p. Demo viewmodel data takes priority over public settings. Available graphics options are applied in that session. Unknown resolutions fall back to the output size. The demo does not contain the player's physical display calibration or refresh rate. To preserve weapon skins and stickers, the recorder plays through purchases and pickups before capturing a new take. Completed takes can be reused.
-
-## Before recording and your video library
-
-- **Preflight checks:** use **Check** under Settings › Saving & folders to verify output/work/player folders, write access, free space and Steam/CS2/component readiness. Submission checks these again. Unwritable folders or less than 512 MB free block starting; less than 8 GB shows a space advisory. This is not a capacity guarantee for the whole job.
-- **Recording presets:** expand **Save current options**, name the preset, and keep its mode, FPS, weapons, kill types and recording options. Choose it next time, then review the matches, player and rounds. Same-name saves replace the preset; up to 20 are kept. Destinations and player identities are excluded, and applying a preset never starts recording.
-- **Saved tasks:** once queued, player/round selections, mode, weapon and kill-type filters, effects and recording options are saved automatically. After restarting, unfinished tasks wait paused until you click **Resume**. Valid recorded footage is reused; interrupted/missing parts need recording again. Restored jobs retain their original options without replacing current app preferences.
-- **Weapon filters** start with **All weapons** selected. Choose guns or utility types to keep matching sequences, including the full mixed-weapon streak. **Grenade impact** selects kills from direct projectile hits. **Utility damage** selects kills from explosions or fire. Click **All weapons** to restore the full selection, or click it again to clear the selection. These controls apply to Kill POV, Kills + deaths, Head-to-head and Highlights.
-- **Kill types** sit under the weapons: **Through smoke**, **No-scope**, **Wallbang**, **While blinded** (the killer was flashed), **In the air** (the killer was jumping or falling) and **Long range (35 m+)**. Choose one or more to keep only kills of those types; choose none to keep every kill. A kill passes when it has any chosen type and, if weapons are chosen, uses one of them; a streak that contains such a kill stays whole. The number on each type counts the player's kills of that type in the chosen matches. Expanded rounds show each kill's types after the weapon and headshot. The round list, estimate, trial, recording and finished video all follow the same rules, and recording presets and saved tasks keep the choice. The types come from what the demo records about each kill; 35 m is about the longest 8% of kills in pro matches. Demos read by an older version are read once more to pick the types up. Kill types apply to the same modes as the weapons.
-- **Estimated result:** after choosing players and rounds, check the main-footage duration and merged segment count. These exclude extra replays, intros/outros, slow motion and transitions. After three local recordings with matching mode and FPS, previous jobs provide ranges for processing time and output size. Temporary footage needs extra disk space.
-- **Weapons per round:** round summaries show counts such as `AK-47 ×2 · M4A4 ×1`. Expand a round for event times, players, weapons and headshots. Head-to-head shows only the selected pair's encounters. Previously cached demos need one additional read for the new timing/weapon index, which is then reused.
-- **Video library:** open it from the sidebar to search by player, map or title, filter by mode, play videos and show their folders. Expand the arrow beside **Video library** to see player folders and video counts; select a folder to browse its contents, or click **Video library** for all videos. New results persist across restarts and queue clearing. Existing videos are discovered in configured output/player folders; their mode, map or duration may be unknown. Moved/deleted files are marked, without rerecording or changing the originals.
-
-Click **Play video** in the library, then jump to rounds, kills, deaths or replays using the event list and Previous/Next controls. Times follow the finished video, including cards, slow motion, transitions and victim replays. The output folder contains the finished videos. Event indexes live under **工作文件/成片索引**. You can share just the MP4. Opening a video with a valid legacy sidecar moves the index into the work folder. Use the system player if the format is unsupported.
-
-**Check finished videos** is on by default. It checks video metadata/audio and samples 15 seconds each at the start, middle and end; videos up to 45 seconds are checked throughout. Open the library player and click reported timestamps to review possible black or frozen frames. Intentional still shots may be flagged; sampling cannot guarantee the entire movie is fault-free. Disable automatic checks or use **Check video** manually in the library. Checks run before the next recording, never delete movies or reparse Demos, and stay local. Changing the file invalidates its old report.
-
-### Glass controls in the workspace
-
-The red-orange P, italic **POVForge** wordmark and window buttons sit directly on the workspace background. There is no full-width rule under the title. The sidebar and workspace below each keep their own complete rounded outline. Both panels use the same border, corner radius, shadow and edge highlight. The highlight is sized to the sidebar, so the much wider workspace shows the same corner glint instead of a long stretched one. Hovering or using keyboard focus highlights the individual button. Drag the empty space along the top to move the window, or double-click it to maximize or restore. The workspace keeps all four rounded corners when maximized.
-
-The match list and selected demos sit on translucent panels over a background tinted with your accent color. Map names, scores, map numbers and controls stay in the foreground as you select and scroll. Choose a theme or accent in **Settings → Appearance**. **Glass transparency** on the same page sets how much shows through the panels, the sidebar and the bars: 0% is the standard look, and the slider goes up to 80%. A small sample under the slider changes as you drag it. Settings are saved one after another in the order you change them, so moving several sliders quickly keeps every value.
-
-To change the order of matches, drag a row by its grip: the row lifts off the list and follows the pointer, the rows it passes slide out of its way, and it settles into the open slot when you let go. Press Esc while dragging to put it back. The ↑ and ↓ keys and the arrow buttons move a row the same way.
-
-The sidebar follows your accent color and highlights the current mode with a glass outline. On the match picker, search, add and refresh share a glass bar. As you scroll, its edges bend match names and row dividers passing underneath. In smaller windows, the bar scrolls with the page to leave room for matches. The bottom action bar on the player and highlights screens uses the same effect.
-
-The standard 0% setting has a lighter tint. Curved edges magnify the background, with a reflection from the upper left and a faint separation of colors at the rim. At 80% the panels are clearest. Text and icons sit above the lens. Long lists only refract along the top and bottom edges.
-
-The library, cut editor, recording samples and reference previews use the same player controls. During playback the bar uses a single refraction pass and keeps the timecode on a small contrasting surface. Pausing restores the full color effect. Glass stays in the interface and never appears in an MP4. Browsers without the required Chromium support use an unfiltered surface. Reduced transparency and forced colors disable the lens, and reduced motion disables control animations.
-
-Move the pointer over a playing video or use Tab to bring its controls back. Drag the timeline to seek. With the player focused, Space or K plays and pauses, the left and right arrows jump five seconds, M toggles mute and F toggles full screen. When a button has focus, Space activates that button.
-
-### Review cuts and edit a finished movie
-
-Open **Video library → Edit**, or choose a local video with **Open movie to edit**. **Play cut points** plays two seconds on each side of every join. Move a cut in steps of about 0.25 seconds and audition the result. Extending a shot uses available footage from its matching original recording. On older movies, mark cuts on the seek bar or use **Find scene changes** to review possible boundaries.
-
-Under **Intro & music**, drop a scoreboard image and set its duration. Add local songs in order and set each song's start on the movie clock, its offset within the song, and its volume. Use **Preview switch** to hear a change together with game sound. For an older mixed soundtrack, you can supply a separately saved gameplay track. **Export a new MP4** saves a copy alongside the original and adjusts its event navigation.
-
-### Vertical videos (9:16)
-
-**Video format** on the reel page offers **Landscape 16:9** (the default, as before), **Vertical 9:16** or **Both**. The vertical video is 1080×1920 for phone apps: the whole game picture, HUD and radar included, is scaled down into the middle, never enlarged or cropped, and a blurred, darkened copy of the same picture fills the space above and below. A title sits above the picture: the reel's name unless you type one under **Vertical title**. With **Show the maps and kills under the title**, a second line gives the maps and the video's kills, such as `Dust2 · 4 kills`. Lyrics, when added, sit below the picture, above the area where phone apps put their own captions.
-
-- **Vertical layout** comes in two kinds. **Whole picture** (the default) is the layout above. **Zoomed centre** fills the width with the square around the crosshair (1:1 for 1080p recordings, so nothing gets blurry), with the team bar, health and ammo in it; the CS2 radar and the kill feed from the top-right corner move above it, under the title, and the lyrics go below it. The radar is found in the recording: its frame stays in the same place on every frame while the picture behind it moves. Older recordings without a radar move only the kill feed. The kill feed is the top-right corner of the picture, so the game picture behind it shows too. The zoomed centre leaves out the sides, so money and the weapon list are not shown.
-- **Vertical 9:16** keeps only the vertical file, named with `(vertical)`, without cinema bars. **Both** makes the landscape video and then `name (vertical).mp4` beside it. Both are in the video library, and the finished job gets a **Play vertical video** button.
-- The vertical video keeps the kill and cut markers of the landscape one, so you can jump to kills and review cuts in the library. Its cuts can be moved earlier but not later, because the original recordings are landscape.
-- The vertical video is encoded once more, taking about 1–2 times its length. Recording is unchanged, and so are the CS2 and HLAE settings.
-- With **Both**, a trial recording makes only the vertical sample, so the new layout can be checked first. Automatic matchmaking recordings use the format chosen here.
-- Existing videos can be converted too: open one under **Video library → Edit**, switch **Format** at the bottom to **Vertical 9:16**, pick the whole picture or the zoomed centre, change the title if you like, and press **Export a new MP4** to get `name (vertical).mp4`. Music and lyrics are placed for the vertical frame, and **Preview switch** and **Preview lyrics** show the vertical picture. Lyrics already burnt into an older video stay inside the picture.
-
-### Lyrics and translation
-
-Choose a song in the reel's **Music** section or in **Intro & music** on an existing movie. Select **Add lyrics**. Import a timed LRC, paste lines such as `[00:12.50]The road ahead | 前方的路`, or use **Find lyrics online** and select the matching track length. You can also give the two languages the same timestamp on separate lines. Choose **Translate missing lines** for English lyrics, check the wording, then **Apply lyrics**. Chinese lyrics need no translation. In the movie editor, **Preview lyrics** plays a short excerpt with the captions.
-
-English appears above Chinese, with a single line for Chinese originals. Text sits below the crosshair and above the standard HUD. Lyrics follow the song offset, beat sync, repeats and track changes. They are embedded in exported frames, so keep a clean source for later edits. Changing the reel music clears its lyrics.
-
-Local import, preview and export work offline. Only the search button sends your search terms to [LRCLIB](https://lrclib.net/docs). Translation sends missing English lines to [MyMemory](https://mymemory.translated.net/doc/spec.php). Service availability and quotas can vary. You can edit the translation by hand and retry unfinished lines. Neither service receives audio or video.
-
-### Try a representative recording
-
-Choose a player, rounds and recording settings, then use **Try a 10s sample**. PovForge picks a representative moment from the selection, favoring a frag, and applies the current settings. The sample starts in gameplay and uses its own kills for the counter and automatic music sync. Play the result to check the radar, kill counter and audio, then choose **Record this selection**. Samples live in the **工作文件/试录** work folder.
-
-## Choose what to record
-
-| Output | What the video contains |
-| --- | --- |
-| Whole-match POV | The selected player's rounds with waiting time removed. By default each round starts shortly before freeze time ends and stops shortly after the player dies or the round ends. Individual rounds can also be selected. |
-| Highlights · selected rounds | Suggested multi-kill and won-clutch rounds, with manual additions, removals and ordering. Each round stays continuous from before its first kill to after its last, preserving the action between kills. |
-| Kills only · event order | Short windows around the selected player's kills, arranged by round and event time. Adjacent or overlapping windows in the same round are merged. |
-| Kills + deaths · round order | The same chronological format, including the selected player's deaths as well as kills. |
-| Duels · each A → B | Encounters where two confirmed opponents kill each other. Each encounter shows A's first-person view, then B's. Swap the pair to reverse the order. |
-| Clutch teamwork | Follow a solo or two-player clutch, with a lead-in, teammate kill replays and the round result. Each round is followed by its own opponent POVs. |
-
-**Clutch teamwork** accepts rounds from multiple matches. Choose the demos and click **Continue**. Leave **Camera direction** on **Automatic** and pick clutches by filename and round number. Each row previews the main POV, lead-in and result hold. A solo recording starts when freeze time ends. A pair starts up to ten seconds before the two players are left alone. Teammate kills replay after they happen, then coverage returns to the main action. Choose which victims to include after the round result. To save separate MP4s, queue one round per job. **Manual cuts** lets you choose the POV player and teammate for each match.
-
-**Kill POV** starts 5 seconds before a kill and keeps overlapping multikills continuous. Each shot is cut about 2 seconds after its last kill. If the player dies before that cut, or within about 2 seconds after it, the shot stays until they have fallen and holds for about half a second while their own view lasts. A kill at 40 s would be cut at 42 s; if the player dies at 43 s, the shot runs to about 43.5 s.
-
-The whole Kill POV video also gets room at both ends, counted once however many matches it is joined from. The first shot opens 10 seconds before the first kill of the video, or at the start of that round's footage when the kill comes sooner. The last shot stays 8 seconds after the last kill, or to the end of the round's footage; if the player dies in that time, it ends once they have fallen. A video with a single shot gets both. The length estimate, the recorded range and the final cut follow the same rules, and a round whose earlier recording is too short for them is recorded again. **Kills + deaths** keeps 3 seconds after an event by default. Highlights preserve the full time between the first and last kills and offer an adjustable pace.
-
-**Every recording includes the native CS2 radar.** This applies to Highlights, Kill POV, Kills + deaths, opponent replays, whole matches, head-to-heads, clutches and trial recordings. To add the radar to an older video, record it again from the original demo. POVForge skips cached footage from older captures that could have hidden the radar.
-
-Enable **Show kill count** in the camera settings of these three modes to display **1K** beneath the radar on the first kill. The total increases on each main-view kill across rounds and maps. Opponent replays retain the current count.
-
-Solo event reels always use the selected player's own first-person view. Posthumous grenade or fire kills are excluded because the attacker's living POV is no longer available; their death can still appear in **Kills + deaths**. A round with no supported events is rejected before recording. Across multiple demos, source-list order is preserved, with events ordered within each demo.
-
-In Kill POV, Kills/deaths POV and Highlights, turn on **Victim perspective** to record each kill from the opponent’s point of view. Play each replay immediately after its kill or collect the replays at the end. In **Clutch teamwork**, select individual opponents to replay after that round’s result. Visual style controls are available only in Highlights.
-
-Opponent replays start **5 seconds before death** and follow the fall for **up to 3 seconds**. When CS2 switches to another player, the next clip starts immediately. Replays near a round or demo boundary may be shorter.
-
-Opponent replays soften the white flash when a player is blinded. The timing of the flash, the player's brightness setting and the smoke remain visible as recorded.
-
-## Video options
-
-- **Fixed 1080P output, with 24, 30, 60, 120, 144 or 240 FPS selectable from a menu.** Higher frame rates require more processing time and disk space. The game's HUD is kept and demo playback controls are hidden. Choose where finished videos are saved; by default a folder named after the player's in-game ID is created on first use and reused later.
-- **Whole-match overlays:** optional keyboard/mouse display, intro and round chapters. Keyboard information depends on the demo's data. FACEIT demos with a recognizable match ID can use a match-room intro; other demos can use a scoreboard.
-- **Highlight editing:** transitions, grading, slow motion, kill effects, titles and background music. Cinema bars fit the game picture and its radar inside the frame.
-- **Reference effects:** import a local video or supported Bilibili/YouTube link, preview it, select up to 60 seconds and describe one effect. Review the proposal before applying it. Supported effects are template approximations; object-tracked effects such as a ring around a moving knife are not supported. Use a local file if a site blocks downloading.
-- **Music sync:** provide a song and optionally align a continuous excerpt with the final kill timeline. Beat/energy analysis does not guarantee every kill lands on a beat. Reference-video audio is not copied.
-- **Recommend from my music** (switch, on by default): press **Recommend music** under the music list and PovForge ranks your own tracks by how many kills of the planned video can land on a beat, with each track's tempo and the best place to start. The tracks are analysed on your PC and nothing is sent anywhere. The ranking is an estimate made before recording; turn on **Sync music to kills** to match the finished video on its final timeline.
-- **Search free music online** (switch, off by default): when you turn it on, your search words are sent to [Openverse](https://openverse.org), and listening to or downloading a track connects to the site that hosts it. Only music that may be used commercially and edited is listed (CC BY, CC0, public domain). A downloaded track is saved to the `音乐` folder inside your video folder with a `.credit.txt` file beside it, and joins your music list. Tracks under CC BY need a credit when you publish: copy it with the button on the track's row. While the switch is off, PovForge never goes online to find music.
-- **Upload materials:** the cover image, description and `chapters.txt` for a whole match are kept in its job folder under **工作文件**.
-
-## How long does it take?
-
-**Demo length, finished-video length and processing time are different.**
-
-A whole-match POV is usually shorter than the demo because it skips pauses, halftime, most buy time and time spent watching teammates after the selected player dies. Event reels contain only selected moments and can be much shorter. There is no fixed conversion from demo minutes to video minutes.
-
-POVForge still has to render and record the selected footage through CS2. A 16-minute output means 16 minutes of video to watch; it does **not** promise the job will finish in 16 minutes. Startup, seeking, recording, overlays and encoding all contribute to the wait. Hardware, output settings and reusable recordings affect that time. Start with one or two rounds to estimate performance on your PC.
-
-## Settings and troubleshooting
-
-After a failure, choose **Export diagnostics** on the failed-task page or in **Settings → General**, then pick a local folder. Reports include the version, component readiness and recent errors with paths, player identities and sensitive log lines hidden. Nothing is uploaded automatically; inspect the JSON before deciding to share it.
-
-POVForge temporarily applies recording settings. Before starting CS2, it backs up the covered Steam and game configuration files, then restores them after the recording session closes. If restoration cannot finish, it keeps the backup and reports the problem. Avoid editing game settings during recording.
-
-- **Interrupted recording:** close CS2 and wait for recording cleanup. If the app reports pending recovery, use **Restore now**. Restoration is blocked while CS2 or a recording job is active. Then retry the same job: completed compatible clips are reused and incomplete raw recordings are recorded again.
-- **Settings or saved tasks cannot be read:** if the app settings (`app.json`) or the task queue (`queue.json`) are damaged, POVForge starts with default settings or an empty queue and shows a notice in the sidebar. The old file is never overwritten: it stays in `%LOCALAPPDATA%\povforge`, renamed to `<name>.corrupt-<date>-<time>`; if it cannot be renamed, the app stops saving instead of replacing it. If the list of backed-up CS2 settings is damaged, the app reports it and says where the copies are, without deleting any backup or changing a game file.
-- **FACEIT intro shows the plain scoreboard card instead of the match room:** the match-room picture is taken with the Edge or Chrome already on the PC; if that fails, the intro uses the app's own scoreboard card. From v0.27.0 the picture is also taken when Edge passes the session to another process as it starts, and no hidden browser is left running afterwards.
-- **CS2/HLAE cannot start:** check that Steam is open, CS2 and anti-cheat clients are closed, and the recording add-on is up to date. A CS2 update can require a newer HLAE.
-- **Reference link fails:** save the video yourself if permitted, then select the local file.
-- **Low disk space** can be reclaimed by cleaning recording plans, positions, inputs and raw takes. Saved match-list analysis and published videos' round, kill, death and replay markers remain available. Recording again rebuilds the footage. Store your original demos outside the work-files directory.
-- **A compressed demo is refused:** `.dem.gz`, `.dem.bz2` and `.dem.zst` files that would unpack to more than 8 GB are not CS2 demos and are not unpacked, so a damaged or hostile file cannot fill the disk.
-- **Starting PovForge again:** when PovForge is already open, starting it again brings the open window to the front, restored if it was minimized, instead of starting a second copy. Two copies would both watch the matchmaking downloads folder and both run the recording queue. If its window is closed but it is still finishing a recording in the background, its page opens again.
-- **Updates:** use **Check for updates**, or install a newer `PovForge-Setup.exe` over the existing installation. The update sheet lists what's new in the release as plain text, in the app's language. A downloaded installer runs only after it matches the checksum published with the release (`SHA256SUMS.txt`, also readable when GitHub's API is not). If no checksum can be read, the app opens the release page instead, where you can download the installer yourself. Uninstall through Windows Settings → Apps.
-
-## Optional: source installation and command line
-
-The Windows download is the easiest starting point. For source installation, install Python 3.11+ and Git, then run:
+## 源码与命令行
 
 ```powershell
 python -m pip install git+https://github.com/Chester-chs/CS2-povforge
-povforge setup
-povforge doctor
 povforge gui
 ```
 
-Useful commands:
+命令行用法和参与开发见使用指南的最后两节。
 
-```powershell
-povforge inspect match.dem.zst
-povforge run match.dem.zst donk --rounds 1-2
-povforge run match.dem.zst donk --rounds 1-2 --placeholder
-povforge reel reel.json
-povforge restore-settings
-```
+## 致谢与许可证
 
-The player can be a Steam ID or part of a name. `--placeholder` uses test pictures without starting CS2; it does not create gameplay footage. Only use `restore-settings` after CS2 and the recording process have exited. See [config.example.toml](config.example.toml) for advanced configuration.
-
-Example `reel.json`:
-
-```json
-{
-  "title": "My kills",
-  "items": [
-    {"demo": "match.dem", "steamid": "YOUR_STEAM_ID", "round": 1, "mode": "kill_events"}
-  ]
-}
-```
-
-Modes are `kills` (traditional highlights, the default), `kill_events`, `kills_deaths`, `duel` and `coop`. A duel takes an `opponent` Steam ID. For an automatic clutch set `auto_director` to `true`, use the participant Steam IDs for that round, and leave `teammate` empty for a solo clutch. For manual pair editing, supply `teammate` and optional `switches` as pairs of absolute demo tick and target Steam ID. Use one content mode per reel.
-
-### Working on the code
-
-Every push to `main` and every pull request runs Ruff and the whole test suite on Windows with Python 3.11 and 3.12 (`.github/workflows/ci.yml`). The tests use a stand-in for the game and never start CS2. To run the same checks from a clone:
-
-```powershell
-python -m pip install -e . pytest ruff
-ruff check .
-python -m pytest -q
-node tests/director_sim.js
-```
-
-The version is declared once, in `povforge/__init__.py`.
-
-Where things are:
-
-- `povforge/gui/server.py` is the local web server, the recording queue and the requests the page makes. Saved settings are in `gui/prefs.py`, the match-library scan in `gui/demos.py` and updates in `gui/updater.py`.
-- `povforge/cut_rules.py` holds the numbers that decide what a cut contains (seconds around a kill, what counts as a highlight). The recording side uses them and the page receives the same ones with `/api/state`.
-- `povforge/gui/static/text.js` holds every text the page shows, in Chinese and English; both must have the same keys. `app.js` is the page itself.
-
-## Credits and license
-
-Built with [demoparser2](https://github.com/LaihoE/demoparser), [HLAE](https://github.com/advancedfx/advancedfx), FFmpeg and radar data from [cs2-map-icons](https://github.com/MurkyYT/cs2-map-icons). HLAE launch settings reference [CS Demo Manager](https://github.com/akiver/cs-demo-manager). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-An independent project, not affiliated with Valve, FACEIT or HLTV. Counter-Strike 2 and its maps belong to Valve Corporation. Distributed under the [MIT license](LICENSE).
+基于 [demoparser2](https://github.com/LaihoE/demoparser)、[HLAE](https://github.com/advancedfx/advancedfx)、FFmpeg 和 [cs2-map-icons](https://github.com/MurkyYT/cs2-map-icons)，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本项目独立开发，与 Valve、FACEIT、HLTV 无关联。采用 [MIT 许可证](LICENSE)。

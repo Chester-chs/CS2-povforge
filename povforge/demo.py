@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from .model import KILL_TRAITS, LONG_RANGE, Death, Player, Round
-from .planner import build_rounds
+from .planner import build_rounds, match_start_tick
 
 DEFAULT_TICKRATE = 64.0
 
@@ -305,6 +305,22 @@ def _read_deaths(parser) -> list[Death]:
     return deaths
 
 
+def _alive_players(ticks: pd.DataFrame) -> list[Player]:
+    """Everyone alive at some tick, in the order they first appear, each with the last
+    name seen. Coaches and casters are never alive, so they are not included."""
+    if not len(ticks) or not {"steamid", "name", "is_alive"} <= set(ticks.columns):
+        return []
+    alive = ticks[ticks["is_alive"].eq(True)]           # a missing value is not alive
+    names = alive.drop_duplicates("steamid", keep="last").set_index("steamid")["name"]
+    players = []
+    for raw in alive["steamid"].drop_duplicates():
+        sid = _sid(raw)
+        if sid:
+            name = names.get(raw)
+            players.append(Player(steamid=sid, name=name if isinstance(name, str) else ""))
+    return players
+
+
 def load_demo(path: str | Path, tickrate: float = DEFAULT_TICKRATE) -> DemoData:
     path = Path(path)
     parser = _parser(path)
@@ -324,18 +340,18 @@ def load_demo(path: str | Path, tickrate: float = DEFAULT_TICKRATE) -> DemoData:
     # Last tick: cheap query of a single field over the whole demo.
     t = parser.parse_ticks(["is_alive"])
     last_tick = int(t["tick"].max()) if len(t) else 0
+    # Some demos have an empty player table (a match split into parts, some FACEIT
+    # demos); whoever was alive at some tick played all the same.
+    for p in _alive_players(t):
+        if p.steamid not in seen:
+            seen.add(p.steamid)
+            players.append(p)
 
-    match_start = max(
-        _event_ticks(parser, "round_announce_match_start")
-        + _event_ticks(parser, "begin_new_match")
-        + [0]
-    )
-    rounds = build_rounds(
-        _event_ticks(parser, "round_freeze_end"),
-        _event_ticks(parser, "round_end"),
-        match_start,
-        last_tick,
-    )
+    freezes = _event_ticks(parser, "round_freeze_end")
+    ends = _event_ticks(parser, "round_end")
+    starts = _event_ticks(parser, "round_announce_match_start") + _event_ticks(parser, "begin_new_match")
+    match_start = match_start_tick(starts, freezes, ends)
+    rounds = build_rounds(freezes, ends, match_start, last_tick, restart_ticks=starts)
 
     deaths = _read_deaths(parser)
 
@@ -530,6 +546,14 @@ def load_scoreboard(path: str | Path, rounds_played: int) -> list[TeamStats]:
     """Final scoreboard (as shown in game) from the last tick of the demo."""
     parser = _parser(Path(path))
     last = int(parser.parse_ticks(["is_alive"])["tick"].max())
+    # A restart after the last round (at the end of a match split into parts) set the
+    # scoreboard back to zero: read it from before that restart.
+    last_end = max(_event_ticks(parser, "round_end"), default=None)
+    last_freeze = max(_event_ticks(parser, "round_freeze_end"), default=None)
+    starts = _event_ticks(parser, "round_announce_match_start") + _event_ticks(parser, "begin_new_match")
+    after = [t for t in starts if last_end is not None and t > last_end and (last_freeze is None or t > last_freeze)]
+    if after:
+        last = min(last, min(after) - 1)
     df = None
     for t in range(last, max(0, last - 640), -64):  # some demos end with empty ticks
         d = parser.parse_ticks(SCOREBOARD_FIELDS, ticks=[t])

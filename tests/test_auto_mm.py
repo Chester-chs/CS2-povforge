@@ -217,7 +217,7 @@ def test_auto_mode_is_a_sidebar_peer_that_explains_the_flow(workspace_site):
             assert page.evaluate("document.querySelector('.modes .auto-tab').getAttribute('aria-selected')") == 'true'
             assert page.evaluate("document.querySelectorAll('.modes button')[0].getAttribute('aria-selected')") == 'false'
             text = page.evaluate("document.querySelector('.auto-page').textContent")
-            for phrase in ('你的比赛', '退出 CS2', '你不需要自己打开 CS2', '注意事项'):
+            for phrase in ('你的比赛', '退出 CS2', '不用你打开 CS2', '注意事项'):
                 assert phrase in text, phrase
             assert page.evaluate("document.querySelectorAll('.auto-steps li').length") == 4
             page.evaluate("const s=document.querySelector('#auto-mm');s.checked=true;s.dispatchEvent(new Event('change',{bubbles:true}))")

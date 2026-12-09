@@ -145,3 +145,42 @@ def test_music_switches_ranking_and_online_search(workspace_site):  # noqa: F811
             assert page.evaluate('uiErrors') == []
         finally:
             page.close()
+
+
+@pytest.mark.skipif(cdp.find_browser() is None, reason='Edge/Chrome required')
+def test_an_empty_music_list_says_what_it_is_and_takes_several_tracks(workspace_site):  # noqa: F811
+    url, state = workspace_site
+    state['prefs'].update(music_recommend=True, music_online=False, music_library=[])
+    with cdp.Browser(size=(1264, 900)) as browser:
+        page = browser.page()
+        try:
+            page.call('Page.enable')
+            page.call('Page.addScriptToEvaluateOnNewDocument',
+                      source="window.uiErrors=[];window.addEventListener('error',e=>uiErrors.push(e.message))")
+            page.call('Page.navigate', url=url)
+            assert page.wait_for("document.querySelectorAll('.demo-card').length === 5", 15)
+            page.evaluate("""window.app = Alpine.$data(document.body); window.sent = []; window.toasts = [];
+              app.reelOpen=true; app.libraryOpen=false; app.reel.content='kill_events'; app.reel.title='Test';
+              app.fx={...app.fxMeta.defaults,transition:'cut',intro:'none',pace:'normal',music:'',music_volume:0.8,music_sync:false,game_audio:'keep'};
+              app.toast=m=>toasts.push(m);
+              const real=app.post.bind(app);
+              app.post=async (url,body)=>{ sent.push([url,body]);
+                if(url==='/api/pick') return {paths:['D:/配乐/One.m4a','D:/配乐/Two.m4a','D:/配乐/One.m4a']};
+                return real(url,body); };""")
+            # Empty: it says what the music list is, and the button adds music instead of a greyed-out ranking.
+            assert page.wait_for("document.querySelector('#music-recommend-add')?.offsetHeight > 0", 5)
+            assert page.evaluate("document.querySelector('#music-recommend-go').offsetHeight") == 0
+            line = page.evaluate("document.querySelector('.music-find [role=status]').textContent")
+            assert '不会自动读取文件夹' in line and 'Ctrl+A' in line
+            page.evaluate("document.querySelector('#music-recommend-add').click()")
+            assert page.wait_for("app.musicLibrary.length === 2", 5)
+            assert page.evaluate("sent.find(s=>s[0]==='/api/pick')[1]") == {'kind': 'audio', 'multiple': True}
+            assert page.evaluate("app.musicLibrary.map(m=>m.name)") == ['One', 'Two']
+            assert state['prefs']['music_library'] == [{'path': 'D:/配乐/One.m4a', 'name': 'One'},
+                                                       {'path': 'D:/配乐/Two.m4a', 'name': 'Two'}]
+            assert page.evaluate("[toasts, app.fx.music]") == [['已加入曲库：2 首。'], '']
+            assert page.wait_for("document.querySelector('#music-recommend-go').offsetHeight > 0"
+                                 " && document.querySelector('#music-recommend-add').offsetHeight === 0", 3)
+            assert page.evaluate('uiErrors') == []
+        finally:
+            page.close()

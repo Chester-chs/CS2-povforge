@@ -1,8 +1,60 @@
 # POVForge handoff
 
-Last updated 2026-12-08, for v0.33.1. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-09, for v0.34.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.34.0 (2026-12-09)
+
+Rounds of part demos. The owner picked NiKo on falcons-vs-gamerlegion-m1-nuke-p1 and got
+"主体画面约 0:00 · 0 段": demoparser2's `parse_player_info` is empty for that demo (and for two
+FACEIT demos among the owner's saved inspections), so `d.players` was empty, `inspect_demo`
+gave every player `rounds_event_k: []`, and the page read the empty list as "no kills" (an
+empty array is truthy in JS). `demo._alive_players` now adds everyone alive at some tick of
+the `is_alive` pass `load_demo` already makes (coaches and casters are never alive), so
+`find_player` and recording work as well; `per_round` gives n-long lists for any player; the
+page falls back to `rounds_k` when `rounds_event_k` is empty. The m2-mirage-p1 part ends in
+`begin_new_match` after its last round, which v0.33.0 wrongly called by design:
+`planner.match_start_tick` takes the last start or restart that a played round follows (0 if
+none), so warmup and knife rounds stay out but a final restart no longer empties the demo;
+`build_rounds(..., restart_ticks=)` skips a last round that a restart interrupted; and
+`load_scoreboard` reads from before such a restart (it read 0:0). `INSPECT_VERSION` is 6, so
+saved inspections are read again. Checked on the owner's demos: Nuke p1 12 rounds, 10 players,
+NiKo 12 kills; Mirage p1 4 rounds at 4:0 (was 0 rounds, 0:0), and Mirage p2 goes on from 4:0
+to 13:6 (4 + 15 = 19 rounds); Nuke p2, Mirage p2 and the Cache match unchanged (Cache: 17
+rounds, 121 events). `tests/test_part_demos.py`.
+
+Music list. The owner thought their music folder was the music list. `/api/pick` with
+`{"kind": "audio", "multiple": true}` returns `{"paths": [...]}` (music only) and opens at the
+folder of the list's last track; `addMusic` adds several at once (skips known ones, stops at
+`MUSIC_LIBRARY_MAX` with `musicErr_full`, selects a track only when one was picked, else toasts
+`musicAddedMany`). With an empty list the recommend row shows `#music-recommend-add` instead
+of a disabled Recommend, and the texts say the list holds only tracks added with Add music…
+
+Look (`look.css`, loaded last). White replaces the graphite accent (`prefs.ACCENTS`;
+`load_prefs` turns graphite into white and anything unknown into blue): fills are white with
+black text (with an edge on a light page), thin marks are the text colour (black on light,
+white on dark), the accent glows of the page and the sidebar stay light. Controls take what
+iOS 26 does with liquid glass, learned from Rone89/cilicili (GPL-3.0, a SwiftUI app; nothing
+copied): its `glassEffect(.regular.tint(background 18%).interactive())`, `.glass` and
+`.glassProminent` buttons, white foreground with a soft shadow on media and soft scroll
+edges. Here: a top-lit rim on buttons, a sheen on the primary one, and a press that shrinks to
+0.96 and springs back (off with reduced motion). Body text is weight 500: Segoe UI Variable
+has a real medium for English; Microsoft YaHei has none, so with the system font Chinese text
+comes from Noto Sans SC (OFL 1.1, from google/fonts), weights 500 and 700 as two WOFF2
+subsets of about 1.07 MB each in `static/vendor/` (GB2312 plus every CJK character of the
+page; `packaging/subset_font.py`, fontTools for building only; `@font-face` "PovForge SC"
+with a CJK-only unicode-range, after Segoe UI in `--font`). A `-webkit-text-stroke` was tried
+first and dropped: the owner saw it blur the text. `tests/test_interface_font.py` checks the
+files, the licence and that every CJK character of the page is in both weights (skipped
+without fontTools). The back link draws one underline under chevron and label (`::after`),
+and the chevron sits 3 px higher.
+
+Texts and READMEs. About 40 of the longest texts were shortened in both languages, 7369 → 6303
+characters, with every placeholder kept. README.md is now Chinese and the default, README.en.md
+English; both are short, with screenshots in docs/images taken from the fake API of the
+workspace tests at twice the pixel density. The long READMEs moved to docs/guide.zh-CN.md and
+docs/guide.en.md. The GitHub repository description is in both languages.
 
 ## New in v0.33.1 (2026-12-08)
 
@@ -37,7 +89,8 @@ local full match (falcons-vs-100-thieves, Cache): 17 rounds, 121 events, the eve
 to those of the parsed kills. A part demo that ends in a match restart
 (falcons-vs-gamerlegion-m2-mirage-p1: `begin_new_match` at tick 33123, after its last round)
 has no rounds and so no events, as before: `load_demo` counts the match from the last
-restart. Not done: no badge in the video for the kill type.
+restart (fixed in v0.34.0: a restart with no round after it no longer counts). Not done: no
+badge in the video for the kill type.
 
 ## New in v0.32.0 (2026-12-08)
 
@@ -186,7 +239,9 @@ Rules the owner set (still in force):
 - Never launch CS2 or HLAE and never touch the owner's real CS2 or Steam settings.
   Tests use a stand-in game and temporary folders only.
 - Keep `settings_guard` backup and restoration working (see "Settings safety").
-- Every change comes with matching changes in README.md and README.zh-CN.md.
+- Every change comes with matching changes in both languages: README.md (Chinese, the
+  default) and README.en.md for the short overview, docs/guide.zh-CN.md and
+  docs/guide.en.md for the details.
 - Cancelled and not to come back: third-person and camera imitation, the AI
   editor, the per-kill victim picker (`camera.selected`), a deaths-only mode.
 
@@ -362,7 +417,8 @@ release notes, Windows workflow manual dispatch with release=vX.Y.Z) without
 asking again. Launching CS2/HLAE or touching real game settings stays forbidden.
 
 The owner asks that every POVForge update include matching changes in README.md
-and README.zh-CN.md (2026-12-05).
+and README.zh-CN.md (2026-12-05). Since v0.34.0 these are README.md (Chinese, default),
+README.en.md and the two guides in docs/ (2026-12-09).
 
 v0.20.3 (owner request; v0.20.2 was never published, its draft came from a
 cancelled run): victim replays are 3 s before the death + 1 s after it

@@ -18,6 +18,7 @@
 <script defer src="/static/editor.js"></script>
 <script defer src="/static/lyrics.js"></script>
 <link rel="stylesheet" href="/static/player-controls.css">
+<link rel="stylesheet" href="/static/look.css">
 <script defer src="/static/player-controls.js"></script>
 <script defer src="/static/text.js"></script>
 <script defer src="/static/app.js"></script>
@@ -442,7 +443,7 @@
         <aside class="group pad preflight" aria-live="polite">
           <h3 x-text="lang === 'zh' ? '预计结果' : 'Before recording'"></h3><b class="estimate-main" x-text="estimateText(matchEstimate)"></b>
           <p class="hint" x-text="estimateResources(matchEstimate,'match')"></p>
-          <p class="hint" x-text="lang === 'zh' ? '按默认回合起止估算；不含片头。断线、录制定位及编码会影响实际结果。磁盘还需留出工作文件空间。' : 'Estimated from default round boundaries, excluding the intro. Disconnects, seeking and encoding affect actual results. Temporary recordings need extra disk space.'"></p>
+          <p class="hint" x-text="lang === 'zh' ? '按默认回合起止估算，不含片头；断线、定位和编码会影响结果，工作文件另需磁盘空间。' : 'Estimated from default round boundaries, without the intro; disconnects, seeking and encoding change the result. Work files need extra disk space.'"></p>
         </aside>
         <h3 class="group-title" x-text="lang === 'zh' ? '回合与击杀武器' : 'Rounds and weapons'"></h3>
         <ul class="group round-events">
@@ -635,7 +636,7 @@
         </template>
       </div>
       <p class="hint" x-show="weaponSelectionEmpty" x-text="lang === 'zh' ? '尚未选择。请选择武器、道具或「全部武器」。' : 'Select a weapon, a utility type, or All weapons.'"></p>
-      <p class="hint" x-show="!weaponSelectionEmpty" x-text="lang === 'zh' ? '道具砸死指投掷物直接命中，道具击杀指爆炸或燃烧致死。混合武器连杀会完整保留。' : 'Grenade impact means a direct hit. Utility damage means an explosion or fire. Mixed-weapon streaks stay together.'"></p>
+      <p class="hint" x-show="!weaponSelectionEmpty" x-text="lang === 'zh' ? '道具砸死是投掷物直接命中，道具击杀是爆炸或燃烧致死；混合武器的连杀完整保留。' : 'Grenade impact means a direct hit. Utility damage means an explosion or fire. Mixed-weapon streaks stay together.'"></p>
       <div class="trait-filter">
         <span class="trait-label" x-text="t('killTypes')"></span>
         <div class="weapon-choices">
@@ -659,7 +660,7 @@
       <h3 x-text="lang === 'zh' ? '预计结果' : 'Before recording'"></h3><b class="estimate-main" x-text="estimateText(reelEstimate)"></b>
       <p class="hint" x-show="reel.sources.length > 1" x-text="t('includedMatches',{used:reelMatchCount,total:reel.sources.length})"></p>
       <p class="hint" x-text="estimateResources(reelEstimate,reel.content)"></p>
-      <p class="hint" x-text="reel.content === 'coop' ? t('coopMainEstimate') : lang === 'zh' ? '按事件时间和合并后的主体片段估算；不含额外重放、片头片尾、慢动作及转场。实际成片会随这些设置变化。工作文件需要额外空间。' : 'Estimated from event times and merged main clips; excludes extra replays, intros/outros, slow motion and transitions. These settings change the final duration. Work files need extra space.'"></p>
+      <p class="hint" x-text="reel.content === 'coop' ? t('coopMainEstimate') : lang === 'zh' ? '按事件时间和合并后的片段估算，不含重放、片头片尾、慢动作和转场；工作文件另需空间。' : 'Estimated from event times and merged clips, without replays, intros, outros, slow motion or transitions. Work files need extra space.'"></p>
     </aside>
     <ul class="group reel-list" x-show="reel.content !== 'coop'">
       <template x-for="(c, i) in (reel.content === 'coop' ? [] : reel.items)" :key="c.key">
@@ -887,7 +888,7 @@
             <input type="range" class="range" min="0" max="1.5" step="0.05" x-model.number="fx.music_volume" :style="'--range-progress:' + ((fx.music_volume || 0) / 1.5 * 100) + '%'" @change="fxChanged()" :aria-label="t('fxMusic')">
           </li>
           <li class="row sub" x-show="fx.music">
-            <label class="row-main" for="music-sync"><b x-text="lang === 'zh' ? '自动卡点（优先连杀）' : 'Sync music to kills'"></b><small x-text="lang === 'zh' ? '从整首歌选择片段，让击杀尽量靠近强拍、连杀落在能量较高处；并非每次击杀都能精确落拍。' : 'Choose a passage from the full song, prioritizing strong beats and energetic multi-kills. Not every kill can land exactly on a beat.'"></small></label>
+            <label class="row-main" for="music-sync"><b x-text="lang === 'zh' ? '自动卡点（优先连杀）' : 'Sync music to kills'"></b><small x-text="lang === 'zh' ? '从整首歌里选一段，让击杀靠近强拍、连杀落在高潮处；不保证每次击杀都正好踩拍。' : 'Picks the passage that puts kills near strong beats and multi-kills on its loudest parts; not every kill lands exactly on a beat.'"></small></label>
             <input id="music-sync" type="checkbox" class="switch" x-model="fx.music_sync" @change="fxChanged()">
           </li>
           <li class="row sub" x-show="fx.music">
@@ -911,7 +912,8 @@
           </li>
           <li class="row sub" x-show="prefs.music_recommend === true">
             <span class="row-main"><small role="status" x-text="musicRecommendLine"></small></span>
-            <button class="btn small" id="music-recommend-go" :disabled="musicScoring || !musicLibrary.length" @click="recommendMusic()"><svg><use href="#i-sparkles"/></svg><span x-text="t(musicRanked ? 'musicRecommendAgain' : 'musicRecommendGo')"></span></button>
+            <button class="btn small" id="music-recommend-go" x-show="musicLibrary.length" :disabled="musicScoring" @click="recommendMusic()"><svg><use href="#i-sparkles"/></svg><span x-text="t(musicRanked ? 'musicRecommendAgain' : 'musicRecommendGo')"></span></button>
+            <button class="btn small primary" id="music-recommend-add" x-show="!musicLibrary.length" @click="addMusic()"><svg><use href="#i-plus"/></svg><span x-text="t('musicAdd')"></span></button>
           </li>
           <li class="row">
             <label class="row-main" for="music-online"><b x-text="t('musicOnline')"></b><small x-text="t('musicOnlineHelp')"></small></label>
@@ -1013,7 +1015,7 @@
         <template x-if="runVisible && res.trial"><div class="trial-preview">
           <pov-player><video class="library-video" x-ref="trialVideo" controls playsinline preload="none"
             x-effect="const id=String(viewingItem ? viewId : job.item); if($el.dataset.sample!==id){$el.dataset.sample=id;$el.pause();$el.removeAttribute('src');$el.load()}"></video></pov-player>
-          <p class="hint" x-text="lang==='zh'?'样片保存在工作文件中，可继续使用同一批回合和设置正式录制。':'The sample is in the work folder. Continue with the same selection and settings.'"></p>
+          <p class="hint" x-text="lang==='zh'?'样片在工作文件里，可用同样的回合和设置正式录制。':'The sample is in the work folder. Continue with the same selection and settings.'"></p>
         </div></template>
         <div class="actions left">
           <button class="btn primary large" @click="res.trial ? playTrial($refs.trialVideo,viewingItem ? viewId : job.item) : openPath(res.result)"><svg><use href="#i-play"/></svg><span x-text="t('play')"></span></button>
@@ -1056,7 +1058,7 @@
           <button class="btn" @click="again()" x-text="t('back')"></button>
           <button class="btn diagnostics-export" :disabled="diagnosticsBusy" @click="exportDiagnostics()" x-text="lang==='zh'?'导出诊断报告…':'Export diagnostics…'"></button>
         </div>
-        <p class="hint below" x-text="lang==='zh'?'报告仅保存到你选择的文件夹；会隐藏路径、选手身份和敏感日志，不自动上传。':'Saved only to your chosen folder. Paths, player identities and sensitive log lines are hidden; nothing is uploaded.'"></p>
+        <p class="hint below" x-text="lang==='zh'?'报告只存到你选的文件夹，隐藏路径、选手身份和敏感日志，不会上传。':'Saved only to your chosen folder. Paths, player identities and sensitive log lines are hidden; nothing is uploaded.'"></p>
         <p class="hint path" x-show="diagnosticsPath" x-text="diagnosticsPath"></p>
       </div>
     </template>
@@ -1087,7 +1089,7 @@
         </select>
       </li>
       <li class="row">
-        <label class="row-main" for="check-video"><b x-text="lang==='zh'?'录制后检查成片':'Check finished videos'"></b><small x-text="lang==='zh'?'检查格式、音轨及开头、中间、结尾的画面样本。结果保存在成片库，不会删除视频。':'Check format, audio and samples at the start, middle and end. Results stay in the library; videos are kept.'"></small></label>
+        <label class="row-main" for="check-video"><b x-text="lang==='zh'?'录制后检查成片':'Check finished videos'"></b><small x-text="lang==='zh'?'检查格式、音轨和开头、中间、结尾的画面，结果存在成片库，不删除视频。':'Check format, audio and samples at the start, middle and end. Results stay in the library; videos are kept.'"></small></label>
         <input id="check-video" type="checkbox" class="switch" :checked="prefs.check_video !== false" @change="prefs.check_video=$event.target.checked;savePrefs()">
       </li>
       <!-- Where this task's video goes. The folder rules live in Settings › Saving & folders. -->
@@ -1142,7 +1144,7 @@
 
 <section class="page finished-library" x-show="!page && videosOpen && !settingsOpen" x-cloak>
   <header class="videos-head">
-    <div><h1 x-text="selectedVideoFolder?.name || (lang === 'zh' ? '成片库' : 'Video library')"></h1><p class="video-folder-location path" x-show="videoFolder" x-text="videoFolder"></p><p class="muted" x-text="lang === 'zh' ? '已经完成的视频，随时回来查看。清除录制队列不会删除这里的记录。' : 'Your finished videos, kept independently of the recording queue.'"></p></div>
+    <div><h1 x-text="selectedVideoFolder?.name || (lang === 'zh' ? '成片库' : 'Video library')"></h1><p class="video-folder-location path" x-show="videoFolder" x-text="videoFolder"></p><p class="muted" x-text="lang === 'zh' ? '做好的视频都在这里，清空录制队列也不会删除。' : 'Your finished videos, kept independently of the recording queue.'"></p></div>
     <div class="edit-actions"><button class="btn edit-open-file" @click="openMovieEditor()" :disabled="!!editBusy" x-text="editText('打开 MP4 剪辑','Open movie to edit')"></button>
       <button class="btn" @click="openVideos()" :disabled="videosBusy || !!editBusy"><svg><use href="#i-refresh-cw"/></svg><span x-text="lang === 'zh' ? '刷新' : 'Refresh'"></span></button></div>
   </header>
@@ -1214,7 +1216,7 @@
             </template>
             <label class="edit-volume"><span x-text="editText('游戏原声','Game audio')+' '+Math.round(editor.gameVolume*100)+'%'"></span><input type="range" min="0" max="2" step=".05" x-model.number="editor.gameVolume"></label>
             <details><summary x-text="editText('更换原声音轨','Choose a different game track')"></summary>
-              <p class="hint" x-text="editText('若旧视频已把音乐和枪声混在同一条音轨，可选择拍摄原声，或把原声音量调为零。','For an older movie with music baked into its audio, choose clean game audio or set game volume to zero.')"></p>
+              <p class="hint" x-text="editText('旧视频的音乐和枪声混在一条音轨时，可另选游戏原声，或把原声调到 0。','For an older movie with music baked into its audio, choose clean game audio or set game volume to zero.')"></p>
               <div class="edit-actions"><button class="btn small" @click="editPickAsset('game')" :disabled="!!editBusy" x-text="editText('选择原声','Choose game audio')"></button><span x-text="editor.game?.name || ''"></span><button class="btn small" x-show="editor.game" @click="editor.game=null" x-text="t('remove')"></button></div>
             </details>
           </div>
@@ -1253,7 +1255,7 @@
         </aside>
       </div>
       <div class="quality-details" x-show="playingQuality">
-        <h3 x-text="qualityLabel(playingQuality)"></h3><p class="hint" x-text="lang==='zh'?'最多检查 45 秒画面样本；疑似黑屏、静止画面可能是正常场景，请点击时间自行核对。抽样检查不能保证整部视频无问题。':'At most 45 seconds are sampled. Black or static scenes may be intentional; review the timestamps. Sampling cannot guarantee the whole video is fault-free.'"></p>
+        <h3 x-text="qualityLabel(playingQuality)"></h3><p class="hint" x-text="lang==='zh'?'最多抽查 45 秒画面；黑屏或静止也可能是正常画面，请点时间核对。抽查不能保证整部视频没问题。':'Up to 45 s is sampled; black or still scenes may be intended, so check the times. Sampling cannot prove the whole video is fine.'"></p>
         <div class="quality-issues"><template x-for="(issue,i) in (playingQuality?.issues || [])" :key="i"><button class="btn quality-issue" @click="seekVideo(issue.at)" x-text="clock(issue.at)+' · '+qualityIssue(issue)"></button></template></div>
       </div>
     </section>
@@ -1278,16 +1280,16 @@
     </template>
     <div class="library-empty" x-show="!filteredVideos.length"><p x-text="videosBusy ? (lang === 'zh' ? '正在载入…' : 'Loading…') : (lang === 'zh' ? '没有匹配的成片' : 'No matching videos')"></p></div>
   </div>
-  <p class="footnote" x-text="lang === 'zh' ? '自动收录新成片，并查找保存目录及选手文件夹内的已有视频。旧视频的地图、模式和时长可能未知；不会为了补全信息重新读取 Demo。' : 'New results are saved automatically. Existing videos are found in output and player folders; their map, mode or duration may be unknown. Demos are never reparsed for the library.'"></p>
+  <p class="footnote" x-text="lang === 'zh' ? '新成片自动收录，保存目录和选手文件夹里已有的视频也会列出；旧视频可能缺地图、模式和时长，不会为此重读 Demo。' : 'New results are saved automatically. Existing videos are found in output and player folders; their map, mode or duration may be unknown. Demos are never reparsed for the library.'"></p>
 </section>
 <section class="page auto-page" x-show="page === 'auto'" x-cloak>
     <header class="title-block"><h1 x-text="t('settingsAuto')"></h1></header>
-    <p class="auto-intro" x-text="lang==='zh'?'在 CS2 里下载官匹（优先 / 竞技）回放后，PovForge 会自动剪辑并录制你自己的视角。你不需要自己打开 CS2。':'After you download an official matchmaking (Premier / Competitive) replay in CS2, PovForge cuts and records your own POV automatically. You never need to open CS2 for it.'"></p>
+    <p class="auto-intro" x-text="lang==='zh'?'在 CS2 里下载官匹（优先 / 竞技）回放后，PovForge 会自动剪辑、录制你的视角，不用你打开 CS2。':'After you download an official matchmaking (Premier / Competitive) replay in CS2, PovForge cuts and records your own POV automatically. You never need to open CS2 for it.'"></p>
     <ol class="group auto-steps">
-      <li><b x-text="lang==='zh'?'打开下面的开关':'Turn on the switch below'"></b><small x-text="lang==='zh'?'保持 PovForge 开着，最小化也可以。关掉窗口后不会自动录制。':'Keep PovForge open; minimized is fine. Nothing is recorded while it is closed.'"></small></li>
-      <li><b x-text="lang==='zh'?'在 CS2 里点下载':'Download the match in CS2'"></b><small x-text="lang==='zh'?'CS2 →「观看」→「你的比赛」，在想要的比赛上点下载，等它下载完。':'CS2 → Watch → Your Matches, click download on the match and let it finish.'"></small></li>
+      <li><b x-text="lang==='zh'?'打开下面的开关':'Turn on the switch below'"></b><small x-text="lang==='zh'?'保持 PovForge 开着（可以最小化），关掉窗口就不会自动录制。':'Keep PovForge open; minimized is fine. Nothing is recorded while it is closed.'"></small></li>
+      <li><b x-text="lang==='zh'?'在 CS2 里点下载':'Download the match in CS2'"></b><small x-text="lang==='zh'?'CS2 →「观看」→「你的比赛」，在比赛上点下载，等它下完。':'CS2 → Watch → Your Matches, click download on the match and let it finish.'"></small></li>
       <li><b x-text="lang==='zh'?'退出 CS2':'Quit CS2'"></b><small x-text="lang==='zh'?'完全退出游戏。PovForge 发现游戏关闭后才会开始。':'Exit the game completely. PovForge starts once the game has closed.'"></small></li>
-      <li><b x-text="lang==='zh'?'等它自动完成':'Let it finish'"></b><small x-text="lang==='zh'?'软件会自己启动 CS2 录制，录完自动关闭并恢复你的游戏设置。视频保存在成片库里你的选手文件夹。':'PovForge launches CS2 itself, closes it afterwards and restores your game settings. The video appears in your player folder in the Video library.'"></small></li>
+      <li><b x-text="lang==='zh'?'等它自动完成':'Let it finish'"></b><small x-text="lang==='zh'?'软件自己启动 CS2 录制，录完关闭游戏并恢复你的设置，视频存进成片库里你的选手文件夹。':'PovForge launches CS2 itself, closes it afterwards and restores your game settings. The video appears in your player folder in the Video library.'"></small></li>
     </ol>
     <ul class="group">
       <li class="row">
@@ -1295,14 +1297,14 @@
         <input type="checkbox" class="switch" id="auto-mm" :checked="!!auto?.enabled" :disabled="autoBusy" @change="setAuto({enabled: $event.target.checked})">
       </li>
       <li class="row">
-        <label class="row-main" for="auto-account"><b x-text="lang==='zh'?'录制谁':'Whose POV'"></b><small x-text="lang==='zh'?'默认是这台电脑上最近登录 Steam 的账号。比赛里找不到这个账号时会跳过。':'The Steam account most recently signed in on this PC. Matches without it are skipped.'"></small></label>
+        <label class="row-main" for="auto-account"><b x-text="lang==='zh'?'录制谁':'Whose POV'"></b><small x-text="lang==='zh'?'默认是这台电脑最近登录 Steam 的账号；比赛里没有这个账号时跳过。':'The Steam account most recently signed in on this PC. Matches without it are skipped.'"></small></label>
         <select id="auto-account" class="select" :value="auto?.steamid || ''" :disabled="autoBusy || !(auto?.accounts || []).length" @change="setAuto({steamid: $event.target.value})">
           <option value="" x-show="!(auto?.accounts || []).length" x-text="lang==='zh'?'未找到 Steam 账号':'No Steam account found'"></option>
           <template x-for="a in (auto?.accounts || [])" :key="a.steamid"><option :value="a.steamid" :selected="a.steamid === auto?.steamid" x-text="a.name"></option></template>
         </select>
       </li>
       <li class="row">
-        <label class="row-main" for="auto-mode"><b x-text="lang==='zh'?'做成什么视频':'What to make'"></b><small x-text="lang==='zh'?'高光集锦挑选三杀以上或残局获胜的回合；没有的话使用有击杀的回合。帧率等其他设置沿用「录制与保存」。':'Highlights pick rounds with 3+ kills or a won clutch, otherwise rounds with kills. FPS and other options follow Recording & saving.'"></small></label>
+        <label class="row-main" for="auto-mode"><b x-text="lang==='zh'?'做成什么视频':'What to make'"></b><small x-text="lang==='zh'?'高光集锦挑三杀以上或赢下残局的回合，没有就用有击杀的回合；帧率等设置沿用「录制与保存」。':'Highlights pick rounds with 3+ kills or a won clutch, otherwise rounds with kills. FPS and other options follow Recording & saving.'"></small></label>
         <select id="auto-mode" class="select" :value="auto?.mode || 'kills'" :disabled="autoBusy" @change="setAuto({mode: $event.target.value})">
           <template x-for="m in ['kills','kill_events','kills_deaths','match']" :key="m"><option :value="m" :selected="m === (auto?.mode || 'kills')" x-text="autoModeLabel(m)"></option></template>
         </select>
@@ -1328,7 +1330,7 @@
 
 <section class="page notes-page" x-show="page === 'notes'" x-cloak>
     <header class="title-block"><h1 x-text="lang==='zh'?'注意事项':'Read before you start'"></h1>
-      <p x-text="lang==='zh'?'第一次使用前请花一分钟看完，可以避免录制失败或影响你的游戏。以后随时可以从左上角再打开。':'Take a minute before your first recording. It avoids failed recordings and keeps your game safe. You can reopen this from the top left any time.'"></p></header>
+      <p x-text="lang==='zh'?'第一次使用前花一分钟看完，能避免录制失败或影响游戏；以后可从左上角再打开。':'Take a minute before your first recording. It avoids failed recordings and keeps your game safe. You can reopen this from the top left any time.'"></p></header>
     <template x-for="section in noteSections" :key="section.title">
       <div class="notes-section">
         <h3 class="group-title" x-text="section.title"></h3>
@@ -1400,7 +1402,7 @@
         </div>
       </li>
 
-      <li class="row"><span class="row-main"><b x-text="lang==='zh'?'诊断报告':'Diagnostics'"></b><small x-text="lang==='zh'?'导出版本、环境状态及最近错误。隐藏路径、选手身份和敏感日志，仅保存到本机。':'Export version, readiness and recent errors. Paths, player identities and sensitive log lines are hidden. Saved locally only.'"></small><small class="path" x-show="diagnosticsPath" x-text="diagnosticsPath"></small></span><button class="btn diagnostics-export" :disabled="diagnosticsBusy" @click="exportDiagnostics()" x-text="lang==='zh'?'导出…':'Export…'"></button></li>
+      <li class="row"><span class="row-main"><b x-text="lang==='zh'?'诊断报告':'Diagnostics'"></b><small x-text="lang==='zh'?'导出版本、环境和最近错误；隐藏路径、选手身份和敏感日志，只存本机。':'Export version, readiness and recent errors. Paths, player identities and sensitive log lines are hidden. Saved locally only.'"></small><small class="path" x-show="diagnosticsPath" x-text="diagnosticsPath"></small></span><button class="btn diagnostics-export" :disabled="diagnosticsBusy" @click="exportDiagnostics()" x-text="lang==='zh'?'导出…':'Export…'"></button></li>
     </ul><div class="setup-continue"><button class="btn" @click="openSetup()" x-text="t('environment')"></button></div>
   </section>
   <section class="saving-page" x-show="settingsTab === 'saving'"><h2 class="settings-heading" x-text="t('settingsSaving')"></h2>
@@ -1413,7 +1415,7 @@
         <label class="row-main" for="by-player"><b x-text="t('byPlayer')"></b><small x-text="t('byPlayerHelp')"></small><small class="path" x-text="(lang==='zh'?'例如：':'Example: ')+exampleFolder"></small></label>
         <input type="checkbox" class="switch" id="by-player" :checked="prefs.by_player !== false" @change="prefs.by_player = $event.target.checked; savePrefs()">
       </li>
-      <li class="row note-row"><small x-text="lang==='zh'?'整场录制、击杀视角、击杀和死亡视角、双人对位和高光集锦都按选手 ID 分类；双人对位存到选手 A 的文件夹；包含多位选手的集锦存到“多人集锦”。':'Whole match, kill POV, kills and deaths POV, duel and highlight videos are all sorted by player ID. Duels go to player A’s folder; reels with several players go to “Multi-player reels”.'"></small></li>
+      <li class="row note-row"><small x-text="lang==='zh'?'各模式的成片都按选手 ID 分文件夹；双人对位存到选手 A 的文件夹，多位选手的集锦存到“多人集锦”。':'Videos of every mode go into a folder per player ID. Duels go to player A’s folder; reels with several players go to “Multi-player reels”.'"></small></li>
     </ul>
     <h3 class="group-title" x-show="prefs.by_player !== false && knownPlayerFolders.length" x-text="lang==='zh'?'选手文件夹':'Player folders'"></h3>
     <ul class="group player-folders" x-show="prefs.by_player !== false && knownPlayerFolders.length">
@@ -1427,7 +1429,7 @@
     </ul>
     <h3 class="group-title" x-text="lang==='zh'?'录制前检查':'Preflight checks'"></h3>
     <ul class="group">
-      <li class="row record-preflight"><span class="row-main"><b x-text="lang==='zh'?'检查录制环境':'Check recording readiness'"></b><small x-text="lang==='zh'?'检查文件夹、空间和录制环境。提交任务时也会自动检查；空间提示仅作参考，所需空间随内容而变。':'Check folders, free space and recording readiness. Submitting a task checks again automatically. Space needed depends on the content.'"></small></span><button class="btn" :disabled="recordChecking" @click="checkRecording()" x-text="recordChecking?(lang==='zh'?'检查中…':'Checking…'):(lang==='zh'?'检查':'Check')"></button>
+      <li class="row record-preflight"><span class="row-main"><b x-text="lang==='zh'?'检查录制环境':'Check recording readiness'"></b><small x-text="lang==='zh'?'检查文件夹、空间和录制环境，提交任务时也会自动检查；空间提示仅供参考。':'Check folders, free space and recording readiness. Submitting a task checks again automatically. Space needed depends on the content.'"></small></span><button class="btn" :disabled="recordChecking" @click="checkRecording()" x-text="recordChecking?(lang==='zh'?'检查中…':'Checking…'):(lang==='zh'?'检查':'Check')"></button>
         <div class="record-checks" x-show="recordChecks" aria-live="polite"><p class="hint" x-text="(lang==='zh'?'上次检查：':'Last checked: ')+(recordChecks?.at || '')"></p><ul><template x-for="row in (recordChecks?.checks || [])" :key="row.key"><li :data-state="row.state"><span class="check-symbol" aria-hidden="true" x-text="row.state==='ok'?'✓':row.state==='error'?'!':'·'"></span><span x-text="checkLabel(row)"></span></li></template></ul></div>
       </li>
     </ul>
@@ -1441,7 +1443,7 @@
     <h3 class="group-title" x-text="t('aboutResources')"></h3>
     <div class="resource-cards">
       <button @click="openUrl('https://github.com/Chester-chs/CS2-povforge')"><svg><use href="#i-folder-open"/></svg><b x-text="t('sourceCode')"></b><span>GitHub</span></button>
-      <button @click="openUrl('https://github.com/Chester-chs/CS2-povforge/blob/main/' + (lang === 'zh' ? 'README.zh-CN.md' : 'README.md'))"><svg><use href="#i-file-text"/></svg><b x-text="t('userGuide')"></b><span>README</span></button>
+      <button @click="openUrl('https://github.com/Chester-chs/CS2-povforge/blob/main/' + (lang === 'zh' ? 'README.md' : 'README.en.md'))"><svg><use href="#i-file-text"/></svg><b x-text="t('userGuide')"></b><span>README</span></button>
       <button @click="openUrl('https://github.com/Chester-chs/CS2-povforge/blob/main/THIRD_PARTY_NOTICES.md')"><svg><use href="#i-layers"/></svg><b x-text="t('thirdParty')"></b><span>demoparser2 · HLAE · FFmpeg</span></button>
     </div>
   </section>
@@ -1455,10 +1457,10 @@
       <h2 x-text="lang === 'zh' ? '选择要复现的特效' : 'Choose a reference effect'"></h2>
       <button class="icon-btn" @click="closeReference()" :disabled="referenceWizard.busy" :aria-label="t('close')"><svg><use href="#i-x"/></svg></button>
     </div>
-    <p class="hint" x-text="lang === 'zh' ? '预览 → 选择最多 60 秒的片段 → 描述目标 → 查看方案 → 应用。参考视频的声音不会复制到集锦。' : 'Preview → select up to 60 seconds → describe the effect → review → apply. Reference audio is never copied.'"></p>
+    <p class="hint" x-text="lang === 'zh' ? '预览 → 选最多 60 秒 → 描述效果 → 看方案 → 应用。不会复制参考视频的声音。' : 'Preview → select up to 60 seconds → describe the effect → review → apply. Reference audio is never copied.'"></p>
     <p x-show="referenceWizard.busy" class="hint" role="status" x-text="lang === 'zh' ? '正在准备或分析参考视频，请稍候…' : 'Preparing or analyzing the reference…'"></p>
     <p x-show="referenceWizard.error" class="err" role="alert" x-text="referenceWizard.error"></p>
-    <p x-show="referenceWizard.error && !referenceWizard.id" class="hint" x-text="lang === 'zh' ? '如果链接无法下载，请关闭此窗口，改为导入本地视频。下载失败并不表示特效已分析。' : 'If the link cannot be downloaded, close this window and import a local video. A failed download has not been analyzed.'"></p>
+    <p x-show="referenceWizard.error && !referenceWizard.id" class="hint" x-text="lang === 'zh' ? '链接下载不了时，关掉此窗口改用本地视频；下载失败时特效并未分析。' : 'If the link cannot be downloaded, close this window and import a local video. A failed download has not been analyzed.'"></p>
     <template x-if="referenceWizard.id">
       <div>
         <b x-text="referenceWizard.title"></b>

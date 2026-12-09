@@ -25,28 +25,52 @@ class PlanOptions:
     min_segment_seconds: float = 1.0  # drop clips shorter than this
 
 
+def match_start_tick(
+    start_ticks: Iterable[int],
+    freeze_end_ticks: Iterable[int],
+    round_end_ticks: Iterable[int],
+) -> int:
+    """Where the match proper starts: the last match start or restart that a played
+    round follows, so warmup and knife rounds before it are left out.
+
+    A restart with no played round after it, as at the end of a match that was split
+    into parts, is passed over and the rounds before it are kept. 0 when no start is
+    followed by a played round.
+    """
+    freezes = sorted(set(freeze_end_ticks))
+    last_end = max(round_end_ticks, default=None)
+    for start in sorted(set(start_ticks), reverse=True):
+        i = bisect.bisect_left(freezes, start)
+        if i < len(freezes) and last_end is not None and last_end > freezes[i]:
+            return start
+    return 0
+
+
 def build_rounds(
     freeze_end_ticks: Iterable[int],
     round_end_ticks: Iterable[int],
     match_start_tick: int,
     last_tick: int,
+    restart_ticks: Iterable[int] = (),
 ) -> list[Round]:
     """Pair every freeze-end with the round end that follows it.
 
-    Warmup and knife rounds before the (last) match start announcement are
-    ignored. A round with no end event (demo cut off) ends at the last tick.
+    Warmup and knife rounds before the match start (see match_start_tick) are
+    ignored. A round with no end event (demo cut off) ends at the last tick,
+    unless the match was restarted during it: it was never finished then.
     """
     freezes = sorted(t for t in set(freeze_end_ticks) if t >= match_start_tick)
     ends = sorted(set(round_end_ticks))
+    last_restart = max(restart_ticks, default=None)
     rounds: list[Round] = []
     for i, f in enumerate(freezes):
         next_f = freezes[i + 1] if i + 1 < len(freezes) else None
         j = bisect.bisect_right(ends, f)
         end = ends[j] if j < len(ends) else None
         if end is None or (next_f is not None and end > next_f):
-            if next_f is not None:
-                # No end event before the next round started (e.g. a restart):
-                # not a real round, skip it.
+            if next_f is not None or (last_restart is not None and last_restart > f):
+                # No end event before the next round started, or before the match
+                # was restarted: not a real round, skip it.
                 continue
             end = last_tick
         rounds.append(Round(number=len(rounds) + 1, freeze_end_tick=f, end_tick=end))

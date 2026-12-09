@@ -24,6 +24,28 @@ def test_appearance_preferences_survive_restart_and_reject_invalid_values(tmp_pa
     assert loaded['popup_radius'] == 14
 
 
+def test_white_replaces_the_graphite_accent(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path))
+    from pathlib import Path
+    prefs = server.load_prefs()
+    server.save_prefs(prefs)
+    saved = server.app_dir() / 'app.json'
+    saved.write_text(json.dumps({'accent': 'graphite'}))
+    assert server.load_prefs()['accent'] == 'white', 'who chose the grey accent gets the white one'
+    saved.write_text(json.dumps({'accent': 'teal'}))
+    assert server.load_prefs()['accent'] == 'blue'
+    server.update_appearance(prefs, {'accent': 'graphite'})
+    assert prefs['accent'] == 'blue'
+    server.update_appearance(prefs, {'accent': 'white'})
+    assert prefs['accent'] == 'white'
+    static = Path(server.__file__).parent / 'static'
+    assert '"white"]' in (static / 'app.js').read_text(encoding='utf-8').split('accents:')[1].split('\n')[0]
+    css = (static / 'app.css').read_text(encoding='utf-8')
+    assert '.sw-white' in css and 'graphite' not in css
+    page = (static / 'index.html').read_text(encoding='utf-8')
+    assert page.index('/static/look.css') > page.index('/static/player-controls.css'), 'look.css is loaded last'
+
+
 def test_glass_transparency_is_kept_and_stays_inside_its_range(tmp_path, monkeypatch):
     monkeypatch.setenv('POVFORGE_STATE', str(tmp_path))
     from pathlib import Path

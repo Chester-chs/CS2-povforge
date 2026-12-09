@@ -1,0 +1,115 @@
+/* Loaded last: bolder text, the white accent, what iOS 26's liquid glass does with
+   controls (a rim of light, a press that gives a little), and one underline for the
+   back links. */
+
+/* ---------- bolder text ----------
+   A real medium weight only: a stroke or a shadow thickens text by blurring its edges.
+   Segoe UI has one for English. Microsoft YaHei has none, so with the system font the
+   Chinese text comes from Noto Sans SC, at 500 for text and 700 for bold, cut down to
+   GB2312 and the page's own characters (packaging/subset_font.py; vendor/LICENSE-noto-sans-sc.txt).
+   Anything it lacks falls back to YaHei. */
+@font-face {
+  font-family: "PovForge SC";
+  src: url("vendor/NotoSansSC-Medium.subset.woff2") format("woff2");
+  font-weight: 100 599;
+  font-display: swap;
+  unicode-range: U+2E80-2FDF, U+3000-30FF, U+3100-312F, U+3190-31FF, U+3200-33FF, U+3400-4DBF,
+                 U+4E00-9FFF, U+F900-FAFF, U+FE10-FE1F, U+FE30-FE4F, U+FF00-FFEF;
+}
+@font-face {
+  font-family: "PovForge SC";
+  src: url("vendor/NotoSansSC-Bold.subset.woff2") format("woff2");
+  font-weight: 600 900;
+  font-display: swap;
+  unicode-range: U+2E80-2FDF, U+3000-30FF, U+3100-312F, U+3190-31FF, U+3200-33FF, U+3400-4DBF,
+                 U+4E00-9FFF, U+F900-FAFF, U+FE10-FE1F, U+FE30-FE4F, U+FF00-FFEF;
+}
+:root:not([data-font]), :root[data-font="system"] {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PovForge SC",
+          "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI",
+          "PovForge SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+body { font-weight: 500; }
+
+/* ---------- white accent ----------
+   Fills are white with black text in both appearances; thin marks (switches, sliders,
+   rings, focus rings) are black on a light page and white on a dark one. No grey. */
+:root[data-accent="white"] { --action-fill: #ffffff; --accent-press: #f0f0f3; --on-accent: #000000; }
+:root[data-accent="white"][data-theme="dark"] { --action-fill: #f5f5f7; --accent-press: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root[data-accent="white"]:not([data-theme="light"]):not([data-theme="dark"]) { --action-fill: #f5f5f7; --accent-press: #ffffff; }
+}
+/* A white fill needs an edge to show on a white page. */
+:root[data-accent="white"] :is(.btn.primary, .side-row[aria-selected="true"], .rounds.mini .round[aria-pressed="true"],
+    .update-pill, .reel-list .row.last .idx, .chip[aria-checked="true"], .music-pick,
+    .music-find .music-play[aria-pressed="true"], .toggle[aria-pressed="true"], .mode-chip[aria-checked="true"]) {
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18), 0 1px 3px rgb(0 0 0 / .12);
+}
+:root[data-accent="white"] .auto-steps li::before { box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); }
+/* A mark drawn on the accent itself: light on black, dark on white. */
+:root[data-accent="white"] :is(.demo-card .tick.on, .lyric-match:hover, .lyric-match:focus-visible) { color: var(--window); }
+:root[data-accent="white"] .side-row .tick.on { background: var(--accent); }
+:root[data-accent="white"] .side-row .tick.on svg { color: var(--window); }
+/* The page's light and the sidebar's glow follow the accent: keep them light, not a smudge. */
+:root[data-accent="white"] :is(.glass-workspace, body:has(> .workspace-frame > .glass-workspace)) {
+  --workspace-warm: light-dark(rgb(255 255 255 / .6), rgb(255 255 255 / .07));
+}
+:root[data-accent="white"] .sidebar-glass {
+  --nav-accent-glow: light-dark(rgb(255 255 255 / .75), rgb(255 255 255 / .06));
+  --nav-material:
+    radial-gradient(105% 36% at -19% 12%, var(--nav-accent-glow), transparent),
+    linear-gradient(135deg, light-dark(rgb(255 255 255 / .45), rgb(222 230 255 / .065)), transparent 38%),
+    color-mix(in srgb, color-mix(in srgb, var(--sidebar) 48%, transparent) var(--glass-density, 100%), transparent);
+}
+:root[data-accent="white"][data-theme="dark"] .switch:checked::after { background: #1c1c1e; }
+:root[data-accent="white"][data-theme="dark"] input[type="range"]::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, #fff 0 var(--range-progress, 50%), rgb(255 255 255 / .22) var(--range-progress, 50%) 100%);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-accent="white"]:not([data-theme="light"]):not([data-theme="dark"]) .switch:checked::after { background: #1c1c1e; }
+  :root[data-accent="white"]:not([data-theme="light"]):not([data-theme="dark"]) input[type="range"]::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, #fff 0 var(--range-progress, 50%), rgb(255 255 255 / .22) var(--range-progress, 50%) 100%);
+  }
+}
+
+/* ---------- liquid glass controls ----------
+   As iOS 26 draws its glass buttons: a clear capsule lit along its top edge, the
+   prominent one filled with the accent, and every press gives a little and springs back. */
+.btn:not(.primary):not(:disabled) {
+  box-shadow: inset 0 1px 0 light-dark(rgb(255 255 255 / .7), rgb(255 255 255 / .1)),
+              inset 0 0 0 1px light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .06));
+}
+.btn.primary:not(:disabled) {
+  background-image: linear-gradient(to bottom, rgb(255 255 255 / .2), rgb(255 255 255 / 0) 60%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .42), inset 0 -1px 0 rgb(0 0 0 / .1), 0 1px 3px rgb(0 0 0 / .16);
+}
+:is(.btn, .chip, .mode-chip, .toggle, .segmented button, .icon-btn, .swatch, .weapon-choice) {
+  /* not the background colour: after a theme change it would pass through colours that
+     leave the text too faint for a moment */
+  transition: transform .34s cubic-bezier(.3, 1.6, .5, 1), box-shadow .15s;
+}
+:is(.btn, .chip, .mode-chip, .toggle, .segmented button, .icon-btn, .swatch, .weapon-choice):active:not(:disabled),
+.toolbar.glass-surface .btn:active:not(:disabled) {
+  transform: scale(.96);
+  transition-duration: .08s;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.btn, .chip, .mode-chip, .toggle, .segmented button, .icon-btn, .swatch, .weapon-choice) { transition: none; }
+  :is(.btn, .chip, .mode-chip, .toggle, .segmented button, .icon-btn, .swatch, .weapon-choice):active:not(:disabled),
+  .toolbar.glass-surface .btn:active:not(:disabled) { transform: none; }
+}
+@media (forced-colors: active) {
+  .btn:not(.primary):not(:disabled), .btn.primary:not(:disabled) { background-image: none; box-shadow: none; }
+}
+
+/* ---------- back links ----------
+   The chevron and the label each drew their own underline, at two heights with a gap
+   between them. One line under the whole link instead. */
+.back-library { position: relative; }
+.back-library > span:first-child { translate: 0 -3px; }   /* the chevron sat below the label's middle */
+.back-library:hover { text-decoration: none; }
+.back-library:hover::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 1px; background: currentColor; pointer-events: none;
+}
