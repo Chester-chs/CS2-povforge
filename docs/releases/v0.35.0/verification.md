@@ -47,3 +47,16 @@ sent to the owner. Settings, presets and queued tasks with the old vertical keys
 (tests/test_effects.py, tests/test_queue_recovery.py).
 
 Not checked: the page inside the WebView2 window and a recording. No CS2 or HLAE launch.
+
+In-app update: on 2026-12-09 at 13:17 local time the owner's installed copy had been
+running as 0.34.1 since 11:32, and "检查更新" was used in a browser tab on the app's local
+page. The sheet, drawn by 0.34.1, read "PovForge 0.35.0 可以更新了" with the two Chinese
+bullets whole and no "#". The first "更新并重新打开" was refused with "正在录制，录完再更新。"
+although nothing was recording: the job was idle, the only task in the queue was done, and
+no CS2, HLAE or FFmpeg process was running, but the freshly opened page was scanning the
+demo folder ("正在扫描…"), and the updater counts that as busy, as it does a check of a
+finished video. The busy text names only recording. Once the scan had finished, the second
+try went from 0.34.1 to 0.35.0 (update.log: 19 files replaced, 1 removed). The app
+restarted with its native window as the only PovForge process (13:18:20); its page reports
+0.35.0, has the music dropdown (the owner's library holds 3 tracks) and no video format
+section.
