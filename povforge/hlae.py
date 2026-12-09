@@ -765,6 +765,12 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     if not todo and not shot_todo:
         return result
 
+    # A job planned before its old demo was converted still names the original:
+    # CS2 loads the converted copy (same ticks), or the user is told to convert.
+    from .demo_upgrade import check_playable
+    playable_demo = str(check_playable(plan.demo_path))
+    if playable_demo != str(plan.demo_path):
+        plan = replace(plan, demo_path=playable_demo)
     _check_recording_processes()
     hlae, cs2 = find_hlae(s), find_cs2(s)
 

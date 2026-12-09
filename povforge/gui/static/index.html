@@ -383,6 +383,14 @@
       </div>
     </header>
 
+    <div class="group demo-upgrade" x-show="demo?.upgrade" role="status">
+      <p x-text="demo?.upgrade === 'needed' ? t('demoOld', {v: demo?.demo_version}) : t('demoTooOld', {v: demo?.demo_version})"></p>
+      <p class="hint" x-show="demo?.upgrade === 'needed'"><span x-text="t('demoConvertHelp')"></span> <a href="#" @click.prevent="openUrl(demo?.upgrade_source)">cs2-demo-upgrade (GPL-3.0)</a></p>
+      <button class="btn primary" x-show="demo?.upgrade === 'needed'" :disabled="!!upgradingDemo" @click="convertDemo(lastPath)">
+        <span class="spinner small" x-show="upgradingDemo === lastPath"></span><span x-text="upgradingDemo === lastPath ? t('demoConverting') : t('demoConvert')"></span>
+      </button>
+    </div>
+
     <p class="lead" x-text="player ? t('playerPicked') : t('pickPlayer')"></p>
 
     <div class="teams">
@@ -507,6 +515,8 @@
             <span class="spinner small" x-show="x.loading"></span>
             <small class="err" x-show="x.error" x-text="x.error"></small>
             <button class="btn small" x-show="x.error" @click="inspectReelSource(x)" x-text="t('retry')"></button>
+            <small class="err" x-show="x.info?.upgrade" x-text="x.info?.upgrade === 'needed' ? t('demoOldShort', {v: x.info?.demo_version}) : t('demoTooOld', {v: x.info?.demo_version})"></small>
+            <button class="btn small" x-show="x.info?.upgrade === 'needed'" :disabled="!!upgradingDemo" @click="convertDemo(x.path, x)" x-text="upgradingDemo === x.path ? t('demoConverting') : t('demoConvert')"></button>
             <small class="muted" x-show="(reel.content !== 'coop' || !reel.autoDirector) && reel.mode === 'same' && x.info && !playerIn(x.info, reel.steamid)" x-text="t('reelNotIn')"></small>
             <select class="select" x-show="(reel.content !== 'coop' || !reel.autoDirector) && reel.mode === 'each' && x.info" x-model="x.steamid" @change="recompute()" :aria-label="t('reelPlayer') + ' · ' + x.path">
               <option value="" x-text="t('reelPick')"></option>

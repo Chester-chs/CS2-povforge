@@ -154,6 +154,18 @@ def _unpack_archive(path: Path, target: Path) -> None:
 
 
 def prepare_demo(path: str | Path, work_dir: Path | None = None) -> Path:
+    """The .dem to read and record: unpacked if compressed, and the converted
+    copy when an old demo was converted for today's CS2 (see demo_upgrade)."""
+    from .demo_upgrade import playable
+    return playable(unpack_demo(path, work_dir))
+
+
+def demo_patch_version(path: Path) -> str:
+    """The CS2 patch in the demo header, e.g. '14030' for 1.40.3.0 ('' if missing)."""
+    return str((_parser(Path(path)).parse_header() or {}).get("patch_version") or "")
+
+
+def unpack_demo(path: str | Path, work_dir: Path | None = None) -> Path:
     """Reuse verified old extractions, and unpack new revisions into private cache folders."""
     path = Path(path)
     suffix = path.suffix.lower()

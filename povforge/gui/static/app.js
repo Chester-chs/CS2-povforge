@@ -14,7 +14,7 @@ document.addEventListener("alpine:init", () => {
     recordChecks: null, recordChecking: false, diagnosticsBusy: false, diagnosticsPath: '',
     csrfToken: document.querySelector?.('meta[name="povforge-token"]')?.content || "",
     version: "", lang: "zh", prefs: {}, setup: {}, job: { state: "idle", lines: [], recorded: [], planned: [], step: [0, 0] },
-    demos: [], demosLoaded: false, offline: false, failures: 0, demo: null, inspecting: false, inspectError: "",
+    demos: [], demosLoaded: false, offline: false, failures: 0, demo: null, inspecting: false, inspectError: "", upgradingDemo: "",
     updateOpen: false, updatingAway: false, upd: { state: "idle" },
     player: null, chosenRounds: [], lastRun: null, setupOpen: false, customRounds: false, lastPath: "",
     libraryOpen: true, libraryQuery: "", booted: false, inspectRequest: 0, libraryRequest: 0, libraryError: "",
@@ -2422,6 +2422,21 @@ document.addEventListener("alpine:init", () => {
       catch (e) { this.toast(e.message === "missing" ? this.t("openMissing") : this.t("openFailed", { e: e.message })); }
     },
     openUrl(url) { this.post("/api/open-url", { url }); },
+    // An old demo today's CS2 can't play: convert a copy, then read the demo again.
+    async convertDemo(path, src = null) {
+      if (!path || this.upgradingDemo) return;
+      this.upgradingDemo = path;
+      try {
+        await this.post("/api/upgrade-demo", { path });
+        this.toast(this.t('demoConverted'));
+        if (src) this.inspectReelSource(src);
+        else if (this.lastPath === path && this.demo) this.demo = { ...this.demo, upgrade: "", upgraded: true };
+      } catch (e) {
+        this.toast(this.t('demoConvertFailed', { e: e.message }));
+      } finally {
+        this.upgradingDemo = "";
+      }
+    },
     async copy(text) {
       try { await navigator.clipboard.writeText(text); }
       catch (e) {

@@ -302,6 +302,34 @@ def _cmd_setup(args, cfg) -> None:
     print("Ready. Check everything with: povforge doctor")
 
 
+def _cmd_upgrade_demo(args, cfg) -> None:
+    """Convert demos from older CS2 versions so today's CS2 can play them."""
+    from . import demo_upgrade
+    from .demo import unpack_demo
+    from .pipeline import work_root
+
+    def show(msg: str, frac: float) -> None:
+        pct = f" {frac * 100:3.0f}%" if frac >= 0 else ""
+        print(f"\r  {msg}{pct}   ", end="", flush=True)
+
+    for name in args.demos:
+        raw = unpack_demo(name, work_root(cfg) / "demos")
+        kind = demo_upgrade.state(raw)
+        version = demo_upgrade.patch_label(demo_upgrade.patch_number(raw))
+        if not kind:
+            copy = demo_upgrade.converted_copy(raw)
+            print(f"{Path(name).name}: " + (f"already converted ({copy})" if copy else
+                                            f"CS2 {version}, plays as it is"))
+            continue
+        if kind == "unsupported":
+            demo_upgrade.check_playable(raw)            # raises the explanation
+        if not demo_upgrade.upgrader_exe().is_file():
+            print(f"Downloading cs2-demo-upgrade (GPL-3.0, {demo_upgrade.SOURCE_URL}) ...")
+        out = demo_upgrade.upgrade(raw, show)
+        print(f"\r{Path(name).name}: converted from CS2 {version} -> {out}            ")
+    print("POVForge uses the converted copies automatically; your original demos are unchanged.")
+
+
 def _cmd_restore_settings(args, cfg) -> None:
     from . import hlae, settings_guard
 
@@ -454,6 +482,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("setup", help="download HLAE and FFmpeg if they're missing")
     s.add_argument("--force", action="store_true", help="download FFmpeg even if one is found")
     s.set_defaults(func=_cmd_setup)
+
+    s = sub.add_parser("upgrade-demo", help="convert demos from older CS2 versions so CS2 can play them")
+    s.add_argument("demos", nargs="+", help="demo files (.dem, .dem.zst, .dem.gz, .dem.bz2)")
+    s.set_defaults(func=_cmd_upgrade_demo)
 
     s = sub.add_parser("restore-settings", help="put your CS2 settings back (normally automatic)")
     s.set_defaults(func=_cmd_restore_settings)

@@ -1,8 +1,46 @@
 # POVForge handoff
 
-Last updated 2026-12-10, for v0.37.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-10, for v0.38.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.38.0 (2026-12-10)
+
+Old demos converted for today's CS2 ("在povforge加一个功能，旧demo版本不兼容，能转换成兼容的，然后录制").
+CS2 1.41.5.5 (AG2) made earlier demos unplayable: CS2 stops at "Error processing network message
+CSVCMsg_ServerInfo". Found while recording BLAST Fall Final 2024 (patch 14030 = 1.40.3.0).
+
+- `povforge/demo_upgrade.py` runs [cs2-demo-upgrade](https://github.com/ChetdeJong/cs2-demo-upgrade)
+  (GPL-3.0-or-later, Rust) as a separate program: downloaded into tools/cs2-demo-upgrade only when
+  the user converts, from the pinned release v1.0.2 with its SHA-256 pinned in the code (a digest
+  from the same API as the download would not make a new release safe: bump KNOWN_TAG and
+  KNOWN_SHA256 after checking one). Not bundled, no code copied, so POVForge's own licence is
+  unaffected (THIRD_PARTY_NOTICES). It reads 1.39.4.8 to 1.41.4.1 and writes 1.41.5.5; `--json`
+  gives NDJSON progress, a 30-minute watchdog stops a hung run, and a lock keeps conversions in
+  one process from deleting each other's install. Download and file errors come back as one
+  message the page shows.
+- Not done (from the review): the app waits on the HTTP request while converting (a spinner, no
+  progress; a first download plus a full match takes about a minute); copies of edited or
+  re-downloaded demos are never cleaned from upgraded-demos; a job planned from a copy that was
+  later deleted stops with a message to convert again.
+- The header's `patch_version` decides (demo.demo_patch_version; a damaged file makes demoparser2
+  panic with a BaseException, which counts as unknown = playable). FIRST_PLAYABLE 14155,
+  UPGRADABLE 13948..14141.
+- The converted copy goes to %LOCALAPPDATA%\povforge\upgraded-demos\<hash of path, size, mtime>\,
+  never next to the user's demos (the library would list it), with a `.source.json` like the
+  unpacked-archive cache. `prepare_demo` is now `unpack_demo` + `demo_upgrade.playable`, so every
+  reader (inspect, plan, reels, trial) gets the copy once it exists; ticks are unchanged (checked:
+  BLAST m3 round 16 kills at the same ticks). `hlae.record` swaps a job's old `demo_path` for the
+  copy, or stops with NeedsUpgrade explaining what to do, before backing up settings.
+- CLI `povforge upgrade-demo FILE...`. App: /api/inspect adds upgrade/demo_version/upgraded
+  (computed fresh, not cached with the demo's details); the match page shows a notice with
+  "转换 demo", the reel's source rows a short note and the button; POST /api/upgrade-demo converts
+  (counted as reading a demo, so the app neither quits nor updates meanwhile); /api/open-url also
+  opens exactly the converter's source page.
+- Tests: tests/test_demo_upgrade.py (the converter replaced by a stand-in: states by patch, the copy
+  in the cache and the original untouched, prepare_demo and check_playable, a changed original or a
+  tampered copy not reused, a wrong checksum refused with nothing installed, the known-release
+  fallback, the CLI). The real tool converted the BLAST demo (349 MB to 155 MB in 9 s).
 
 ## New in v0.37.0 (2026-12-10)
 

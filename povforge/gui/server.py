@@ -577,6 +577,22 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     return info
 
 
+def demo_upgrade_status(path: str, work: Path) -> dict:
+    """Whether today's CS2 can play this demo: upgrade '' / 'needed' / 'unsupported'.
+    Never cached with the demo's details: converting changes it."""
+    from .. import demo_upgrade
+    from ..demo import unpack_demo
+    try:
+        raw = unpack_demo(path, work / "demos")
+        return {"upgrade": demo_upgrade.state(raw),
+                "demo_version": demo_upgrade.patch_label(demo_upgrade.patch_number(raw)),
+                "upgraded": demo_upgrade.converted_copy(raw) is not None,
+                "upgrade_source": demo_upgrade.SOURCE_URL}
+    except Exception as e:      # a check that fails must not hide the demo
+        print(f"Checking the CS2 version of {Path(path).name} failed: {e}", flush=True)
+        return {"upgrade": "", "demo_version": "", "upgraded": False, "upgrade_source": demo_upgrade.SOURCE_URL}
+
+
 _inspect_locks = [threading.Lock() for _ in range(32)]
 
 
@@ -1903,8 +1919,24 @@ def make_handler(app: App):
                         return self._json({"error": "not_a_demo"}, 400)
                     _count_inspection(app, 1)
                     try:
-                        return self._json(inspect_isolated(path, work_dir(app.prefs), details=True,
-                                                           coop=b.get("coop") is True))
+                        info = inspect_isolated(path, work_dir(app.prefs), details=True,
+                                                coop=b.get("coop") is True)
+                        return self._json({**info, **demo_upgrade_status(path, work_dir(app.prefs))})
+                    finally:
+                        _count_inspection(app, -1)
+                        app.last_seen = time.time()
+                if url.path == "/api/upgrade-demo":
+                    path = b.get("path", "")
+                    if not is_demo(Path(path)):
+                        return self._json({"error": "not_a_demo"}, 400)
+                    from .. import demo_upgrade
+                    from ..demo import unpack_demo
+                    _count_inspection(app, 1)       # the app neither quits nor updates meanwhile
+                    try:
+                        out = demo_upgrade.upgrade(unpack_demo(path, work_dir(app.prefs) / "demos"))
+                        return self._json({"path": str(out), **demo_upgrade_status(path, work_dir(app.prefs))})
+                    except Exception as e:      # said on the page, whatever went wrong
+                        return self._json({"error": str(e) or type(e).__name__}, 409)
                     finally:
                         _count_inspection(app, -1)
                         app.last_seen = time.time()
@@ -2115,8 +2147,9 @@ def make_handler(app: App):
                 if url.path == "/api/open-url":
                     u = b.get("url", "")
                     from ..assistant.providers import PROVIDERS
-                    # This project's pages, and the page of each chat provider where its keys are made.
-                    if isinstance(u, str) and (u.startswith("https://github.com/Chester-chs/")
+                    from ..demo_upgrade import SOURCE_URL
+                    # This project's pages, each chat provider's key page, and the demo converter's source.
+                    if isinstance(u, str) and (u.startswith("https://github.com/Chester-chs/") or u == SOURCE_URL
                                                or u in {p["keys"] for p in PROVIDERS if p["keys"]}):
                         webbrowser.open(u)
                     return self._json({"ok": True})

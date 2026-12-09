@@ -1,6 +1,6 @@
-## PovForge v0.37.0
+## PovForge v0.38.0
 
-- 新增在软件里提问：在 设置 → AI 助手 → 在 PovForge 里提问 选一家模型服务商（按公司列出：DeepSeek、通义千问、Kimi、智谱 GLM、豆包、MiniMax、硅基流动、OpenAI、Gemini、Claude、OpenRouter、本地 Ollama，或自定义地址），保存它的 API Key，就能点左边的「AI 助手」用聊天查 demo、找高光回合、加入录制任务。可以获取各家的模型列表，也可以先测试连接。
-- API Key 用 Windows 加密保存在本机，页面上只显示末 4 位，不进设置文件和诊断报告，只发给所选服务商。开始录制、取消录制和移除任务前会在对话里先问你；你的提问和查到的内容会发给所选服务商并由它按用量收费，本地 Ollama 不联网。
-- New: ask inside PovForge. Under Settings → AI assistants → Ask inside PovForge, pick a model provider (listed by company: DeepSeek, Qwen, Kimi, Zhipu GLM, Doubao, MiniMax, SiliconFlow, OpenAI, Gemini, Claude, OpenRouter, a local Ollama, or a custom address) and save its API key; then click “AI assistant” on the left to find demos and highlight rounds and queue recordings by chatting. You can fetch a provider's model list and test the connection first.
-- The API key is stored encrypted by Windows on your PC, shown only by its last four characters, kept out of the settings file and diagnostics, and sent only to the provider you chose. Starting or cancelling a recording and removing an item always ask you in the chat first; your questions and what the tools find go to the chosen provider, which charges for usage, while a local Ollama stays offline.
+- 新增旧版 demo 转换：CS2 1.41.5.5 更新后，现在的 CS2 播放不了更早录的 demo（例如 2024 年的大赛 demo）。打开这样的 demo 时会提示需要转换，点 **转换 demo** 就会生成一份兼容的副本用来录制；原文件不动，回合和 tick 与原版一致。支持 CS2 1.39.4.8 到 1.41.4.1 录的 demo，也可以用命令 `povforge upgrade-demo`。
+- 转换用的是开源工具 cs2-demo-upgrade（GPL-3.0，不随软件打包）：第一次转换时从它的 GitHub 发布页下载，核对 SHA-256 后才使用。作者说明转换结果不保证完全还原，但画面基本可用。
+- New: converting old demos. Since CS2 1.41.5.5, today's CS2 can't play demos recorded before it (2024 tournament demos, say). Opening one now says it needs converting; **Convert demo** makes a compatible copy to record from, leaving the original untouched, with the same rounds and ticks. Demos from CS2 1.39.4.8 to 1.41.4.1 are supported; `povforge upgrade-demo` does the same from the command line.
+- The conversion uses the open-source cs2-demo-upgrade (GPL-3.0, not bundled): it is downloaded from its GitHub release on the first conversion and used only after its SHA-256 matches. Its author notes the result is not guaranteed to be exact, though it looks right in most cases.
