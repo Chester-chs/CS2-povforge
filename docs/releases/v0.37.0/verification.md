@@ -61,5 +61,19 @@ providers' key pages); and the wrapper of a chat row shared the class of the too
 
 Not checked: a conversation with a real model, as no real key was used (the stand-ins follow
 each provider's documentation); the live model names of Doubao, Kimi, Zhipu, MiniMax,
-SiliconFlow and OpenRouter beyond their documentation of 2026-12-09; the owner's installed app,
-which still runs 0.36.0. No CS2 or HLAE launch.
+SiliconFlow and OpenRouter beyond their documentation of 2026-12-09. No CS2 or HLAE launch.
+
+In-app update: on 2026-12-09, at the owner's request ("更新到 0.37.0"), the owner's running
+0.36.0 (process 32660) was idle: nothing recording, CS2 closed, no anti-cheat client, the queue
+holding one finished task. Its look at start predated the release, so its "检查更新" was used:
+the sheet read "PovForge 0.37.0 可以更新了 / 你现在用的是 0.36.0" with both Chinese bullets whole
+and no "#". It downloaded only the changed files (the dialog went from 146 MB to 7 MB once it
+had the list) and update.log reads "updated to 0.37.0: 5621 file(s) replaced, 0 removed"
+(20:57:33 to 21:00:24 for the swap). The app reopened as process 45352 and answers as 0.37.0;
+the switch for AI assistants stayed on (`agent_http` off, port 18765), the language, 6 demo
+folders, 3 tracks and the finished queue item are kept, the chat settings start at DeepSeek
+with no key saved, and app.json holds no "sk-". Its page shows the "AI 助手" entry asking for
+a key first. The installed povforge-cli.exe lists 12 tools and `agent call povforge_status`
+reads 0.37.0. Five povforge-cli.exe MCP servers that Claude Code had started before the update
+were still running (the swap renames files in use rather than stopping them); they run the old
+code until Claude Code starts them again.
