@@ -260,7 +260,7 @@ def test_workspace_setup_match_reel_search_and_layout(workspace_site):
             page.evaluate("Alpine.$data(document.body).savePrefs()", await_promise=True)
             assert state['prefs']['record_fps'] == 144
             assert page.evaluate("document.querySelector('.demo-card').getBoundingClientRect().width > 750")
-            assert page.evaluate("Array.from(document.querySelectorAll('.modes button'),b=>b.textContent.trim())") == ['Demo整场录制', 'Demo击杀视角', 'Demo击杀和死亡视角', '双人对位数据', '残局配合', '高光集锦', '官匹自动录制']
+            assert page.evaluate("Array.from(document.querySelectorAll('.modes button'),b=>b.textContent.trim())") == ['Demo整场录制', 'Demo击杀视角', 'Demo击杀和死亡视角', '双人对位数据', '残局配合', '高光集锦', '官匹自动录制', 'AI 助手']
             assert page.evaluate("document.querySelector('.library h1').textContent") == 'Demo整场录制'
             assert page.evaluate("document.querySelector('.library-actions .add-demo-files')?.textContent.trim()") == '添加 Demo 文件'
             page.call('Emulation.setDeviceMetricsOverride', width=1920, height=1080, deviceScaleFactor=1, mobile=False)

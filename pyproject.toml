@@ -19,6 +19,8 @@ dependencies = [
     "zstandard>=0.22",
     "pywebview==6.2.1; sys_platform == 'win32'",
     "mcp>=2.3,<3",      # AI assistants (MCP server, stdio and local HTTP); MIT
+    "openai>=3.66,<4",  # the in-app chat with OpenAI-compatible providers; Apache-2.0
+    "anthropic>=2.19,<3",   # the in-app chat with Claude (Messages API 2026-10-21); Apache-2.0
 ]
 
 [project.scripts]

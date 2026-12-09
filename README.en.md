@@ -25,6 +25,7 @@ You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built i
 - **Music**: music synced to the kills, the best fit from your own tracks, free music for commercial use found online, and lyrics on screen.
 - **Matchmaking autopilot**: download a matchmaking replay in CS2, quit the game, and your video gets recorded.
 - **Video library**: every video in one place, playable by round and kill, to edit again or give an intro and music.
+- **AI assistant (ask inside the app)**: pick a model provider in Settings (DeepSeek, Qwen, Kimi, Zhipu GLM, Doubao, MiniMax, SiliconFlow, OpenAI, Gemini, Claude, OpenRouter or a local Ollama), save its API key, and chat inside PovForge to find demos and highlights and queue work. The key is stored encrypted on your PC; recording never starts without your click.
 - **AI assistants (MCP)**: in Claude Code, Codex, Cursor, Cherry Studio and other clients, ask DeepSeek, Qwen, Gemini, GPT, Claude or another model to find demos and highlights, queue work and start recording. Off until you turn it on in Settings.
 
 ![Setting up a reel](docs/images/reel.png)

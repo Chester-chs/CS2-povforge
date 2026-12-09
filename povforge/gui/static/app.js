@@ -43,6 +43,11 @@ document.addEventListener("alpine:init", () => {
     musicMenu: false, musicFilter: "",
     // AI assistants (MCP): what /api/agent says (command, address option) and the client shown.
     agentInfo: null, agentClient: "claude",
+    // The chat inside PovForge: what /api/assistant says (providers, which keys are saved, the
+    // conversation). A key typed here is sent once and never comes back.
+    assistantInfo: null, assistantChat: { id: "", busy: false, items: [], version: 0 },
+    assistantText: "", assistantKeyDraft: "", assistantBusy: false, assistantFetched: {},
+    assistantTest: { state: "", text: "" }, assistantPolling: false,
     musicSearch: { query: "", asked: "", length: "", page: 1, pages: 1, wide: false, results: [], state: "idle", error: "" },
     // Openverse is mostly described in English and matches every word, so the
     // ready-made searches are short English ones.
@@ -445,6 +450,118 @@ document.addEventListener("alpine:init", () => {
       const http = this.agentInfo?.http || {};
       return JSON.stringify({ mcpServers: { povforge: { url: http.url || "",
         headers: { Authorization: `Bearer ${http.token || ""}` } } } }, null, 2);
+    },
+    // --- the chat inside PovForge (povforge.assistant) ---
+    async loadAssistant() {
+      try { const info = await this.post("/api/assistant", {}); this.assistantInfo = info; this.takeChat(info.chat); }
+      catch (e) { this.assistantInfo = null; }
+    },
+    get assistantProvider() {
+      const info = this.assistantInfo;
+      return info?.providers?.find(p => p.id === info.provider) || null;
+    },
+    get assistantReady() {
+      const p = this.assistantProvider, info = this.assistantInfo;
+      return !!p && !!info.model && !!info.url && (p.key !== true || !!p.saved);
+    },
+    get assistantWho() { const p = this.assistantProvider; return p ? `${p.name} · ${this.assistantInfo.model || "—"}` : ""; },
+    get assistantModelChoices() {
+      const p = this.assistantProvider;
+      return [...new Set([...(p?.models || []), ...(this.assistantFetched[p?.id] || [])])];
+    },
+    get assistantPrivacy() {
+      const p = this.assistantProvider;
+      if (!p) return "";
+      return p.id === "ollama" ? this.t("assistantPrivacyLocal") : this.t("assistantPrivacy", { name: p.name });
+    },
+    get assistantExamples() {
+      return this.lang === "zh"
+        ? ["我有哪些 Mirage 的 demo？", "NiKo 在最近三场里有哪些高光回合？", "把最新一场里 NiKo 的击杀做成集锦，先别开始录"]
+        : ["Which Mirage demos do I have?", "What were NiKo's best rounds in my last three demos?",
+           "Make a kill reel of NiKo from my latest demo, but don't start recording yet"];
+    },
+    assistantStateText(state) {
+      const names = this.t("assistantStates").split("|");
+      return names[["running", "done", "error", "waiting", "declined", "cancelled"].indexOf(state)] || "";
+    },
+    async setAssistant(values) {
+      this.assistantTest = { state: "", text: "" };
+      try { this.assistantInfo = await this.post("/api/assistant/settings", values); this.takeChat(this.assistantInfo.chat); }
+      catch (e) { this.toast(e.message); await this.loadAssistant(); }
+    },
+    async saveAssistantKey() {
+      const key = this.assistantKeyDraft.trim();
+      if (!key || !this.assistantInfo) return;
+      try {
+        this.assistantInfo = await this.post("/api/assistant/key", { provider: this.assistantInfo.provider, key });
+        this.assistantKeyDraft = "";
+        this.toast(this.t("assistantKeyStored"));
+      } catch (e) { this.toast(e.message); }
+    },
+    async deleteAssistantKey() {
+      try { this.assistantInfo = await this.post("/api/assistant/key/delete", { provider: this.assistantInfo.provider }); }
+      catch (e) { this.toast(e.message); }
+    },
+    async fetchAssistantModels() {
+      this.assistantBusy = true;
+      try {
+        const r = await this.post("/api/assistant/models", {}, 40000);
+        this.assistantFetched = { ...this.assistantFetched, [this.assistantInfo.provider]: r.models };
+        this.toast(this.t("assistantModelsFound", { n: r.models.length }));
+      } catch (e) { this.toast(e.name === "AbortError" ? this.t("assistantTimeout") : e.message); }
+      finally { this.assistantBusy = false; }
+    },
+    async testAssistant() {
+      this.assistantBusy = true;
+      this.assistantTest = { state: "working", text: this.t("assistantTesting") };
+      try { await this.post("/api/assistant/test", {}, 40000); this.assistantTest = { state: "ok", text: this.t("assistantTestOk") }; }
+      catch (e) { this.assistantTest = { state: "error", text: e.name === "AbortError" ? this.t("assistantTimeout") : e.message }; }
+      finally { this.assistantBusy = false; }
+    },
+    openAssistant() {
+      this.closeVideo(); this.leaveInspection();
+      this.page = "assistant";
+      this.loadAssistant().then(() => this.scrollChat(true));
+    },
+    // The conversation as the app has it; while an answer arrives, ask again until it is done.
+    takeChat(chat) {
+      if (!chat) return;
+      const log = this.$refs.chatLog;
+      const follow = !log || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+      const changed = chat.id !== this.assistantChat.id || chat.version !== this.assistantChat.version;
+      this.assistantChat = chat;
+      if (changed && follow) this.scrollChat(false);
+      if (chat.busy) this.pollAssistant();
+    },
+    scrollChat(now) {
+      this.$nextTick(() => { const log = this.$refs.chatLog; if (log) log.scrollTo({ top: log.scrollHeight, behavior: now ? "instant" : "smooth" }); });
+    },
+    async pollAssistant() {
+      if (this.assistantPolling) return;
+      this.assistantPolling = true;
+      try {
+        while (this.assistantChat.busy) {       // takeChat's own call returns at once: this loop runs
+          await new Promise(r => setTimeout(r, 300));
+          this.takeChat(await this.post("/api/assistant/chat", {}));
+        }
+      } catch (e) { /* the app is gone; the page's own check shows that */ }
+      finally { this.assistantPolling = false; }
+    },
+    async sendAssistant() {
+      const text = this.assistantText.trim();
+      if (!text || this.assistantChat.busy || !this.assistantReady) return;
+      this.assistantText = "";
+      try { this.takeChat(await this.post("/api/assistant/send", { text })); this.scrollChat(false); }
+      catch (e) { this.assistantText = text; this.toast(e.message); }
+    },
+    async stopAssistant() {
+      try { this.takeChat(await this.post("/api/assistant/stop", {})); } catch (e) { this.toast(e.message); }
+    },
+    async confirmAssistant(item, allow) {
+      try { this.takeChat(await this.post("/api/assistant/confirm", { item, allow: allow === true })); } catch (e) { this.toast(e.message); }
+    },
+    async resetAssistant() {
+      try { this.takeChat(await this.post("/api/assistant/reset", {})); } catch (e) { this.toast(e.message); }
     },
     async setMusicSwitch(key, on) {
       try { this.prefs = await this.post("/api/prefs", { [key]: on === true }); }

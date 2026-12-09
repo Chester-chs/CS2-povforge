@@ -777,6 +777,54 @@ body .sheet, .popup-preview { border-radius: var(--popup-radius, 14px); }
   font: 12px/1.55 Consolas, "Cascadia Mono", monospace; white-space: pre; overflow-x: auto; user-select: text; }
 .agent-port { width: 96px; flex: none; }
 .agent-state[data-state="on"] { color: var(--green); }
+/* The chat inside PovForge: settings rows, then the page (a log that scrolls, the box to type in) */
+.assistant-input { width: 250px; flex: none; }
+.assistant-key-row .link { white-space: nowrap; }
+.assistant-test[data-state="working"] { color: var(--label-2); }
+.assistant-test[data-state="ok"] { color: var(--green); }
+.assistant-test[data-state="error"] { color: var(--red); }
+.modes .assistant-tab .busy-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin-left: auto; background: var(--accent); }
+.assistant-page { display: flex; flex-direction: column; height: 100vh; max-width: 980px; padding-bottom: 22px; }
+.assistant-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.assistant-head h1 { margin: 0; }
+.assistant-who { margin: 4px 0 0; color: var(--label-2); }
+.assistant-actions { display: flex; gap: 8px; flex: none; }
+.assistant-needs-setup { margin-bottom: 12px; }
+.chat-log { flex: 1; min-height: 180px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 4px 4px 14px; }
+.chat-empty { padding: 14px 4px; color: var(--label-2); }
+.chat-empty .chips { margin: 10px 0 0; }
+.chat-item { display: flex; }
+.chat-item-user { justify-content: flex-end; }
+.chat-item .bubble { max-width: min(680px, 86%); padding: 9px 13px; border-radius: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.chat-item-user .bubble { background: var(--action-fill); color: var(--on-accent); border-bottom-right-radius: 5px; }
+.chat-item-assistant .bubble { background: var(--group); box-shadow: var(--shadow); border-bottom-left-radius: 5px; }
+.chat-thinking { color: var(--label-2); font-style: italic; }
+.chat-tool { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 4px 9px; align-items: start; max-width: min(680px, 86%); padding: 7px 11px; border-radius: 10px; background: var(--fill); font-size: 12.5px; }
+.tool-label { display: grid; min-width: 0; }
+.tool-label b { font-weight: 600; }
+.tool-label small { color: var(--label-2); overflow-wrap: anywhere; }
+.tool-label .tool-error { color: var(--red); }
+.tool-mark { width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; background: var(--label-3); }
+.tool-mark::before { content: "–"; }
+.chat-tool .tool-mark { box-sizing: border-box; }
+[data-state="running"] .tool-mark { background: none; border: 2px solid var(--fill-strong); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+[data-state="running"] .tool-mark::before { content: ""; }
+[data-state="done"] .tool-mark { background: var(--green); }
+[data-state="done"] .tool-mark::before { content: "✓"; }
+[data-state="error"] .tool-mark { background: var(--red); }
+[data-state="error"] .tool-mark::before { content: "!"; }
+[data-state="waiting"] .tool-mark { background: var(--orange); }
+[data-state="waiting"] .tool-mark::before { content: "?"; }
+.chat-confirm { grid-column: 2; display: grid; gap: 8px; margin: 4px 0 2px; }
+.chat-confirm p { margin: 0; font-size: 13px; color: var(--label); }
+.chat-confirm div { display: flex; gap: 8px; }
+.chat-notice { margin: 0 auto; max-width: 86%; text-align: center; font-size: 12.5px; color: var(--label-2); }
+.chat-notice[data-level="error"] { color: var(--red); }
+.chat-compose { display: flex; align-items: flex-end; gap: 8px; padding-top: 6px; }
+.chat-input { flex: 1; min-height: 46px; max-height: 160px; resize: none; padding: 11px 13px; border: 0; border-radius: 12px; background: var(--group); box-shadow: var(--shadow); font: 14px/1.5 var(--font); color: var(--label); outline: none; user-select: text; }
+.chat-input:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.chat-compose .btn { height: 46px; padding: 0 18px; }
+.chat-privacy { margin: 6px 2px 0; font-size: 11.5px; color: var(--label-2); }
 .appearance-group { overflow: hidden; }
 .appearance-themes { padding: 20px; }
 .appearance-themes > .hint { color: var(--label-2); margin: 4px 0 16px; }

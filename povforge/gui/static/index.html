@@ -103,6 +103,9 @@
     <button role="tab" class="auto-tab" :class="{ on: auto?.enabled }" :aria-selected="page === 'auto'" @click="openAuto()">
       <svg><use href="#i-download"/></svg><span x-text="t('settingsAuto')"></span><i class="auto-dot" aria-hidden="true" :title="autoStatusText"></i>
     </button>
+    <button role="tab" class="assistant-tab" :aria-selected="page === 'assistant'" @click="openAssistant()">
+      <svg><use href="#i-message-circle"/></svg><span x-text="t('assistantNav')"></span><i class="busy-dot" aria-hidden="true" x-show="assistantChat.busy" x-cloak></i>
+    </button>
   </nav>
   <div class="side-scroll">
     <div class="video-navigation">
@@ -1308,6 +1311,56 @@
     </button>
   </section>
 
+<!-- The chat inside PovForge (povforge.assistant): the model chosen in settings, with PovForge's tools.
+     Replies are shown as plain text; recording starts, cancels and removals wait for a click here. -->
+<section class="page assistant-page" x-show="page === 'assistant'" x-cloak>
+    <header class="title-block assistant-head">
+      <div><h1 x-text="t('assistantTitle')"></h1><p class="assistant-who" x-text="assistantWho"></p></div>
+      <div class="assistant-actions">
+        <button class="btn small assistant-new" :disabled="!assistantChat.items.length || assistantChat.busy" @click="resetAssistant()" x-text="t('assistantNew')"></button>
+        <button class="btn small" @click="openSettings('agent')" x-text="t('assistantSetup')"></button>
+      </div>
+    </header>
+    <div class="group assistant-needs-setup" x-show="assistantInfo && !assistantReady">
+      <div class="row"><svg class="row-ic"><use href="#i-info"/></svg><span class="row-main"><b x-text="t('assistantNeedsSetup')"></b></span>
+        <button class="btn primary small" @click="openSettings('agent')" x-text="t('assistantGoSetup')"></button></div>
+    </div>
+    <div class="chat-log" x-ref="chatLog" role="log" aria-live="polite">
+      <div class="chat-empty" x-show="!assistantChat.items.length && assistantReady">
+        <p x-text="t('assistantEmpty')"></p>
+        <div class="chips"><template x-for="q in assistantExamples" :key="q"><button class="chip" @click="assistantText = q; sendAssistant()" x-text="q"></button></template></div>
+      </div>
+      <template x-for="item in assistantChat.items" :key="assistantChat.id + ':' + item.id">
+        <div class="chat-item" :class="'chat-item-' + item.kind" :data-state="item.state || ''">
+          <template x-if="item.kind === 'user' || item.kind === 'assistant'">
+            <div class="bubble"><span x-text="item.text"></span><template x-if="item.thinking && !item.text"><span class="chat-thinking" x-text="t('assistantThinking')"></span></template></div>
+          </template>
+          <template x-if="item.kind === 'tool'">
+            <div class="chat-tool">
+              <span class="tool-mark" aria-hidden="true" :title="assistantStateText(item.state)"></span>
+              <span class="tool-label"><b x-text="lang === 'zh' ? item.zh : item.en"></b><small x-show="item.detail" x-text="item.detail"></small><small class="tool-error" x-show="item.error" x-text="item.error"></small></span>
+              <template x-if="item.state === 'waiting'">
+                <div class="chat-confirm">
+                  <p x-text="lang === 'zh' ? item.ask?.zh : item.ask?.en"></p>
+                  <div><button class="btn primary small" @click="confirmAssistant(item.id, true)" x-text="t('assistantAllow')"></button>
+                    <button class="btn small" @click="confirmAssistant(item.id, false)" x-text="t('assistantDeny')"></button></div>
+                </div>
+              </template>
+            </div>
+          </template>
+          <template x-if="item.kind === 'notice'"><p class="chat-notice" :data-level="item.level" x-text="lang === 'zh' ? item.zh : item.en"></p></template>
+        </div>
+      </template>
+    </div>
+    <form class="chat-compose" @submit.prevent="sendAssistant()">
+      <textarea class="chat-input" x-model="assistantText" rows="2" maxlength="8000" :placeholder="t('assistantPlaceholder')" :aria-label="t('assistantPlaceholder')" :disabled="!assistantReady"
+                @keydown.enter="if (!$event.shiftKey && !$event.isComposing) { $event.preventDefault(); sendAssistant(); }"></textarea>
+      <button type="button" class="btn chat-stop" x-show="assistantChat.busy" @click="stopAssistant()" x-text="t('assistantStop')"></button>
+      <button type="submit" class="btn primary chat-send" x-show="!assistantChat.busy" :disabled="!assistantReady || !assistantText.trim()" x-text="t('assistantSend')"></button>
+    </form>
+    <p class="hint chat-privacy" x-show="assistantReady" x-text="assistantPrivacy"></p>
+  </section>
+
 <section class="page notes-page" x-show="page === 'notes'" x-cloak>
     <header class="title-block"><h1 x-text="lang==='zh'?'注意事项':'Read before you start'"></h1>
       <p x-text="lang==='zh'?'第一次使用前花一分钟看完，能避免录制失败或影响游戏；以后可从左上角再打开。':'Take a minute before your first recording. It avoids failed recordings and keeps your game safe. You can reopen this from the top left any time.'"></p></header>
@@ -1415,8 +1468,46 @@
     </ul>
   </section>
   <!-- AI assistants (MCP): off until the user allows them; then the setup of each kind of client -->
-  <section class="agent-page" x-show="settingsTab === 'agent'" x-effect="settingsOpen && settingsTab === 'agent' && loadAgent()">
+  <section class="agent-page" x-show="settingsTab === 'agent'" x-effect="settingsOpen && settingsTab === 'agent' && (loadAgent(), loadAssistant())">
     <h2 class="settings-heading" x-text="t('settingsAgent')"></h2>
+    <!-- The chat inside PovForge: a provider by company, its key (encrypted, never shown again), model and address -->
+    <h3 class="group-title" x-text="t('assistantInApp')"></h3>
+    <p class="hint below" x-text="t('assistantInAppHelp')"></p>
+    <ul class="group assistant-settings" x-show="assistantInfo">
+      <li class="row">
+        <label class="row-main" for="assistant-provider"><b x-text="t('assistantProvider')"></b><small x-show="assistantProvider?.note" x-text="assistantProvider?.note"></small></label>
+        <select id="assistant-provider" class="select" :value="assistantInfo?.provider" @change="setAssistant({ provider: $event.target.value })">
+          <template x-for="p in assistantInfo?.providers || []" :key="p.id"><option :value="p.id" :selected="p.id === assistantInfo?.provider" x-text="p.name + (p.saved ? '  ✓' : '')"></option></template>
+        </select>
+      </li>
+      <li class="row assistant-key-row" x-show="assistantProvider && assistantProvider.key !== false">
+        <label class="row-main" for="assistant-key"><b x-text="t('assistantKey')"></b><small x-text="assistantProvider?.saved ? t('assistantKeySaved', { hint: assistantProvider.saved }) : t('assistantKeyHelp')"></small></label>
+        <input id="assistant-key" class="text-input inline assistant-input" type="password" autocomplete="off" spellcheck="false" x-model="assistantKeyDraft"
+               :placeholder="assistantProvider?.saved ? t('assistantKeyReplace') : 'sk-…'" @keydown.enter.prevent="saveAssistantKey()">
+        <button class="btn small" :disabled="!assistantKeyDraft.trim()" @click="saveAssistantKey()" x-text="t('save')"></button>
+        <button class="link small" x-show="assistantProvider?.saved" @click="deleteAssistantKey()" x-text="t('assistantKeyDelete')"></button>
+        <button class="link small" x-show="assistantProvider?.keys" @click="openUrl(assistantProvider.keys)" x-text="t('assistantKeyWhere')"></button>
+      </li>
+      <li class="row">
+        <label class="row-main" for="assistant-model"><b x-text="t('assistantModel')"></b><small x-text="t('assistantModelHelp')"></small></label>
+        <input id="assistant-model" class="text-input inline assistant-input" list="assistant-models" spellcheck="false" autocomplete="off" :value="assistantInfo?.model"
+               @change="setAssistant({ model: $event.target.value.trim() })">
+        <datalist id="assistant-models"><template x-for="m in assistantModelChoices" :key="m"><option :value="m"></option></template></datalist>
+        <button class="btn small" :disabled="assistantBusy" @click="fetchAssistantModels()" x-text="t('assistantFetchModels')"></button>
+      </li>
+      <li class="row">
+        <label class="row-main" for="assistant-url"><b x-text="t('assistantUrl')"></b><small x-text="t('assistantUrlHelp')"></small></label>
+        <input id="assistant-url" class="text-input inline assistant-input" spellcheck="false" autocomplete="off" :value="assistantInfo?.url"
+               :placeholder="assistantProvider?.url || 'https://…/v1'" @change="setAssistant({ url: $event.target.value.trim() })">
+      </li>
+      <li class="row">
+        <span class="row-main"><b x-text="t('assistantTest')"></b><small class="assistant-test" :data-state="assistantTest.state" x-text="assistantTest.text || t('assistantTestIdle')"></small></span>
+        <button class="btn small" :disabled="assistantBusy" @click="testAssistant()" x-text="t('assistantTestButton')"></button>
+      </li>
+      <li class="row note-row"><small x-text="t('assistantPrivacyNote')"></small></li>
+    </ul>
+    <!-- Other AI clients (MCP) -->
+    <h3 class="group-title" x-text="t('agentExternal')"></h3>
     <p class="hint below" x-text="t('agentHelp')"></p>
     <ul class="group">
       <li class="row">

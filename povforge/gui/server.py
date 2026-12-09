@@ -1448,6 +1448,8 @@ class App:
         self.updater = Updater(__version__, busy=self._update_waits_for, quit_app=lambda: self.quit())
         from ..agent.bridge import Bridge
         self.agent = Bridge(self.prefs, app_dir(), command=cli_command)     # AI assistants (MCP), off by default
+        from ..assistant.engine import Assistant
+        self.assistant = Assistant(self, app_dir(), save_prefs)    # the chat inside PovForge; keys kept apart
         self.last_seen = time.time()   # the page asks for state every second or two
         self.bye_at = 0.0              # the page said it was closing (pagehide)
         self.window = None             # native window lifetime, or the owned browser process
@@ -1714,6 +1716,50 @@ def make_handler(app: App):
             except Exception as e:      # an answer, not a dropped connection the assistant would retry
                 print(f"Agent call {name} failed: {e!r}", flush=True)
                 return self._json({"error": f"PovForge 出错了 / PovForge failed: {e}"}, 500)
+
+        def _assistant(self, path: str, b) -> None:
+            """/api/assistant/...: the chat inside PovForge (povforge.assistant). An API key comes in
+            once and never goes back out: the page only learns that one is saved."""
+            assistant = getattr(app, "assistant", None)
+            if assistant is None:
+                return self._json({"error": "The chat is not available here."}, 404)
+            from ..assistant.engine import ProviderError
+            from ..assistant.keys import BadKey
+            from ..assistant.providers import BadSetting
+            b = b if isinstance(b, dict) else {}
+            action = path[len("/api/assistant"):].strip("/")
+            try:
+                if action == "":
+                    return self._json(assistant.info())
+                if action == "chat":
+                    return self._json(assistant.snapshot())
+                if action == "settings":
+                    values = {k: b[k] for k in ("provider", "model", "url") if k in b}
+                    return self._json(assistant.configure(values))
+                if action == "key":
+                    return self._json(assistant.set_key(b.get("provider"), b.get("key")))
+                if action == "key/delete":
+                    return self._json(assistant.delete_key(b.get("provider")))
+                if action == "models":
+                    return self._json({"models": assistant.models()})
+                if action == "test":
+                    return self._json(assistant.test())
+                if action == "send":
+                    return self._json(assistant.send(b.get("text"), library=self._demo_library))
+                if action == "stop":
+                    return self._json(assistant.stop())
+                if action == "reset":
+                    return self._json(assistant.reset())
+                if action == "confirm":
+                    return self._json(assistant.confirm(b.get("item"), b.get("allow")))
+            except ProviderError as e:
+                return self._json({"error": e.en if app.prefs.get("lang") == "en" else e.zh}, 400)
+            except (BadKey, BadSetting) as e:
+                return self._json({"error": str(e)}, 400)
+            except OSError as e:
+                print(f"Assistant {action} failed: {type(e).__name__}", flush=True)
+                return self._json({"error": f"保存失败 / Could not save: {type(e).__name__}"}, 500)
+            return self._json({"error": "not found"}, 404)
 
         def do_POST(self) -> None:
             if urlparse(self.path).path.startswith("/agent/v1/"):
@@ -2004,6 +2050,8 @@ def make_handler(app: App):
                     if agent_changed and getattr(app, "agent", None) is not None:
                         app.agent.sync()
                     return self._json(app.prefs)
+                if url.path == "/api/assistant" or url.path.startswith("/api/assistant/"):
+                    return self._assistant(url.path, b)
                 if url.path in ("/api/agent", "/api/agent/renew"):
                     if getattr(app, "agent", None) is None:
                         return self._json({"error": "AI assistants are not available here."}, 404)
@@ -2066,7 +2114,10 @@ def make_handler(app: App):
                     return self._json(*answer(app.prefs, b if isinstance(b, dict) else {}))
                 if url.path == "/api/open-url":
                     u = b.get("url", "")
-                    if u.startswith("https://github.com/Chester-chs/"):
+                    from ..assistant.providers import PROVIDERS
+                    # This project's pages, and the page of each chat provider where its keys are made.
+                    if isinstance(u, str) and (u.startswith("https://github.com/Chester-chs/")
+                                               or u in {p["keys"] for p in PROVIDERS if p["keys"]}):
                         webbrowser.open(u)
                     return self._json({"ok": True})
                 if url.path == "/api/cancel":

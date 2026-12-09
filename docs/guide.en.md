@@ -176,6 +176,23 @@ Opponent replays soften the white flash when a player is blinded. The timing of 
 - **Search free music online** (switch, off by default): when you turn it on, your search words are sent to [Openverse](https://openverse.org), and listening to or downloading a track connects to the site that hosts it. Only music that may be used commercially and edited is listed (CC BY, CC0, public domain). A downloaded track is saved to the `音乐` folder inside your video folder with a `.credit.txt` file beside it, and joins your music list. Tracks under CC BY need a credit when you publish: copy it with the button on the track's row. While the switch is off, PovForge never goes online to find music.
 - **Upload materials:** the cover image, description and `chapters.txt` for a whole match are kept in its job folder under **工作文件**.
 
+## Asking inside PovForge (built-in AI assistant)
+
+Without installing another client, you can chat with a model inside PovForge and have it find demos and highlights and queue work.
+
+1. Open **Settings → AI assistants → Ask inside PovForge** and pick a **Provider** (listed by company): DeepSeek, Qwen (Alibaba Cloud Model Studio), Kimi (Moonshot AI), Zhipu GLM, Doubao (Volcengine Ark), MiniMax, SiliconFlow, OpenAI (GPT), Google Gemini, Anthropic Claude, OpenRouter, a local Ollama, or **Custom** (any OpenAI-compatible address, such as LM Studio or a company gateway).
+2. **Get a key** opens the provider's key page. Paste the API key and press **Save**. A local Ollama needs no key.
+3. **Model** suggests names; **Fetch models** asks the provider for its list, or type a name from its documentation. Choose a model that supports tool (function) calling.
+4. Press **Test**; "Connected" means it works.
+5. Click **AI assistant** on the left and ask, for example "What were NiKo's best rounds in my last three demos?". Enter sends, Shift+Enter starts a new line.
+
+- **What it can do:** the same 12 tools as MCP below: status and queue, listing demos, scores and player stats, highlight rounds, queuing a match or a reel, starting, pausing and cancelling recording, removing queued work, and the video library. Looking things up and queuing work run straight away; **starting recording, cancelling a recording and removing an item** show **Confirm / Don't** in the chat and run only after your click. **Stop** ends an answer that is still arriving; **New chat** clears the conversation.
+- **Your key:** stored with Windows' own encryption (DPAPI) in `%LOCALAPPDATA%\povforge\assistant-keys.json`, readable only by your Windows account on this PC. It is not in the settings file, never shown on the page (only its last four characters), not logged, not in diagnostics, and sent only to the provider you chose. You can delete it at any time.
+- **What leaves your PC, and cost:** your questions and what the tools find (demo, player and file names, scores) go to the chosen provider, which charges for usage; PovForge itself is free. A local Ollama runs on this PC and sends nothing out. The conversation is kept in memory only and is gone when PovForge closes.
+- **Address:** usually leave it. Change it for a relay, your Model Studio workspace address, or the international sites of Kimi, Zhipu or MiniMax. Outside this PC and your network it must be https. The system proxy applies (except to addresses on this PC).
+- **Switching models:** after a change of provider or model, the next message starts a new conversation; earlier messages stay on screen.
+- It only uses these 12 tools and does not edit videos; effects, lyrics and editing stay in the app.
+
 ## Driving PovForge with an AI assistant (MCP)
 
 PovForge can serve as an MCP server, so the model in Claude Code, Codex, Gemini CLI, Qwen Code, Cursor, VS Code, Cline, Cherry Studio, LM Studio and other clients can do the work for you: find demos, read scores and players, find highlight rounds, queue recordings, start them, and follow progress and finished videos. Any model works (DeepSeek, Qwen, GLM, Kimi, Doubao, Gemini, GPT, Claude, local Ollama models) as long as its client speaks MCP.

@@ -37,6 +37,9 @@ MUSIC_SWITCHES = {"music_recommend": True, "music_online": False}
 # AI assistants (MCP): off until the user allows them; the address option is a second switch.
 AGENT_SWITCHES = {"agent_access": False, "agent_http": False}
 AGENT_HTTP_PORT = 18765
+# The chat inside PovForge (povforge.assistant): which company, and per company the model and
+# an address other than its own. The API keys are never here (assistant-keys.json, encrypted).
+ASSISTANT_DEFAULTS = {"assistant_provider": "deepseek", "assistant_models": {}, "assistant_urls": {}}
 MUSIC_LIBRARY_MAX = 50
 MUSIC_DIR_NAME = "音乐"        # inside the output folder: music downloaded from Openverse
 
@@ -87,6 +90,7 @@ def load_prefs() -> dict:
              **{key: new for key, (_, _, new) in SLIDERS.items()},
              **MUSIC_SWITCHES,
              **AGENT_SWITCHES, "agent_http_port": AGENT_HTTP_PORT,
+             **{k: (v.copy() if isinstance(v, dict) else v) for k, v in ASSISTANT_DEFAULTS.items()},
              "by_player": True,          # finished videos go into a folder per player
              "record_res": "1080",       # fixed app output size
              "record_fps": 60, "check_video": True, "record_profiles": [],
@@ -131,11 +135,30 @@ def load_prefs() -> dict:
             prefs[key] = new
     if type(prefs.get("agent_http_port")) is not int or not 1024 <= prefs["agent_http_port"] <= 65535:
         prefs["agent_http_port"] = AGENT_HTTP_PORT
+    assistant_settings(prefs)
     if "music_library" in prefs:
         prefs["music_library"] = music_entries(prefs["music_library"])
     from ..record_profiles import saved
     prefs['record_profiles'] = saved(prefs)
     return prefs
+
+
+def assistant_settings(prefs: dict) -> None:
+    """Keep only chat settings that can be used: a known provider, model names and addresses
+    that pass the same checks as when they were entered."""
+    from ..assistant import providers
+    if prefs.get("assistant_provider") not in providers.BY_ID:
+        prefs["assistant_provider"] = ASSISTANT_DEFAULTS["assistant_provider"]
+    for key, check in (("assistant_models", providers.check_model), ("assistant_urls", providers.check_url)):
+        kept = {}
+        saved = prefs.get(key)
+        for provider, value in (saved.items() if isinstance(saved, dict) else ()):
+            if provider in providers.BY_ID:
+                try:
+                    kept[provider] = check(value)
+                except ValueError:
+                    pass
+        prefs[key] = kept
 
 
 def prefs_notice() -> dict | None:

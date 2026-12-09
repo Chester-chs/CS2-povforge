@@ -1,8 +1,53 @@
 # POVForge handoff
 
-Last updated 2026-12-10, for v0.36.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-10, for v0.37.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.37.0 (2026-12-10)
+
+A chat inside PovForge with the model of the owner's choice ("保存 API Key吧，这样可以在povforge提问题"),
+listed by company as asked ("不同公司的模型不能单独列出来吗？"). It uses the same 12 tools as MCP, run
+in-process, and does not edit videos: it is not the cancelled AI editor.
+
+- `povforge/assistant/providers.py`: DeepSeek, Qwen (Model Studio), Kimi, Zhipu GLM, Doubao (Ark),
+  MiniMax, SiliconFlow, OpenAI, Gemini, Claude, OpenRouter, local Ollama, custom. Addresses and
+  suggested models were checked against each provider's docs on 2026-12-09 (they change often:
+  the page can fetch a provider's list, and any name can be typed). Extras some need: Zhipu
+  `tool_stream`, MiniMax `reasoning_split` (dropped automatically if a request is refused for
+  them), OpenRouter's attribution headers. An address may be changed (relays, workspace domains,
+  international sites) and must be https unless it is this PC or a private network; this PC is
+  reached without the system proxy, everything else through it.
+- `keys.py`: keys are sealed with DPAPI (CurrentUser, own entropy) in assistant-keys.json beside
+  app.json. The page sends a key once (POST /api/assistant/key) and only ever sees "••••" and its
+  last four characters; keys are never in app.json, /api/state, logs or diagnostics. Provider
+  errors are shown with the key replaced.
+- `engine.py`: one conversation in memory, a thread per turn, the page polls
+  /api/assistant/chat. Tool arguments are checked against the MCP schema (jsonschema) before
+  `agent.service.call` runs them; start_queue, cancel_recording and remove_queued wait for the
+  user's Confirm in the chat (10 min, then "no"); Stop closes the reply stream from the other
+  thread. Every tool call gets its result even when stopped, so the history stays valid. A new
+  provider or model starts a new conversation (earlier messages stay on screen).
+- `openai_compat.py` (openai 3.66, Apache-2.0): streamed Chat Completions with tools. What a
+  provider adds and wants back is sent back as it came: `reasoning_content` (DeepSeek answers 400
+  without it when tools are used; Kimi, GLM, MiniMax keep it too) and extra fields of tool calls
+  (Gemini's `extra_content.google.thought_signature`). `<think>` text in replies is hidden on the
+  page but kept in the history.
+- `claude.py` (anthropic 2.19, Apache-2.0; the claude-api skill rules: the official SDK, never an
+  OpenAI-compatibility shim): a manual loop (the confirmations), streamed `client.beta.messages`,
+  effort "medium" on the 5.x models, no sampling parameters (API version 2026-10-21). On
+  Anthropic's own address only: top-level prompt caching, `eager_input_streaming` on the tools,
+  and server-side `fallbacks: "default"` (beta server-side-fallback-2026-07-01) for
+  claude-opus-5-5, claude-sonnet-5-5, claude-opus-5 and Fable 5.1/5.2. After a fallback inside a
+  reply the declined model's thinking and tool calls before the last fallback block are not sent
+  back or run. Refusals and cut-off tool calls are not kept in the history.
+- Page: sidebar "AI 助手" (page 'assistant'), Settings → AI 助手 now has "在 PovForge 里提问"
+  above the MCP part. Replies are plain text (x-text). `/api/open-url` also opens the providers'
+  key pages listed in providers.py, nothing else.
+- Tests: tests/test_assistant.py (stand-in OpenAI-format and Anthropic servers through the real
+  handler: keys, tools, reasoning echo, confirmation, Stop, errors, model list, Claude request
+  shape and fallback echo), tests/test_assistant_browser.py (the page in Edge with a stand-in API).
+  The packaged app is checked by packaging/assistant_check.py in the release workflow.
 
 ## New in v0.36.0 (2026-12-10)
 
@@ -353,12 +398,15 @@ Rules the owner set (still in force):
   docs/guide.en.md for the details.
 - Cancelled and not to come back: third-person and camera imitation, the AI
   editor, the per-kill victim picker (`camera.selected`), a deaths-only mode,
-  vertical (9:16) videos.
+  vertical (9:16) videos. (The v0.37.0 chat is not the AI editor: it only uses the
+  MCP tools and never edits a video.)
 
 Where things are:
 
 - `povforge/agent/` AI assistants: `service.py` (in the app, /agent/v1/), `bridge.py` (switch,
   agent.json, the HTTP child), `client.py` and `mcp_server.py` (`povforge-cli mcp` / `agent`).
+- `povforge/assistant/` the chat inside the app (/api/assistant/...): `providers.py`, `keys.py`
+  (DPAPI), `engine.py`, `openai_compat.py`, `claude.py`.
 - `povforge/pipeline.py` whole-match POVs; `reel.py`, `reel_events.py` reels;
   `hlae.py` and `director.js` recording; `effects.py`, `style.py` editing styles;
   `settings_guard.py` the owner's game settings.

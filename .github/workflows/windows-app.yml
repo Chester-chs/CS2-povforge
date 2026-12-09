@@ -156,6 +156,9 @@ jobs:
           if (-not $status.version) { throw "the packaged agent command did not reach the packaged app" }
           python packaging/mcp_check.py "$dir/povforge-cli.exe" --http
           if ($LASTEXITCODE -ne 0) { throw "the packaged MCP server failed (stdio or the local address)" }
+          # The chat inside the app: stand-in providers on this runner, OpenAI format and Claude.
+          python packaging/assistant_check.py "http://127.0.0.1:8766/"
+          if ($LASTEXITCODE -ne 0) { throw "the packaged chat failed (OpenAI format or Claude)" }
           Stop-Process -Id $agentApp.Id -Force
           Remove-Item Env:POVFORGE_STATE
           Write-Host "AI assistants OK: $($tools.Count) tools, app $($status.version)"
