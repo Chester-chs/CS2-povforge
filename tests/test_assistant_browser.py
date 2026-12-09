@@ -147,7 +147,9 @@ def test_the_chat_asks_for_setup_then_answers_and_waits_for_the_users_click(work
             assert page.wait_for("!app.assistantChat.busy && document.querySelectorAll('.chat-item-assistant').length === 2", 5)
             assert ['/api/assistant/confirm', {'item': 4, 'allow': True}] in page.evaluate("sent")
             assert page.evaluate("[...document.querySelectorAll('.chat-item-assistant .bubble')].at(-1).textContent") == '好的，已经开始录制。'
-            assert visible('.chat-send') and not visible('.chat-confirm')
+            # The buttons swap on the next redraw: a slow runner can look before it happens.
+            assert page.wait_for("document.querySelector('.chat-send')?.checkVisibility()"
+                                 " && !document.querySelector('.chat-confirm')?.checkVisibility()", 5)
             assert '会发给 DeepSeek（深度求索）' in page.evaluate("document.querySelector('.chat-privacy').textContent")
             page.evaluate("app.setAppearance('dark')")
             assert page.wait_for("document.documentElement.dataset.theme === 'dark' || app.prefs.appearance === 'dark'", 3)
