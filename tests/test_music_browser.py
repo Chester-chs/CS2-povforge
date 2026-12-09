@@ -255,6 +255,8 @@ def test_the_music_library_is_a_dropdown(workspace_site):  # noqa: F811
                        " document.querySelector('.music-current small').textContent, document.querySelector('.music-count').textContent]")
             is_open = "document.querySelector('.music-options').offsetHeight > 0"
             closed = f"!({is_open})"
+            # Opened by a click, a library of more than six tracks puts the focus in the search box.
+            opened = is_open + " && document.activeElement === document.querySelector('.music-filter')"
             names = "[...document.querySelectorAll('.music-options [role=radio] b > span')].map(e => e.textContent)"
 
             # Closed, twelve tracks take one row, and it says what to do.
@@ -264,7 +266,7 @@ def test_the_music_library_is_a_dropdown(workspace_site):  # noqa: F811
             # A click opens it with the search box focused; the list scrolls inside a bounded height,
             # over the page below it, which neither shows through nor takes the clicks.
             click(page, "document.querySelector('.music-current')")
-            assert page.wait_for(is_open + " && document.activeElement === document.querySelector('.music-filter')", 3)
+            assert page.wait_for(opened, 3)
             assert page.evaluate("document.querySelector('.music-current').getAttribute('aria-expanded')") == 'true'
             assert page.evaluate(names) == [m['name'] for m in LIBRARY]
             inner, full = page.evaluate("(l => [l.clientHeight, l.scrollHeight])(document.querySelector('.music-options > ul'))")
@@ -301,20 +303,20 @@ def test_the_music_library_is_a_dropdown(workspace_site):  # noqa: F811
             # Down on the button of the open list goes into it. Escape closes it and gives the focus
             # back; so does a click elsewhere on the page.
             click(page, "document.querySelector('.music-current')")
-            assert page.wait_for(is_open, 3)
+            assert page.wait_for(opened, 3)
             page.evaluate("document.querySelector('.music-current').focus()")
             press(page, 'ArrowDown')
             assert page.evaluate(is_open + " && document.activeElement === document.querySelector('.music-filter')")
             press(page, 'Escape')
             assert page.wait_for(closed + " && document.activeElement === document.querySelector('.music-current')", 3)
             click(page, "document.querySelector('.music-current')")
-            assert page.wait_for(is_open, 3)
+            assert page.wait_for(opened, 3)
             click(page, "document.querySelector('.music-list').parentElement.querySelector('.group-title h3')")
             assert page.wait_for(closed, 3)
 
             # A track can be removed from the open list, which stays open; leaving it with the focus closes it.
             click(page, "document.querySelector('.music-current')")
-            assert page.wait_for(is_open, 3)
+            assert page.wait_for(opened, 3)
             click(page, "[...document.querySelectorAll('.music-options [role=radio]')].find(r => r.textContent.includes('Zero')).querySelector('.icon-btn:last-child')")
             assert page.wait_for("app.musicLibrary.length === 11", 3)
             assert page.evaluate(is_open) and 'Zero' not in page.evaluate(names)
@@ -326,7 +328,7 @@ def test_the_music_library_is_a_dropdown(workspace_site):  # noqa: F811
             # Opened again with nothing of it chosen, the list starts at its top.
             page.evaluate("app.fx.music = 'D:/Other/My Song.flac'")
             click(page, "document.querySelector('.music-current')")
-            assert page.wait_for(is_open + " && document.querySelector('.music-options > ul').scrollTop === 0", 3)
+            assert page.wait_for(opened + " && document.querySelector('.music-options > ul').scrollTop === 0", 3)
             press(page, 'Escape')
             assert page.wait_for(closed, 3)
             # A finished recommendation opens it, but does not pull back a page scrolled elsewhere.
@@ -346,7 +348,7 @@ def test_the_music_library_is_a_dropdown(workspace_site):  # noqa: F811
             page.evaluate("app.setAppearance('dark')")
             assert page.wait_for("document.documentElement.dataset.theme === 'dark' || app.prefs.appearance === 'dark'", 3)
             click(page, "document.querySelector('.music-current')")
-            assert page.wait_for(is_open, 3)
+            assert page.wait_for(opened, 3)
             shot('dropdown-2-dark.png')
             assert page.evaluate('uiErrors') == []
         finally:

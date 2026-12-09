@@ -467,15 +467,22 @@ document.addEventListener("alpine:init", () => {
       const row = this.$refs.musicCurrent?.getBoundingClientRect();
       const scroll = focus || (row && row.bottom > 0 && row.top < innerHeight);
       this.musicMenu = true; this.musicFilter = "";
-      this.$nextTick(() => {
+      // Done in the same task as the click, right after Alpine's update (a microtask), so
+      // nothing moves under the pointer a moment later; $nextTick waits for a timer.
+      const settle = (tries = 0) => {
         const menu = this.$refs.musicOptions;
-        if (!menu) return;
+        if (!this.musicMenu || !menu) return;
+        if (!menu.offsetHeight) {                  // not shown yet, or the page is hidden
+          if (tries < 10) setTimeout(() => settle(tries + 1), 16);
+          return;
+        }
         if (scroll) menu.scrollIntoView({ block: "nearest" });
         const list = menu.querySelector("ul"), chosen = menu.querySelector("[role=radio][aria-checked=true]");
         if (list) list.scrollTop = 0;              // the list keeps its place while closed
         chosen?.scrollIntoView({ block: "nearest" });
         if (focus) (this.musicLibrary.length > 6 ? menu.querySelector(".music-filter") : chosen)?.focus({ preventScroll: true });
-      });
+      };
+      queueMicrotask(() => settle());
     },
     closeMusicMenu(focus = false) {
       if (!this.musicMenu) return;
