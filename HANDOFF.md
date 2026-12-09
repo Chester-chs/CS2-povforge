@@ -24,7 +24,9 @@ The reel page's music list is a dropdown, because the owner's list keeps growing
 line) and the library count. The list opens over the page (`.music-options`, z-index 4:
 above the page, under the bottom toolbar 5, notices 20 and sheets 30; `scroll-margin-bottom`
 keeps it above the toolbar when it opens). The row's `open` class shows it, not `x-show`:
-x-show shows a frame later, and the focus and scrolling raced it. More than 6 tracks bring a
+x-show shows a frame later, and the focus and scrolling raced it. Opening scrolls and
+focuses in a microtask right after Alpine's own update, not in `$nextTick` (a timer): on
+CI a test click measured before that timer landed on another track once the list moved. More than 6 tracks bring a
 search box (Enter picks the first match); ↓/↑ move between the search box and the rows,
 Enter or Space picks, and Escape, a click outside or the focus leaving closes it, giving
 the focus back to the row's button. A finished recommendation opens it without moving the
