@@ -1,6 +1,6 @@
-/* Loaded last: bolder text, the white accent, what iOS 26's liquid glass does with
-   controls (a rim of light, a press that gives a little), and one underline for the
-   back links. */
+/* Loaded last: bolder text, a bright light mode, the white accent, what iOS 26's liquid
+   glass does with controls (a rim of light, a press that gives a little), and one
+   underline for the back links. */
 
 /* ---------- bolder text ----------
    A real medium weight only: a stroke or a shadow thickens text by blurring its edges.
@@ -32,28 +32,58 @@
 }
 body { font-weight: 500; }
 
-/* ---------- white accent ----------
-   Fills are white with black text in both appearances; thin marks (switches, sliders,
-   rings, focus rings) are black on a light page and white on a dark one. No grey. */
-:root[data-accent="white"] { --action-fill: #ffffff; --accent-press: #f0f0f3; --on-accent: #000000; }
-:root[data-accent="white"][data-theme="dark"] { --action-fill: #f5f5f7; --accent-press: #ffffff; }
-@media (prefers-color-scheme: dark) {
-  :root[data-accent="white"]:not([data-theme="light"]):not([data-theme="dark"]) { --action-fill: #f5f5f7; --accent-press: #ffffff; }
+/* ---------- a bright light mode ----------
+   The light theme stood on Apple's greys (#f5f5f7 page, #ececee sidebar, a blue-grey
+   #e4e8f0 field behind the glass of the match list); beside the white of other apps it
+   looked dim. A white page, a barely tinted sidebar and a near-white field instead; white
+   cards keep a hairline. Dark values are untouched (the dark rules are more specific, and
+   the glass values keep their dark half in light-dark()). */
+:root { --window: #ffffff; --sidebar: #fbfbfc; --toolbar: rgb(255 255 255 / .86);
+        --shadow: 0 1px 2px rgb(0 0 0 / .05), 0 0 0 1px rgb(0 0 0 / .07); }
+/* The panels stay nearly white even with a high glass transparency; a faint blue light
+   and the accent's glow still colour the field behind them. */
+.glass-workspace, html[data-native-frame] body:has(> .workspace-frame > .glass-workspace) {
+  --workspace-base: light-dark(#fcfdfe, #171c2a);
+  --workspace-cool: light-dark(rgb(123 163 213 / .18), rgb(68 105 158 / .51));
+  --sheet-tint: light-dark(rgb(255 255 255 / .78), rgb(23 29 41 / .34));   /* still glass: tests/test_glass.py */
 }
-/* A white fill needs an edge to show on a white page. */
+.glass-surface {
+  --glass-base: light-dark(#ffffff, #1c2029);
+  --glass-tint: light-dark(rgb(255 255 255 / .74), rgb(17 21 29 / .35));
+}
+/* the appearance choices were grey cards; on the white page they need an edge */
+.theme-option:not([aria-checked="true"]) { border-color: light-dark(rgb(0 0 0 / .08), transparent); }
+
+/* ---------- white accent ----------
+   For anyone who finds the colours loud, and unlike the blue accent: buttons and selected
+   chips are white glass with dark text and a hairline (a translucent white on a dark
+   page), thin marks a dark grey line (app.css), switches the system's green, and the
+   light behind the glass neutral. Colours that mean something (green, red, orange) stay. */
+:root[data-accent="white"] { --action-fill: #ffffff; --accent-press: #f2f2f5; --on-accent: #1d1d1f; }
+:root[data-accent="white"][data-theme="dark"] { --action-fill: rgb(255 255 255 / .16); --accent-press: rgb(255 255 255 / .24); --on-accent: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root[data-accent="white"]:not([data-theme="light"]):not([data-theme="dark"]) {
+    --action-fill: rgb(255 255 255 / .16); --accent-press: rgb(255 255 255 / .24); --on-accent: #ffffff;
+  }
+}
 :root[data-accent="white"] :is(.btn.primary, .side-row[aria-selected="true"], .rounds.mini .round[aria-pressed="true"],
     .update-pill, .reel-list .row.last .idx, .chip[aria-checked="true"], .music-pick,
     .music-find .music-play[aria-pressed="true"], .toggle[aria-pressed="true"], .mode-chip[aria-checked="true"]) {
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18), 0 1px 3px rgb(0 0 0 / .12);
+  box-shadow: inset 0 0 0 1px light-dark(rgb(0 0 0 / .14), rgb(255 255 255 / .22)), 0 1px 3px rgb(0 0 0 / .1);
 }
-:root[data-accent="white"] .auto-steps li::before { box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); }
-/* A mark drawn on the accent itself: light on black, dark on white. */
+:root[data-accent="white"] .auto-steps li::before { box-shadow: inset 0 0 0 1px light-dark(rgb(0 0 0 / .14), rgb(255 255 255 / .22)); }
+:root[data-accent="white"] .switch:checked { background: var(--green); }
+:root[data-accent="white"] input[type="range"]::-webkit-slider-thumb {
+  background: #fff; box-shadow: 0 0 0 .5px rgb(0 0 0 / .28), 0 1px 3px rgb(0 0 0 / .22);
+}
+/* A mark drawn on the accent itself takes the page colour. */
 :root[data-accent="white"] :is(.demo-card .tick.on, .lyric-match:hover, .lyric-match:focus-visible) { color: var(--window); }
 :root[data-accent="white"] .side-row .tick.on { background: var(--accent); }
 :root[data-accent="white"] .side-row .tick.on svg { color: var(--window); }
-/* The page's light and the sidebar's glow follow the accent: keep them light, not a smudge. */
+/* The light behind the glass and the sidebar's glow: neutral, not tinted. */
 :root[data-accent="white"] :is(.glass-workspace, body:has(> .workspace-frame > .glass-workspace)) {
   --workspace-warm: light-dark(rgb(255 255 255 / .6), rgb(255 255 255 / .07));
+  --workspace-cool: light-dark(transparent, rgb(68 105 158 / .51));
 }
 :root[data-accent="white"] .sidebar-glass {
   --nav-accent-glow: light-dark(rgb(255 255 255 / .75), rgb(255 255 255 / .06));
@@ -62,14 +92,14 @@ body { font-weight: 500; }
     linear-gradient(135deg, light-dark(rgb(255 255 255 / .45), rgb(222 230 255 / .065)), transparent 38%),
     color-mix(in srgb, color-mix(in srgb, var(--sidebar) 48%, transparent) var(--glass-density, 100%), transparent);
 }
-:root[data-accent="white"][data-theme="dark"] .switch:checked::after { background: #1c1c1e; }
+:root[data-accent="white"] :is(.theme-option[aria-checked="true"]) { background: var(--window); }
+/* On a dark page the track's unfilled part is white as well: dim it. */
 :root[data-accent="white"][data-theme="dark"] input[type="range"]::-webkit-slider-runnable-track {
-  background: linear-gradient(to right, #fff 0 var(--range-progress, 50%), rgb(255 255 255 / .22) var(--range-progress, 50%) 100%);
+  background: linear-gradient(to right, var(--accent) 0 var(--range-progress, 50%), rgb(255 255 255 / .22) var(--range-progress, 50%) 100%);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-accent="white"]:not([data-theme="light"]):not([data-theme="dark"]) .switch:checked::after { background: #1c1c1e; }
   :root[data-accent="white"]:not([data-theme="light"]):not([data-theme="dark"]) input[type="range"]::-webkit-slider-runnable-track {
-    background: linear-gradient(to right, #fff 0 var(--range-progress, 50%), rgb(255 255 255 / .22) var(--range-progress, 50%) 100%);
+    background: linear-gradient(to right, var(--accent) 0 var(--range-progress, 50%), rgb(255 255 255 / .22) var(--range-progress, 50%) 100%);
   }
 }
 

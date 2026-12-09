@@ -76,9 +76,9 @@
 :root[data-accent="orange"] { --acc-l: #ff9500; --acc-d: #ff9f0a; }
 :root[data-accent="yellow"] { --acc-l: #ffcc00; --acc-d: #ffd60a; }
 :root[data-accent="green"] { --acc-l: #34c759; --acc-d: #30d158; }
-/* White: no colour at all. Thin marks take the text colour (white would vanish on a
-   light page); white fills and their edges are in look.css. */
-:root[data-accent="white"] { --acc-l: #1d1d1f; --acc-d: #ffffff; }
+/* White: no accent colour. Buttons and selections are white (look.css); thin marks are a
+   dark grey line on a light page and a near-white one on a dark page. */
+:root[data-accent="white"] { --acc-l: #3a3a3c; --acc-d: #f2f2f7; }
 
 /* dark appearance: chosen in Settings, or following Windows when set to Auto */
 :root[data-theme="dark"] {
@@ -486,7 +486,7 @@ input::placeholder, textarea::placeholder { color: var(--label-2); opacity: 1; }
 .sw-blue { background: #007aff; } .sw-purple { background: #af52de; } .sw-pink { background: #ff2d55; } .sw-red { background: #ff3b30; }
 .sw-orange { background: #ff9500; } .sw-yellow { background: #ffcc00; } .sw-green { background: #34c759; }
 .sw-white { background: #fff; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .24); }
-.sw-white[aria-checked="true"]::after { background: #1d1d1f; }
+.sw-white[aria-checked="true"]::after { background: #3a3a3c; }
 
 .note-row { min-height: 0; padding-top: 0; }
 .note-row::before { display: none; }

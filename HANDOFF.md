@@ -1,8 +1,29 @@
 # POVForge handoff
 
-Last updated 2026-12-09, for v0.34.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-09, for v0.34.1. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.34.1 (2026-12-09)
+
+The light theme and the white accent, after the owner looked at 0.34.0 in the app: the
+colours were "still not right", the page "looks very dark", and after two rounds of
+screenshots "black is too heavy" and "not just one colour; the colours that should be there
+stay". look.css now gives the light theme a white page (`--window` #ffffff, `--sidebar`
+#fbfbfc, a whiter `--toolbar`, a 1px hairline in `--shadow` so white cards still show), a
+near-white field behind the glass (`--workspace-base` #fcfdfe, the blue light at .18) and
+whiter glass (sheet tint .78, glass tint .74), so the owner's 40% glass transparency no
+longer shows grey; unselected appearance cards get a faint edge. The sheet tint cannot go
+higher: at .84 tests/test_glass.py found the match list no longer shows the light behind
+it (a channel moved by 15 or less), and see-through sheets are the point of the glass. Dark values are untouched:
+the dark rules are more specific and the glass values keep their dark half in light-dark().
+The white accent (pref value still "white", so nothing to migrate from 0.34.0): white fills
+with dark text and a hairline (a translucent white on a dark page), thin marks `--acc-l`
+#3a3a3c / `--acc-d` #f2f2f7, a white slider knob, switches `var(--green)`, and neutral glows
+behind the glass and in the sidebar, so it differs from the blue accent in every control
+while green, red and orange keep their meaning. Tried on the way and dropped after
+side-by-side screenshots: black and white fills (too heavy) and white fills with blue marks
+(the owner: "what is the difference from blue?").
 
 ## New in v0.34.0 (2026-12-09)
 

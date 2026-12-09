@@ -40,8 +40,11 @@ def test_white_replaces_the_graphite_accent(tmp_path, monkeypatch):
     assert prefs['accent'] == 'white'
     static = Path(server.__file__).parent / 'static'
     assert '"white"]' in (static / 'app.js').read_text(encoding='utf-8').split('accents:')[1].split('\n')[0]
-    css = (static / 'app.css').read_text(encoding='utf-8')
+    css = (static / 'app.css').read_text(encoding='utf-8') + (static / 'look.css').read_text(encoding='utf-8')
     assert '.sw-white' in css and 'graphite' not in css
+    # white buttons, dark grey thin marks (not the blue accent's), switches the system's green
+    assert ':root[data-accent="white"] { --acc-l: #3a3a3c;' in css
+    assert ':root[data-accent="white"] .switch:checked { background: var(--green); }' in css
     page = (static / 'index.html').read_text(encoding='utf-8')
     assert page.index('/static/look.css') > page.index('/static/player-controls.css'), 'look.css is loaded last'
 
