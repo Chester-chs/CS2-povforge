@@ -50,5 +50,15 @@ reduced motion, not at all. The white accent was looked at in light and dark. RE
 screenshots come from the fake API of the workspace tests at twice the pixel density. The
 GitHub description is in both languages.
 
-Not checked: the page inside the WebView2 window, a recording, and the in-app update to
-0.34.0. No CS2 or HLAE launch.
+Not checked: the page inside the WebView2 window and a recording. No CS2 or HLAE launch.
+
+In-app update: on 2026-12-09 at 10:26 local time the owner's installed copy, started as
+0.33.1, found 0.34.0 on its own at start-up and showed "更新到 0.34.0". Its update sheet, drawn
+by 0.33.1, had all 1142 characters of the notes, no "#" and no title line, and four bullets
+in each language with the last English one whole: the check the v0.33.1 record could not
+make yet (these notes have no "###" headings to drop). The update went from 0.33.1 to 0.34.0
+(update.log: 17 files replaced, 0 removed). The app restarted with its native window as the
+only PovForge process; its page reports 0.34.0, both "PovForge SC" faces load, and the
+owner's saved graphite accent came back as white. Read through the installed app's
+/api/inspect (33 s), falcons-vs-gamerlegion-m1-nuke-p1 has 12 rounds at 7:5, NiKo 12 kills
+([3,0,0,0,1,2,1,2,2,1,0,0]) and every player 12 per-round entries.
