@@ -235,6 +235,51 @@ def _cmd_gui(args, cfg) -> None:
     gui_main(port=args.port, open_browser=not args.no_window)
 
 
+def _cmd_mcp(args, cfg=None) -> int:
+    """MCP over stdin/stdout: nothing else may write to stdout, so this runs before the config is read."""
+    from .agent import mcp_server
+    if args.http:
+        from .agent.bridge import HTTP_PORT
+        return mcp_server.run_http(args.port or HTTP_PORT)
+    mcp_server.run_stdio()
+    return 0
+
+
+def _cmd_agent_tools(args, cfg=None) -> int:
+    import json
+    from .agent import mcp_server
+    print(json.dumps(mcp_server.tools(args.format), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_agent_call(args, cfg=None) -> int:
+    """One tool for a model without MCP: the answer (or {"error": ...}) as JSON on stdout."""
+    import json
+    from .agent import mcp_server
+    if args.arguments == "-":
+        # PowerShell pipes text with a UTF-8 BOM (or in the local code page): read bytes, decode either.
+        data = sys.stdin.buffer.read()
+        try:
+            raw = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            import locale
+            raw = data.decode(locale.getpreferredencoding(False), errors="replace")
+    else:
+        raw = args.arguments.lstrip("﻿")
+    try:
+        arguments = json.loads(raw or "{}")
+    except ValueError as e:
+        arguments, problem = None, f"The arguments are not JSON: {e}"
+    else:
+        problem = "" if isinstance(arguments, dict) else "The arguments must be a JSON object."
+    if problem:
+        print(json.dumps({"error": problem}, ensure_ascii=False))
+        return 2
+    ok, text = mcp_server.call(args.tool, arguments)
+    print(text if ok else json.dumps({"error": text}, ensure_ascii=False))
+    return 0 if ok else 1
+
+
 def _cmd_setup(args, cfg) -> None:
     """Download HLAE and FFmpeg if they're missing."""
     from . import hlae, tools
@@ -390,6 +435,22 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-window", action="store_true", help="only start the server")
     s.set_defaults(func=_cmd_gui)
 
+    s = sub.add_parser("mcp", help="serve PovForge to AI assistants (MCP) over stdin/stdout, or at an address")
+    s.add_argument("--http", action="store_true", help="serve at http://127.0.0.1:PORT/mcp with a token instead "
+                                                     "(the app starts this when its address option is on)")
+    s.add_argument("--port", type=int, default=0, help="port for --http (default 18765)")
+    s.set_defaults(func=_cmd_mcp)
+
+    s = sub.add_parser("agent", help="the MCP tools for models without MCP: list them or call one")
+    agent = s.add_subparsers(dest="agent_command", required=True)
+    t = agent.add_parser("tools", help="print the tools as JSON (MCP or OpenAI function definitions)")
+    t.add_argument("--format", choices=("mcp", "openai"), default="mcp")
+    t.set_defaults(func=_cmd_agent_tools)
+    t = agent.add_parser("call", help="run one tool by name with a JSON object of arguments")
+    t.add_argument("tool")
+    t.add_argument("arguments", nargs="?", default="{}", help="a JSON object of arguments; - reads it from stdin")
+    t.set_defaults(func=_cmd_agent_call)
+
     s = sub.add_parser("setup", help="download HLAE and FFmpeg if they're missing")
     s.add_argument("--force", action="store_true", help="download FFmpeg even if one is found")
     s.set_defaults(func=_cmd_setup)
@@ -421,6 +482,8 @@ def _utf8_output() -> None:
 def main(argv: list[str] | None = None) -> int:
     _utf8_output()
     args = build_parser().parse_args(argv)
+    if args.command in ("mcp", "agent"):      # before the config: MCP owns stdout
+        return args.func(args)
     try:
         # Only before recording: a read-only command (the app reading a demo, say)
         # may run while a recording has just backed the settings up and is starting

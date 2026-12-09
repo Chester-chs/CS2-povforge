@@ -176,6 +176,21 @@ Opponent replays soften the white flash when a player is blinded. The timing of 
 - **Search free music online** (switch, off by default): when you turn it on, your search words are sent to [Openverse](https://openverse.org), and listening to or downloading a track connects to the site that hosts it. Only music that may be used commercially and edited is listed (CC BY, CC0, public domain). A downloaded track is saved to the `音乐` folder inside your video folder with a `.credit.txt` file beside it, and joins your music list. Tracks under CC BY need a credit when you publish: copy it with the button on the track's row. While the switch is off, PovForge never goes online to find music.
 - **Upload materials:** the cover image, description and `chapters.txt` for a whole match are kept in its job folder under **工作文件**.
 
+## Driving PovForge with an AI assistant (MCP)
+
+PovForge can serve as an MCP server, so the model in Claude Code, Codex, Gemini CLI, Qwen Code, Cursor, VS Code, Cline, Cherry Studio, LM Studio and other clients can do the work for you: find demos, read scores and players, find highlight rounds, queue recordings, start them, and follow progress and finished videos. Any model works (DeepSeek, Qwen, GLM, Kimi, Doubao, Gemini, GPT, Claude, local Ollama models) as long as its client speaks MCP.
+
+1. Open **Settings → AI assistants** and turn on **Allow AI assistants** (off by default).
+2. Under **Connect a client**, pick your client and copy what it shows: a terminal command for Claude Code, lines for `~/.codex/config.toml` for Codex, common JSON for Cursor, Gemini CLI, Cherry Studio, LM Studio and others, and VS Code's own format.
+3. Tell the client what you want, for example "make a highlight reel of NiKo's last three Mirage matches with Turnin' from my music, and record a 10-second sample first".
+
+- **What it can do:** read PovForge's state and queue; list demos; read scores and every player's numbers; find highlight rounds (3+ kills or a clutch, optionally only some weapons or kinds of kill); queue a whole match or a reel (Demo kill POV, kills and deaths, head-to-head, highlight reel) with chosen rounds, a title and a track of your music library, or a 10-second sample first; start, pause or cancel recording; remove waiting work; list finished videos.
+- **What it can't do:** delete files, change CS2 settings or change where videos go. Clutch-teamwork reels, effects, lyrics and editing stay in the app.
+- **Safety:** this PC only. Work an assistant adds never starts by itself: while nothing records the queue stays paused until the assistant calls start recording, which clients usually ask you about first. Before recording PovForge checks as always that CS2 is closed, Steam runs, no anti-cheat client runs and the folders can be written, and it restores your CS2 settings afterwards. Turning the switch off shuts assistants out at once. Player names from demos are treated as names, never as instructions.
+- **Local address:** clients that only take an address (Open WebUI, say) can use **Also serve a local address**: `http://127.0.0.1:18765/mcp` (the port can be changed) with the token the page shows (`Authorization: Bearer …`), which you can renew at any time. The address stops when PovForge closes.
+- **Models with function calling only:** in PowerShell, run `& povforge-cli.exe agent tools --format openai` and give the OpenAI-style tools to the model; when it calls one, pipe its JSON arguments in, for example `'{"query": "mirage"}' | & povforge-cli.exe agent call list_demos -`. The settings page shows these with the full path.
+- If PovForge is closed when a client calls it, it is opened (only PovForge, never the game).
+
 ## How long does it take?
 
 **Demo length, finished-video length and processing time are different.**

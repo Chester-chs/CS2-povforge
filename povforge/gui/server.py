@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlparse
 from .. import __version__, cut_rules, fsutil
 from .demos import (DEMO_SUFFIXES, MATCH_PACK_SUFFIXES, _inspection_file, _inspection_key, _known_demos,
                     _remember_demo, demo_source, is_demo, scan_demos)
-from .prefs import (FRAME_RATES, MUSIC_SWITCHES, WORK_DIR_NAME, app_dir, load_prefs, music_entries, prefs_notice,
+from .prefs import (AGENT_SWITCHES, FRAME_RATES, MUSIC_SWITCHES, WORK_DIR_NAME, app_dir, load_prefs, music_entries, prefs_notice,
                     record_fps, save_prefs, update_appearance)
 from .updater import Updater
 # Not used here, but other modules and the tests reach them through this one.
@@ -45,6 +45,7 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset
 
 _INSPECT_LOCK = threading.Lock()
 MAX_BODY_BYTES = 32 * 1024 * 1024        # any request; the largest accepted one is an editor image (24 MiB)
+AGENT_BODY_BYTES = 1024 * 1024           # an AI assistant's call: a few names and paths
 REJECTED_BODY_BYTES = 1024 * 1024        # how much of a refused request is read before answering
 REJECTED_BODY_SECONDS = 2.0              # ... and for how long in total
 
@@ -1071,9 +1072,10 @@ class Queue:
             return {"items": [dict(i) for i in self.items], "paused": self.paused,
                     "recovered": self.recovered, "save_error": self.save_error}
 
-    def add(self, path: str, steamid: str, name: str, rounds: list[int], map_pretty: str, *, trial=False) -> dict:
+    def add(self, path: str, steamid: str, name: str, rounds: list[int], map_pretty: str, *, trial=False,
+            hold=False) -> dict:
         return self._add({"kind": "match", "path": path, "steamid": steamid, "name": name, "rounds": rounds,
-                          "map": map_pretty, "trial": trial is True})
+                          "map": map_pretty, "trial": trial is True}, hold=hold)
 
     def add_matches(self, matches: list[dict], batch_id: str) -> None:
         if not isinstance(batch_id, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", batch_id):
@@ -1102,7 +1104,8 @@ class Queue:
                            "rounds": [], "trial": False, "batch_id": batch_id})
         self._add_many(fields, batch_id=batch_id)
 
-    def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False) -> dict:
+    def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False,
+                 hold=False) -> dict:
         """A highlight reel: items are {demo, steamid, round} in the order they appear;
         ``fx`` the effects chosen for it (see effects.py)."""
         from .. import effects
@@ -1138,7 +1141,8 @@ class Queue:
             options["camera"] = normalize_camera((fx or {}).get("camera"),
                                                  automatic=any(row["auto_director"] for row in reel))
         return self._add({"kind": "reel", "name": title or "Highlights", "reel": reel, "rounds": [],
-                          "path": "", "steamid": "", "map": summary, "effects": options, "trial": trial is True})
+                          "path": "", "steamid": "", "map": summary, "effects": options, "trial": trial is True},
+                         hold=hold)
 
     def record_trial_selection(self, item_id: int) -> dict:
         """Queue the original selection and the exact options used for its trial."""
@@ -1152,10 +1156,13 @@ class Queue:
             saved = deepcopy(source.get("settings") or {})
         return self._add(fields, saved_settings=saved)
 
-    def _add(self, fields: dict, *, saved_settings=None) -> dict:
-        return self._add_many([fields], saved_settings=saved_settings)[0]
+    def _add(self, fields: dict, *, saved_settings=None, hold=False) -> dict:
+        return self._add_many([fields], saved_settings=saved_settings, hold=hold)[0]
 
-    def _add_many(self, rows: list[dict], *, batch_id=None, saved_settings=None) -> list[dict]:
+    def _add_many(self, rows: list[dict], *, batch_id=None, saved_settings=None, hold=False) -> list[dict]:
+        """``hold``: work an AI assistant added waits for an explicit start when nothing is
+        recording, so the game is never launched by adding alone; behind a running
+        recording it takes its turn as usual."""
         from ..queue_store import MAX_ITEMS, settings
         with self.lock:
             if batch_id:
@@ -1175,7 +1182,11 @@ class Queue:
             self.next_id += len(items)
             self.items.extend(items)
             was_paused = self.paused
-            if not self.recovered:
+            if hold:
+                if not (getattr(self.job, "busy", self.job.state == "running")
+                        or any(i["state"] == "running" for i in self.items)):
+                    self.paused = True
+            elif not self.recovered:
                 self.paused = False
             self._save()
             if batch_id and self.save_error:
@@ -1236,6 +1247,12 @@ class Queue:
                     if isinstance(m,dict) and isinstance(m.get('map'),str) and m['map']))
             remember(app_dir(), completed, self.prefs, snap.get('elapsed', 0))
         self._start_next()
+
+    def pause(self) -> None:
+        """The recording that runs finishes; nothing after it starts until resume()."""
+        with self.lock:
+            self.paused = True
+            self._save()
 
     def resume(self) -> None:
         with self.lock:
@@ -1429,6 +1446,8 @@ class App:
         self.update: dict | None = None
         self.quit = lambda: None            # set by main() once the server exists
         self.updater = Updater(__version__, busy=self._update_waits_for, quit_app=lambda: self.quit())
+        from ..agent.bridge import Bridge
+        self.agent = Bridge(self.prefs, app_dir(), command=cli_command)     # AI assistants (MCP), off by default
         self.last_seen = time.time()   # the page asks for state every second or two
         self.bye_at = 0.0              # the page said it was closing (pagehide)
         self.window = None             # native window lifetime, or the owned browser process
@@ -1660,7 +1679,45 @@ def make_handler(app: App):
             except Exception as e:
                 self._json({"error": str(e)}, 500)
 
+        def _agent_request(self) -> None:
+            """/agent/v1/<name>: an AI assistant's call (povforge.agent), with the agent token."""
+            bridge = getattr(app, "agent", None)
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                size = -1
+            if self.headers.get("Transfer-Encoding") or not 0 <= size <= AGENT_BODY_BYTES:
+                self.close_connection = True
+                return self._json({"error": "Send a JSON body of at most 1 MB with a Content-Length."}, 413)
+            # Read before answering: a refused request still gets its answer, not a reset connection.
+            raw = self.rfile.read(size) if size else b""
+            auth = self.headers.get("Authorization", "")
+            if not (bridge is not None and bridge.enabled() and self._valid_host() and self.headers.get("Origin") is None
+                    and auth.startswith("Bearer ") and secrets.compare_digest(auth[7:].strip(), bridge.token)):
+                return self._json({"error": "PovForge 没有允许 AI 助手控制，或令牌不对。请在设置里打开「允许 AI 助手控制」。"
+                                            " / AI assistants are not allowed, or the token is wrong: turn on"
+                                            " \"Allow AI assistants\" in PovForge's settings."}, 403)
+            from ..agent import service
+            name = urlparse(self.path).path[len("/agent/v1/"):]
+            try:
+                body = json.loads(raw or b"{}")
+            except ValueError:
+                return self._json({"error": "The request body is not JSON."}, 400)
+            try:
+                return self._json(service.call(app, name, body, library=self._demo_library))
+            except service.AgentError as e:
+                return self._json({"error": str(e)}, 400)
+            except KeyError:
+                return self._json({"error": f"Unknown agent call: {name}"}, 404)
+            except (ValueError, OSError) as e:
+                return self._json({"error": str(e)}, 400)
+            except Exception as e:      # an answer, not a dropped connection the assistant would retry
+                print(f"Agent call {name} failed: {e!r}", flush=True)
+                return self._json({"error": f"PovForge 出错了 / PovForge failed: {e}"}, 500)
+
         def do_POST(self) -> None:
+            if urlparse(self.path).path.startswith("/agent/v1/"):
+                return self._agent_request()
             if not self._same_origin():
                 return self._refuse("Request rejected. Reopen PovForge and try again.", 403)
             if self._body_length() < 0:
@@ -1912,6 +1969,14 @@ def make_handler(app: App):
                     for k in MUSIC_SWITCHES:
                         if type(b.get(k)) is bool:
                             app.prefs[k] = b[k]
+                    agent_changed = False
+                    for k in AGENT_SWITCHES:
+                        if type(b.get(k)) is bool:
+                            agent_changed |= app.prefs.get(k) != b[k]
+                            app.prefs[k] = b[k]
+                    if type(b.get("agent_http_port")) is int and 1024 <= b["agent_http_port"] <= 65535:
+                        agent_changed |= app.prefs.get("agent_http_port") != b["agent_http_port"]
+                        app.prefs["agent_http_port"] = b["agent_http_port"]
                     if "by_player" in b:
                         app.prefs["by_player"] = bool(b["by_player"])
                     if type(b.get("player_look")) is bool:
@@ -1936,7 +2001,15 @@ def make_handler(app: App):
                                                    for x in b["fx_presets"][:30]
                                                    if isinstance(x, dict) and str(x.get("name") or "").strip()]
                     save_prefs(app.prefs)
+                    if agent_changed and getattr(app, "agent", None) is not None:
+                        app.agent.sync()
                     return self._json(app.prefs)
+                if url.path in ("/api/agent", "/api/agent/renew"):
+                    if getattr(app, "agent", None) is None:
+                        return self._json({"error": "AI assistants are not available here."}, 404)
+                    if url.path == "/api/agent/renew":
+                        app.agent.renew_http_token()
+                    return self._json(app.agent.info())
                 if url.path == "/api/queue/add-matches":
                     if not isinstance(b, dict):
                         return self._json({"error": "Invalid match selection."}, 400)
@@ -2192,6 +2265,9 @@ def main(port: int = 0, open_browser: bool = True) -> None:
     print(f"PovForge is running at {url} (close this window to quit)", flush=True)
     if instance is not None:
         instance.remember(url)
+    agent = getattr(app, "agent", None)    # optional, like auto below: hosts without it still run
+    if agent is not None:
+        agent.start(url)
     native = None
     if open_browser:
         from .native_window import create
@@ -2241,6 +2317,8 @@ def main(port: int = 0, open_browser: bool = True) -> None:
         pass
     finally:
         server.server_close()
+        if agent is not None:
+            agent.close()
         app.references.close()
         app.checker.close()
         if auto is not None:

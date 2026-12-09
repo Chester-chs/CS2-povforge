@@ -25,6 +25,7 @@ You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built i
 - **Music**: music synced to the kills, the best fit from your own tracks, free music for commercial use found online, and lyrics on screen.
 - **Matchmaking autopilot**: download a matchmaking replay in CS2, quit the game, and your video gets recorded.
 - **Video library**: every video in one place, playable by round and kill, to edit again or give an intro and music.
+- **AI assistants (MCP)**: in Claude Code, Codex, Cursor, Cherry Studio and other clients, ask DeepSeek, Qwen, Gemini, GPT, Claude or another model to find demos and highlights, queue work and start recording. Off until you turn it on in Settings.
 
 ![Setting up a reel](docs/images/reel.png)
 

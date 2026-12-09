@@ -1326,7 +1326,7 @@
   <button class="back-library link" @click="settingsOpen = false" x-text="t('backRecording')"></button>
   <header class="title-block"><h1 x-text="t('settings')"></h1></header>
   <nav class="settings-tabs" role="tablist" :aria-label="t('settings')">
-    <template x-for="tab in [['appearance','settingsAppearance'],['general','settingsGeneral'],['saving','settingsSaving'],['about','settingsAbout']]" :key="tab[0]">
+    <template x-for="tab in [['appearance','settingsAppearance'],['general','settingsGeneral'],['saving','settingsSaving'],['agent','settingsAgent'],['about','settingsAbout']]" :key="tab[0]">
       <button role="tab" :data-settings-tab="tab[0]" :aria-selected="settingsTab === tab[0]" @click="settingsTab = tab[0]" x-text="t(tab[1])"></button>
     </template>
   </nav>
@@ -1413,6 +1413,55 @@
         <div class="record-checks" x-show="recordChecks" aria-live="polite"><p class="hint" x-text="(lang==='zh'?'上次检查：':'Last checked: ')+(recordChecks?.at || '')"></p><ul><template x-for="row in (recordChecks?.checks || [])" :key="row.key"><li :data-state="row.state"><span class="check-symbol" aria-hidden="true" x-text="row.state==='ok'?'✓':row.state==='error'?'!':'·'"></span><span x-text="checkLabel(row)"></span></li></template></ul></div>
       </li>
     </ul>
+  </section>
+  <!-- AI assistants (MCP): off until the user allows them; then the setup of each kind of client -->
+  <section class="agent-page" x-show="settingsTab === 'agent'" x-effect="settingsOpen && settingsTab === 'agent' && loadAgent()">
+    <h2 class="settings-heading" x-text="t('settingsAgent')"></h2>
+    <p class="hint below" x-text="t('agentHelp')"></p>
+    <ul class="group">
+      <li class="row">
+        <label class="row-main" for="agent-access"><b x-text="t('agentAccess')"></b><small x-text="t('agentAccessHelp')"></small></label>
+        <input id="agent-access" type="checkbox" class="switch" :checked="prefs.agent_access === true" @change="setAgentSwitch('agent_access', $event.target.checked)">
+      </li>
+    </ul>
+    <template x-if="prefs.agent_access === true && agentInfo">
+      <div>
+        <h3 class="group-title" x-text="t('agentConnect')"></h3>
+        <ul class="group agent-connect">
+          <li class="row">
+            <span class="row-main"><b x-text="t('agentClient')"></b></span>
+            <select class="select" x-model="agentClient" :aria-label="t('agentClient')">
+              <template x-for="c in ['claude', 'codex', 'json', 'vscode', 'functions']" :key="c"><option :value="c" x-text="t('agentClient_' + c)"></option></template>
+            </select>
+          </li>
+          <li class="row agent-config">
+            <pre class="agent-snippet" x-text="agentSnippet"></pre>
+            <button class="btn small" @click="copy(agentSnippet)" x-text="t('copy')"></button>
+          </li>
+          <li class="row note-row"><small x-text="t('agentNote_' + agentClient)"></small></li>
+        </ul>
+        <h3 class="group-title" x-text="t('agentHttp')"></h3>
+        <ul class="group agent-http">
+          <li class="row">
+            <label class="row-main" for="agent-http"><b x-text="t('agentHttpLabel')"></b><small x-text="t('agentHttpHelp')"></small></label>
+            <input id="agent-http" type="checkbox" class="switch" :checked="prefs.agent_http === true" @change="setAgentSwitch('agent_http', $event.target.checked)">
+          </li>
+          <template x-if="prefs.agent_http === true">
+            <li class="row agent-config">
+              <pre class="agent-snippet" x-text="agentHttpSnippet"></pre>
+              <button class="btn small" @click="copy(agentHttpSnippet)" x-text="t('copy')"></button>
+            </li>
+          </template>
+          <template x-if="prefs.agent_http === true">
+            <li class="row">
+              <span class="row-main"><b x-text="t('agentPort')"></b><small class="agent-state" :data-state="agentInfo.http?.running ? 'on' : 'off'" x-text="agentInfo.http?.running ? t('agentRunning') : (agentInfo.http?.error || t('agentStarting'))"></small></span>
+              <input class="text-input inline agent-port" type="number" min="1024" max="65535" :value="prefs.agent_http_port" @change="setAgentPort($event.target.value)" :aria-label="t('agentPort')">
+              <button class="btn small" @click="renewAgentToken()" x-text="t('agentRenew')"></button>
+            </li>
+          </template>
+        </ul>
+      </div>
+    </template>
   </section>
   <section class="about-page" x-show="settingsTab === 'about'">
     <header class="about-hero"><img src="/static/icon.png" alt="PovForge"><h2>PovForge</h2><p x-text="t('aboutDescription')"></p><span class="version-badge" x-text="t('aboutVersion', {v: version})"></span></header>

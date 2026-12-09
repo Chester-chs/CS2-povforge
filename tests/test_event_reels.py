@@ -110,7 +110,7 @@ def test_event_spec_roundtrip_and_queue_preserves_modes(tmp_path, monkeypatch):
     path.write_text(json.dumps({'items': [item]}))
     assert reel.load_spec(path)[1][0] == reel.ReelItem(**item)
     queue = object.__new__(Queue)
-    monkeypatch.setattr(queue, '_add', lambda data: data)
+    monkeypatch.setattr(queue, '_add', lambda data, **_: data)
     queued = queue.add_reel('Duel', [item])
     assert queued['reel'][0]['mode'] == 'duel'
     assert queued['reel'][0]['opponent'] == 'b'

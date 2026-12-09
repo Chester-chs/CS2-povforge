@@ -34,6 +34,9 @@ SLIDERS = {"popup_radius": (0, 28, 14), "glass_transparency": (0, GLASS_TRANSPAR
 # Music: ranking the user's own tracks stays on this PC and is on; searching for music
 # sends the search words to Openverse, so it stays off until the user turns it on.
 MUSIC_SWITCHES = {"music_recommend": True, "music_online": False}
+# AI assistants (MCP): off until the user allows them; the address option is a second switch.
+AGENT_SWITCHES = {"agent_access": False, "agent_http": False}
+AGENT_HTTP_PORT = 18765
 MUSIC_LIBRARY_MAX = 50
 MUSIC_DIR_NAME = "音乐"        # inside the output folder: music downloaded from Openverse
 
@@ -83,6 +86,7 @@ def load_prefs() -> dict:
              "upload": True, "appearance": "auto", "accent": "blue", "font": "system",
              **{key: new for key, (_, _, new) in SLIDERS.items()},
              **MUSIC_SWITCHES,
+             **AGENT_SWITCHES, "agent_http_port": AGENT_HTTP_PORT,
              "by_player": True,          # finished videos go into a folder per player
              "record_res": "1080",       # fixed app output size
              "record_fps": 60, "check_video": True, "record_profiles": [],
@@ -122,9 +126,11 @@ def load_prefs() -> dict:
     for key, (low, high, new) in SLIDERS.items():
         if type(prefs.get(key)) is not int or not low <= prefs[key] <= high:
             prefs[key] = new
-    for key, new in MUSIC_SWITCHES.items():
+    for key, new in {**MUSIC_SWITCHES, **AGENT_SWITCHES}.items():
         if type(prefs.get(key)) is not bool:
             prefs[key] = new
+    if type(prefs.get("agent_http_port")) is not int or not 1024 <= prefs["agent_http_port"] <= 65535:
+        prefs["agent_http_port"] = AGENT_HTTP_PORT
     if "music_library" in prefs:
         prefs["music_library"] = music_entries(prefs["music_library"])
     from ..record_profiles import saved

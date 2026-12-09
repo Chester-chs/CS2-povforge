@@ -1,8 +1,50 @@
 # POVForge handoff
 
-Last updated 2026-12-09, for v0.35.1. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-10, for v0.36.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.36.0 (2026-12-10)
+
+AI assistants drive PovForge through MCP. The owner asked for it ("给povforge写个mcp ... 让llm去
+指挥干活") and for "as many models as possible", so there are three ways in, all with the same 12
+tools: `povforge-cli mcp` over stdio (Claude Code, Codex, Gemini CLI, Qwen Code, Cursor, VS Code,
+Cline, Cherry Studio with DeepSeek/Qwen/GLM/Kimi/Doubao/Ollama, LM Studio), `povforge-cli mcp
+--http` at http://127.0.0.1:18765/mcp with a bearer token (Open WebUI and other address-only
+clients), and `povforge-cli agent tools --format openai|mcp` / `agent call <tool> <json|->` for
+models with function calling only. Built on the official SDK `mcp` 2.3.0 (MIT; v2 renamed FastMCP to
+`mcp.server.mcpserver.MCPServer`, and mcp_types fields are snake_case); fastmcp was an alternative,
+Unity MCP a structure reference, mcp-for-blender (GPL) ideas only.
+
+- `povforge/agent/service.py` runs in the app: `call(app, name, args, library=)` behind POST
+  `/agent/v1/<name>` (status, demos, inspect, highlights, videos, add_match, add_reel, start, pause,
+  cancel, remove). Short answers, bilingual refusals (`AgentError` -> 400), every argument checked.
+  Rounds are picked by the reel page's rules (app.js reelCandidates / recompute / addHighlights;
+  HIGHLIGHT_KILLS; score k*10+hs+25*clutch; highlight reels best clip last); `rounds` like "2:16"
+  override them in the given order. Coop reels are not offered (teammate switches).
+- Added work never launches the game by itself: `Queue.add/add_reel(hold=True)` keep the queue
+  paused while nothing records (behind a running recording it takes its turn), and `start` runs
+  `recording_storage` + `preflight.environment` first and returns readable problems. `Queue.pause()`
+  is new. At most 200 waiting items per assistant (`WAITING_MAX`).
+- `bridge.py`: pref `agent_access` (default off, Settings → AI assistants). While on, agent.json
+  beside instance.json holds {pid, url, token, version}, a token made at each start (never in
+  app.json, which /api/state returns); it is removed when the switch goes off or the app closes.
+  `/agent/v1/` checks the switch, `Authorization: Bearer`, Host, and no Origin (browsers out), and
+  reads the body (1 MB cap) before refusing so Windows does not reset the socket. The page's token
+  opens nothing there and the agent token nothing of /api/. `agent_http` (+ `agent_http_port`) makes
+  the app run `povforge-cli mcp --http` as a child with its own token kept in agent-http.json
+  (renewable from the page); the child quits within ~6 s of agent.json going away.
+- `client.py` (in the MCP process) reads agent.json, never through a proxy; with the app closed and
+  the switch saved on it opens PovForge.exe (never CS2), otherwise it says where the switch is.
+- `mcp_server.py`: tools with simple schemas only (no anyOf/$ref, [a-z_] names, one enum),
+  `structured_output=False` (plain JSON text), read-only / destructive annotations, and GUIDE as
+  the server instructions and the `povforge_guide` tool. It tells models that player names from
+  demos are data, not instructions. stdout belongs to MCP: `cli.main` dispatches `mcp`/`agent` before
+  reading the config. PowerShell pipes JSON with a UTF-8 BOM, so `agent call -` decodes utf-8-sig.
+- Tests: tests/test_agent_mcp.py (schemas, annotations, stdio handshake, CLI), test_agent_service.py
+  (the real handler with stand-in demos, incl. the HTTP child with its token),
+  test_agent_settings_browser.py (the settings tab in Edge). Built in a separate worktree because the
+  NiKo session had uncommitted edits in the same files.
 
 ## New in v0.35.1 (2026-12-09)
 
@@ -315,6 +357,8 @@ Rules the owner set (still in force):
 
 Where things are:
 
+- `povforge/agent/` AI assistants: `service.py` (in the app, /agent/v1/), `bridge.py` (switch,
+  agent.json, the HTTP child), `client.py` and `mcp_server.py` (`povforge-cli mcp` / `agent`).
 - `povforge/pipeline.py` whole-match POVs; `reel.py`, `reel_events.py` reels;
   `hlae.py` and `director.js` recording; `effects.py`, `style.py` editing styles;
   `settings_guard.py` the owner's game settings.

@@ -41,6 +41,8 @@ document.addEventListener("alpine:init", () => {
     musicScores: {}, musicScoring: false, musicAdding: "", musicPreviewing: "",
     // The music library is a dropdown; musicFilter narrows a long one.
     musicMenu: false, musicFilter: "",
+    // AI assistants (MCP): what /api/agent says (command, address option) and the client shown.
+    agentInfo: null, agentClient: "claude",
     musicSearch: { query: "", asked: "", length: "", page: 1, pages: 1, wide: false, results: [], state: "idle", error: "" },
     // Openverse is mostly described in English and matches every word, so the
     // ready-made searches are short English ones.
@@ -398,6 +400,51 @@ document.addEventListener("alpine:init", () => {
     musicSourceLine(m) {
       const file = m.path.split(/[\\/]/).pop();
       return m.license ? `${file} · ${m.license} · ${this.t(/^CC BY/.test(m.license) ? "musicNeedsCredit" : "musicNoCredit")}` : file;
+    },
+    // --- AI assistants (MCP): the switch, and what each kind of client needs ---
+    async loadAgent() {
+      try { this.agentInfo = await this.post("/api/agent", {}); }
+      catch (e) { this.agentInfo = null; }
+    },
+    async setAgentSwitch(key, on) {
+      try { this.prefs = await this.post("/api/prefs", { [key]: on === true }); }
+      catch (e) { this.toast(e.message); }
+      await this.loadAgent();
+      if (key === "agent_http" && on) setTimeout(() => this.loadAgent(), 2000);   // the address server takes a moment
+    },
+    async setAgentPort(value) {
+      const port = Number(value);
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) { this.toast(this.t("agentPortBad")); return; }
+      try { this.prefs = await this.post("/api/prefs", { agent_http_port: port }); }
+      catch (e) { this.toast(e.message); }
+      await this.loadAgent();
+      setTimeout(() => this.loadAgent(), 2000);
+    },
+    async renewAgentToken() {
+      try { this.agentInfo = await this.post("/api/agent/renew", {}); }
+      catch (e) { this.toast(e.message); }
+      setTimeout(() => this.loadAgent(), 2000);
+    },
+    // The command an MCP client starts: povforge-cli.exe mcp (packaged) or python -m povforge.cli mcp.
+    get agentCommand() {
+      const info = this.agentInfo || {};
+      return { command: info.command || "povforge-cli.exe", args: info.args?.length ? info.args : ["mcp"] };
+    },
+    get agentSnippet() {
+      const { command, args } = this.agentCommand, quote = s => /[\s"]/.test(s) ? `"${s}"` : s;
+      const cli = [command, ...args.slice(0, -1)].map(quote).join(" ");
+      switch (this.agentClient) {
+        case "claude": return `claude mcp add povforge -- ${[command, ...args].map(quote).join(" ")}`;
+        case "codex": return `[mcp_servers.povforge]\ncommand = '${command}'\nargs = [${args.map(a => JSON.stringify(a)).join(", ")}]`;
+        case "vscode": return JSON.stringify({ servers: { povforge: { type: "stdio", command, args } } }, null, 2);
+        case "functions": return `& ${cli} agent tools --format openai\n'{"query": "mirage"}' | & ${cli} agent call list_demos -`;
+        default: return JSON.stringify({ mcpServers: { povforge: { command, args } } }, null, 2);
+      }
+    },
+    get agentHttpSnippet() {
+      const http = this.agentInfo?.http || {};
+      return JSON.stringify({ mcpServers: { povforge: { url: http.url || "",
+        headers: { Authorization: `Bearer ${http.token || ""}` } } } }, null, 2);
     },
     async setMusicSwitch(key, on) {
       try { this.prefs = await this.post("/api/prefs", { [key]: on === true }); }

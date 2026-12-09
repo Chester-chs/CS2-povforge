@@ -143,6 +143,22 @@ jobs:
           if ($page.Content -notmatch "PovForge") { throw "app page missing" }
           Write-Host "App server OK, version $($state.version)"
           Stop-Process -Id $server.Id -Force
+          # AI assistants: the packaged agent command and MCP server reach a packaged app that allows them.
+          $state = Join-Path $env:RUNNER_TEMP "povforge-agent"
+          New-Item -ItemType Directory -Force "$state/povforge" | Out-Null
+          Set-Content -Encoding utf8NoBOM "$state/povforge/app.json" '{"agent_access": true, "agent_http": true, "agent_http_port": 18799}'
+          $env:POVFORGE_STATE = $state
+          $agentApp = Start-Process "$dir/povforge-cli.exe" -ArgumentList "gui","--port","8766","--no-window" -PassThru
+          Start-Sleep -Seconds 8
+          $tools = (& "$dir/povforge-cli.exe" agent tools --format openai | Out-String) | ConvertFrom-Json
+          if ($tools.Count -ne 12) { throw "agent tools listed $($tools.Count) tools, not 12" }
+          $status = (& "$dir/povforge-cli.exe" agent call povforge_status | Out-String) | ConvertFrom-Json
+          if (-not $status.version) { throw "the packaged agent command did not reach the packaged app" }
+          python packaging/mcp_check.py "$dir/povforge-cli.exe" --http
+          if ($LASTEXITCODE -ne 0) { throw "the packaged MCP server failed (stdio or the local address)" }
+          Stop-Process -Id $agentApp.Id -Force
+          Remove-Item Env:POVFORGE_STATE
+          Write-Host "AI assistants OK: $($tools.Count) tools, app $($status.version)"
 
       # manifest.json: every file's size and SHA-256. The app compares it with a new
       # release's to download only the files that changed.

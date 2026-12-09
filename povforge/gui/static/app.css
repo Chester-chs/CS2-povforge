@@ -771,6 +771,12 @@ body .sheet, .popup-preview { border-radius: var(--popup-radius, 14px); }
 .settings-tabs button { padding: 8px 18px; border: 0; border-radius: 7px; background: none; font-weight: 500; }
 .settings-tabs button[aria-selected="true"] { background: var(--group); box-shadow: var(--shadow); }
 .settings-heading { font-size: 19px; margin: 0 0 16px; font-weight: 650; }
+/* AI assistants: a client's settings to copy, the address option's port and state */
+.agent-config { align-items: flex-start; }
+.agent-snippet { flex: 1; min-width: 0; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--fill);
+  font: 12px/1.55 Consolas, "Cascadia Mono", monospace; white-space: pre; overflow-x: auto; user-select: text; }
+.agent-port { width: 96px; flex: none; }
+.agent-state[data-state="on"] { color: var(--green); }
 .appearance-group { overflow: hidden; }
 .appearance-themes { padding: 20px; }
 .appearance-themes > .hint { color: var(--label-2); margin: 4px 0 16px; }
