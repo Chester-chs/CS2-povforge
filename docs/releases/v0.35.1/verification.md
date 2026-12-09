@@ -30,3 +30,13 @@ note under the install button while a job runs still reads "正在录制，录�
 
 Not checked: the sheet with a real reason in the owner's app; a recording. No CS2 or HLAE
 launch.
+
+In-app update: on 2026-12-09 at 16:20 local time the owner's installed copy had been
+running as 0.35.0 since 13:18, so its own look for updates, made at start, had found
+nothing newer. The page was left a few seconds first, so that it was no longer reading
+demos (the job idle, the only task in the queue done), and then "检查更新" in a browser tab
+on the app's local page showed "PovForge 0.35.1 可以更新了" with the Chinese bullet whole and
+no "#". The update downloaded only the changed files (about 1 MB) and went from 0.35.0 to
+0.35.1 on the first try (update.log: 9 files replaced, 0 removed). The app restarted with
+its native window as the only PovForge process (16:20:22); its page reports 0.35.1 and has
+the four new waiting lines, and the queue kept its finished task.
