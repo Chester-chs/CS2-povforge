@@ -51,3 +51,15 @@ client starts the server without LOCALAPPDATA.
 
 Not checked: a real MCP client (Claude Code, Codex, Cherry Studio) driving the owner's
 installed app, and a recording started by an assistant. No CS2 or HLAE launch.
+
+In-app update: on 2026-12-09 the owner's copy was closed (instance.json named a process
+that had ended), so the installed 0.35.1 was opened; no CS2, HLAE or FFmpeg was running and
+its queue held only a finished task. Its own look at start had found 0.36.0: the sheet read
+"PovForge 0.36.0 可以更新了" with the Chinese bullets whole and no "#". The update downloaded
+the whole installer this time (the dialog counted 144 MB, as the release adds the MCP
+libraries) and went from 0.35.1 to 0.36.0 on the first try (update.log: 1022 files replaced,
+0 removed). The app restarted with its native window as the only PovForge process
+(19:13:14); its page reports 0.36.0 with the AI assistants tab, the switch off
+(`agent_access` false, `agent_http` false, port 18765) and no agent.json, and the queue kept
+its finished task. The installed povforge-cli.exe lists 12 tools, and `agent call
+povforge_status` is refused with the message that says where the switch is.
