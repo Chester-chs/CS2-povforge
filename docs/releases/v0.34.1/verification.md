@@ -34,5 +34,13 @@ versions of the white accent were shown and dropped on the way: black and white 
 heavy") and white fills with blue marks (too close to the blue accent). README screenshots
 were taken again with the new light theme.
 
-Not checked: the page inside the WebView2 window, a recording, and the in-app update to
-0.34.1. No CS2 or HLAE launch.
+Not checked: the page inside the WebView2 window and a recording. No CS2 or HLAE launch.
+
+In-app update: on 2026-12-09 at 11:31 local time the owner's installed copy had been
+running as 0.34.0 since 10:26, before 0.34.1 was published, so "检查更新" was used in a
+browser tab on the app's local page. The sheet, drawn by 0.34.0, read "PovForge 0.34.1
+可以更新了" with the two Chinese bullets whole and no "#". The update went from 0.34.0 to
+0.34.1 (update.log: 6 files replaced, 0 removed). The app restarted with its native window
+(it appeared a few seconds after the local page answered) as the only PovForge process; its
+page reports 0.34.1 with `--window` #ffffff and `--sidebar` #fbfbfc, and the owner's
+accent, by then red, colours the light behind the glass a faint pink.
