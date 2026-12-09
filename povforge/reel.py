@@ -20,7 +20,7 @@ import shutil
 import os
 import tempfile
 import re
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 
 from . import effects, camera, hlae
 from .compose import concat_line, free_name, safe_filename
@@ -222,7 +222,7 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
         order = _camera_order(cfg, title, items, windows, contexts, fx, placeholder)
         if not effects.is_plain(fx):
             return _with_effects(cfg, title, order, fx)
-        return _formats(cfg, _plain_join(cfg, title, order), fx, title)
+        return _plain_join(cfg, title, order)
     finally:
         # Failed renders must also release temporary pieces; reusable takes stay.
         reel_work = pipeline.work_root(cfg) / "reel pieces" / safe_filename(title)
@@ -338,35 +338,6 @@ def _reel_destination(final: Path, work: Path):
         sidecar(staged).unlink(missing_ok=True)
 
 
-def _vertical_target(cfg: Config, title: str) -> Path:
-    from .vertical import suffix
-    return free_name(pipeline.videos_dir(cfg), safe_filename(title + suffix(cfg.compose.chapter_lang)))
-
-
-def _formats(cfg: Config, final: Path, fx: dict | None, title: str) -> Path:
-    """Make the vertical copy a published reel asks for; returns the file the job reports.
-
-    With the vertical format only, the landscape file was a step on the way and goes.
-    """
-    fx = effects.normalize(fx)
-    if fx["aspect"] == "landscape":
-        return final
-    from . import vertical, video_index
-    work = pipeline.work_root(cfg)
-    target = _vertical_target(cfg, title)
-    _log("Making the vertical video ...")
-    with _reel_destination(target, work) as staged:
-        vertical.convert(final, staged, work, cfg.compose, title=fx["vertical_title"] or title,
-                         sub=fx["vertical_sub"], layout=fx["vertical_layout"])
-    if fx["aspect"] == "portrait":
-        video_index.forget(final, work)
-        final.unlink(missing_ok=True)
-        _log(f"Done: {target.resolve()}")
-        return target
-    _log(f"Vertical: {target.resolve()}")
-    return final
-
-
 def _plain_join(cfg: Config, title: str, order: list) -> Path:
     """Keep the original quick join path when there are no visual/audio effects."""
     cfg.record.limit_output()
@@ -421,20 +392,12 @@ def _with_effects(cfg: Config, title: str, order: list, fx: dict) -> Path:
     work = pipeline.work_root(cfg) / "reel pieces" / safe_filename(title)
     shutil.rmtree(work, ignore_errors=True)
     pipeline.videos_dir(cfg).mkdir(parents=True, exist_ok=True)
-    aspect = effects.normalize(fx)["aspect"]
-    # A vertical-only reel is published under the vertical name; both formats get two files.
-    final = (_vertical_target(cfg, title) if aspect == "portrait"
-             else free_name(pipeline.videos_dir(cfg), safe_filename(title)))
-    vertical = _vertical_target(cfg, title) if aspect == "both" else None
+    final = free_name(pipeline.videos_dir(cfg), safe_filename(title))
     _log("Joining the reel ...")
-    with ExitStack() as stack:
-        staged = stack.enter_context(_reel_destination(final, pipeline.work_root(cfg)))
-        vstaged = stack.enter_context(_reel_destination(vertical, pipeline.work_root(cfg))) if vertical else None
+    with _reel_destination(final, pipeline.work_root(cfg)) as staged:
         effects.build(moments, fx, staged, work, (cfg.record.width, cfg.record.height), cfg.record.fps,
                       cfg.compose, title=title, source_stats=stats, source_root=pipeline.work_root(cfg),
-                      source_events=getattr(order, 'source_events', {}), vertical_out=vstaged)
-    if vertical is not None:
-        _log(f"Vertical: {vertical.resolve()}")
+                      source_events=getattr(order, 'source_events', {}))
     shutil.rmtree(work, ignore_errors=True)
     try:
         work.parent.rmdir()

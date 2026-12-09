@@ -23,7 +23,6 @@ You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built i
 - **Clutches and duels**: two teammates closing out a round together, or every fight between two opponents.
 - **The player's own look**: their crosshair, resolution and aspect, and viewmodel; your CS2 settings come back afterwards.
 - **Music**: music synced to the kills, the best fit from your own tracks, free music for commercial use found online, and lyrics on screen.
-- **Vertical videos**: a 9:16 version for phone apps in one step.
 - **Matchmaking autopilot**: download a matchmaking replay in CS2, quit the game, and your video gets recorded.
 - **Video library**: every video in one place, playable by round and kill, to edit again or give an intro and music.
 

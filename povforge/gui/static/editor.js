@@ -31,7 +31,7 @@ function movieEditorState() {
         }
         if (data.cancelled) return;
         this.editor = { ...data, cuts:(data.cuts || []).map(c => ({...c, delta:0})),
-          tracks:[], image:null, intro:3, game:null, gameVolume:1, aspect:'landscape', verticalTitle:'', verticalLayout:'full' };
+          tracks:[], image:null, intro:3, game:null, gameVolume:1 };
         this.editIndex = 0; this.editTab = 'cuts'; this.editResult = null;
         this.$nextTick(() => this.$refs.movieEditor?.scrollIntoView({block:'start'}));
       } catch (e) { if (id === this.editRequest) this.editError = e.message; }
@@ -66,18 +66,15 @@ function movieEditorState() {
         if (tracks[i].at <= tracks[i-1].at) throw Error(this.editText('下一首歌的开始时间要晚于上一首。', 'Each song must start after the previous one.'));
       }
       return {adjustments:this.editChanges(), tracks, image:e.image?.id || '', intro_seconds:Number(e.intro),
-        game_source:e.game?.id || '', game_volume:Number(e.gameVolume), aspect:e.aspect === 'portrait' ? 'portrait' : 'landscape',
-        vertical_title:(e.verticalTitle || '').trim() || this.editMovieTitle(),
-        vertical_layout:e.verticalLayout === 'zoom' ? 'zoom' : 'full'};
+        game_source:e.game?.id || '', game_volume:Number(e.gameVolume)};
     },
-    editMovieTitle() { return String(this.editor?.name || '').replace(/\.[^.]+$/, ''); },
     editTotal() {
       const e = this.editor;
       return e ? e.duration + e.cuts.reduce((s, c) => s + c.delta, 0) + (e.image ? Number(e.intro) || 0 : 0) : 0;
     },
     editChanged() {
       const e = this.editor;
-      return e && (e.tracks.length || e.image || e.game || e.gameVolume !== 1 || e.aspect === 'portrait' || this.editChanges().length);
+      return e && (e.tracks.length || e.image || e.game || e.gameVolume !== 1 || this.editChanges().length);
     },
     stopReview() {
       this.editSequence = false; this.editWindow = null;

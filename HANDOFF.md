@@ -1,8 +1,38 @@
 # POVForge handoff
 
-Last updated 2026-12-09, for v0.34.1. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-09, for v0.35.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.35.0 (2026-12-09)
+
+The vertical (9:16) videos are gone. Looking at the reel page's format choice, the owner
+said "这个功能取消" and "不要竖屏版". Removed: povforge/vertical.py and its two tests, the
+effects `aspect`, `vertical_title`, `vertical_sub` and `vertical_layout`, `reel._formats`
+and `_vertical_target` (plain, event and coop reels return the landscape file),
+`effects.build(vertical_out=)`, the trial's switch to the vertical sample, the cut editor's
+format choice (`MovieEditor._portrait`, `movie_edit.render(portrait=)`), the job's and the
+queue's `vertical` path, and the page's format section and "Play vertical video" with their
+texts and styles. Settings, presets and queued tasks from older versions still load:
+`effects.normalize` drops the old keys (tests/test_effects.py), `fxLook` still skips them so
+a saved preset keeps matching, and a saved task's `vertical` path is ignored
+(tests/test_queue_recovery.py). Vertical files made earlier stay in the library as ordinary
+videos.
+
+The reel page's music list is a dropdown, because the owner's list keeps growing ("用的时间长
+了，音乐会越来越多，导致很长"). The row shows the chosen track (best-fit badge, fit or file
+line) and the library count. The list opens over the page (`.music-options`, z-index 4:
+above the page, under the bottom toolbar 5, notices 20 and sheets 30; `scroll-margin-bottom`
+keeps it above the toolbar when it opens). The row's `open` class shows it, not `x-show`:
+x-show shows a frame later, and the focus and scrolling raced it. More than 6 tracks bring a
+search box (Enter picks the first match); ↓/↑ move between the search box and the rows,
+Enter or Space picks, and Escape, a click outside or the focus leaving closes it, giving
+the focus back to the row's button. A finished recommendation opens it without moving the
+focus, so the ranking shows as before. Built with Alpine; Tom Select and Choices.js were
+only references. tests/test_music_browser.py drives it with real mouse and key events.
+
+The owner wants a video introducing PovForge once the features are further along. They
+decide when; do not start it until they say so.
 
 ## New in v0.34.1 (2026-12-09)
 
@@ -115,6 +145,7 @@ badge in the video for the kill type.
 
 ## New in v0.32.0 (2026-12-08)
 
+(The vertical videos were removed in v0.35.0; kept here as history.)
 Phase 2 of the vertical videos: `effects` `vertical_layout` ("full" | "zoom"), kept by
 `for_event_reel`, reset by `is_plain`, left out of `fxLook` and kept by `keepOwn`; the cut
 editor has the same choice (`MovieEditor._portrait` -> `layout`). "zoom" (`vertical.zoom_parts`)
@@ -158,6 +189,7 @@ waiting saves newest-first, the way the threaded server can.
 
 ## New in v0.31.0 (2026-12-08)
 
+(The vertical videos were removed in v0.35.0; kept here as history.)
 Vertical 9:16 videos (povforge/vertical.py), phase 1 of the plan the owner approved.
 
 - `effects` has `aspect` ("landscape" | "portrait" | "both"), `vertical_title` and
@@ -264,7 +296,8 @@ Rules the owner set (still in force):
   default) and README.en.md for the short overview, docs/guide.zh-CN.md and
   docs/guide.en.md for the details.
 - Cancelled and not to come back: third-person and camera imitation, the AI
-  editor, the per-kill victim picker (`camera.selected`), a deaths-only mode.
+  editor, the per-kill victim picker (`camera.selected`), a deaths-only mode,
+  vertical (9:16) videos.
 
 Where things are:
 

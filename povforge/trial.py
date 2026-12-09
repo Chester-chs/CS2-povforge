@@ -246,9 +246,6 @@ def run_reel(cfg, title, items, fx, placeholder=False):
         raise ValueError('Choose one content mode for the trial.')
     cfg = _config(cfg)
     mode = items[0].mode
-    # A sample is one short video: with both formats it shows the vertical one, the new layout.
-    if effects.normalize(fx)['aspect'] == 'both':
-        fx = {**(fx or {}), 'aspect': 'portrait'}
     if mode == 'coop':
         return _finish(cfg, coop_render.run_coop(cfg, title, items, placeholder, fx, trial=True))
     # Title cards are outside the gameplay being sampled.

@@ -55,6 +55,14 @@ def test_plain_means_the_old_quick_join():
     assert not E.is_plain({"music": "song.mp3"})
 
 
+def test_vertical_settings_of_older_versions_are_ignored():
+    """Before 0.35 a reel could also come out 9:16; saved settings and presets may still say so."""
+    old = {"aspect": "both", "vertical_title": "Top", "vertical_sub": "Mirage", "vertical_layout": "zoom"}
+    fx = E.normalize({**old, "music_volume": 0.5})
+    assert not set(old) & set(fx) and fx["music_volume"] == 0.5
+    assert E.is_plain(old)
+
+
 @pytest.mark.parametrize("mode", ["pov", "reference"])
 def test_victim_append_is_active_without_reference_camera_frequency(mode):
     fx = {"camera": {"mode": mode, "victim": True, "frequency": 0}}

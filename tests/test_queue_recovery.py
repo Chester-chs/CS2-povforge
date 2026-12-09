@@ -30,6 +30,20 @@ def test_restart_restores_tasks_paused_without_starting_recording(tmp_path):
     assert restarted.started == ['Alice','AWP clips']
 
 
+def test_tasks_saved_with_the_old_vertical_format_still_load(tmp_path):
+    """Before 0.35 a reel could ask for a 9:16 copy; such tasks load and make the landscape video only."""
+    store = tmp_path/'queue.json'
+    Queue(FakeJob(),{},store=store).add_reel('Clips',[{'demo':'a.dem','steamid':'1','round':3,'mode':'kills'}],
+                                             fx={'aspect':'both','vertical_title':'Top'})
+    data = json.loads(store.read_text(encoding='utf-8'))
+    assert 'aspect' not in data['items'][0]['effects']
+    data['items'][0]['effects'].update(aspect='portrait', vertical_layout='zoom')
+    data['items'][0].update(state='done', vertical=str(tmp_path/'Clips (vertical).mp4'))
+    store.write_text(json.dumps(data), encoding='utf-8')
+    snap = Queue(SavedJob(),{},store=store).snapshot()
+    assert not snap['save_error'] and [i['name'] for i in snap['items']] == ['Clips']
+
+
 def test_remove_clear_and_retry_changes_survive_restart(tmp_path):
     store=tmp_path/'queue.json'; job=FakeJob(); queue=Queue(job,{},store=store)
     queue.add('x.dem','1','A',[],''); queue.add('x.dem','2','B',[],'')

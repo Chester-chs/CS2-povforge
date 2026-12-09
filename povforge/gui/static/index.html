@@ -822,42 +822,6 @@
       </div>
     </template>
 
-    <!-- output format: a vertical 9:16 copy for phone apps, made from the finished picture -->
-    <template x-if="fx">
-      <div class="aspect-options">
-        <div class="group-title"><h3 x-text="t('aspectTitle')"></h3></div>
-        <p class="hint below" x-text="t('aspectHelp')"></p>
-        <div class="group">
-          <div class="row">
-            <span class="row-main"><b x-text="t('aspectLabel')"></b><small x-text="t('aspectNote_' + (fx.aspect || 'landscape'))"></small></span>
-            <div class="segmented tiny" role="radiogroup" :aria-label="t('aspectLabel')">
-              <template x-for="o in ['landscape', 'portrait', 'both']" :key="o"><button role="radio" :data-aspect="o" :aria-checked="(fx.aspect || 'landscape') === o" @click="fx.aspect = o; fxChanged()" x-text="t('aspect_' + o)"></button></template>
-            </div>
-          </div>
-          <template x-if="fx.aspect === 'portrait' || fx.aspect === 'both'">
-            <div class="row sub vertical-setup">
-              <div class="vertical-preview" aria-hidden="true" :data-layout="fx.vertical_layout || 'full'">
-                <span class="vp-title" x-text="verticalTitle.trim() || verticalTitleDefault"></span>
-                <span class="vp-sub" x-show="verticalStats && verticalStatsLine" x-text="verticalStatsLine"></span>
-                <span class="vp-band"></span><span class="vp-radar"></span><span class="vp-kill"></span>
-                <span class="vp-lyrics" x-show="fx.music && fx.lyrics" x-text="t('lyricsTitle')"></span>
-              </div>
-              <div class="vertical-fields">
-                <div class="segmented tiny" role="radiogroup" :aria-label="t('verticalLayout')">
-                  <template x-for="o in ['full', 'zoom']" :key="o"><button role="radio" :data-vlayout="o" :aria-checked="(fx.vertical_layout || 'full') === o" @click="fx.vertical_layout = o; fxChanged()" x-text="t('vlayout_' + o)"></button></template>
-                </div>
-                <small class="hint" x-text="t('vlayoutNote_' + (fx.vertical_layout || 'full'))"></small>
-                <label for="vertical-title"><b x-text="t('verticalTitle')"></b></label>
-                <input id="vertical-title" class="text-input inline" maxlength="60" x-model="verticalTitle" :placeholder="verticalTitleDefault">
-                <label class="vertical-stats"><input id="vertical-stats" type="checkbox" class="switch" x-model="verticalStats"><span x-text="t('verticalStats')"></span></label>
-                <small class="hint" x-text="t('aspectTime')"></small>
-              </div>
-            </div>
-          </template>
-        </div>
-      </div>
-    </template>
-
     <!-- background music: the user's own files, remembered for next time -->
     <template x-if="fx">
       <div>
@@ -866,23 +830,48 @@
           <button class="btn small" @click="addMusic()"><svg><use href="#i-plus"/></svg><span x-text="t('musicAdd')"></span></button>
         </div>
         <p class="hint below" x-text="t('musicHelp')"></p>
-        <ul class="group music-list" role="radiogroup" :aria-label="t('fxMusic')">
-          <li class="row pickable" role="radio" :aria-checked="!fx.music" @click="selectMusic('')">
-            <span class="radio"></span>
-            <span class="row-main"><b x-text="t('musicOff')"></b></span>
-          </li>
-          <template x-for="m in musicShown" :key="m.path">
-            <li class="row pickable" role="radio" :aria-checked="fx.music === m.path" @click="selectMusic(m.path)">
-              <span class="radio"></span>
+        <ul class="group music-list" :aria-label="t('fxMusic')">
+          <!-- The music library folds into a dropdown: the chosen track shows, and the list
+               opens over the page, so a long library does not make the page long. -->
+          <li class="row music-choice" :class="musicMenu && 'open'" @click.outside="closeMusicMenu()" @keydown.escape="musicEscape($event)"
+              @focusout="$event.relatedTarget && !$el.contains($event.relatedTarget) && closeMusicMenu()">
+            <button type="button" class="music-current" x-ref="musicCurrent" aria-controls="music-options" :aria-expanded="musicMenu"
+                    @click="musicMenu ? closeMusicMenu() : openMusicMenu()" @keydown.down.prevent="musicMenu ? moveMusicFocus(1) : openMusicMenu()" @keydown.up.prevent="musicMenu ? moveMusicFocus(1) : openMusicMenu()">
               <span class="row-main">
-                <b><span x-text="m.name"></span><em class="music-pick" x-show="musicBest === m.path" x-text="t('musicPickBadge')"></em></b>
-                <small x-text="musicSourceLine(m)"></small>
-                <small class="music-fit" x-show="musicScores[m.path]" :data-state="musicScores[m.path]?.state" x-text="musicFitText(m.path)"></small>
+                <b><span x-text="musicCurrent ? musicCurrent.name : t('musicOff')"></span><em class="music-pick" x-show="musicCurrent && musicBest === musicCurrent.path" x-text="t('musicPickBadge')"></em></b>
+                <small x-text="musicCurrentLine"></small>
               </span>
-              <button class="icon-btn" x-show="m.credit" @click.stop="copy(m.credit)" :title="t('musicCopyCredit')" :aria-label="t('musicCopyCredit')"><svg><use href="#i-copy"/></svg></button>
-              <button class="icon-btn" @click.stop="removeMusic(m.path)" :title="t('remove')" :aria-label="t('remove')"><svg><use href="#i-x"/></svg></button>
-            </li>
-          </template>
+              <span class="music-count" x-show="musicLibrary.length" x-text="t('musicCount', { n: musicLibrary.length })"></span>
+              <svg class="music-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+            </button>
+            <div class="music-options" id="music-options" x-ref="musicOptions"
+                 @keydown.down.prevent="moveMusicFocus(1)" @keydown.up.prevent="moveMusicFocus(-1)">
+              <input type="search" class="text-input music-filter" x-show="musicLibrary.length > 6" x-model="musicFilter" maxlength="80"
+                     :placeholder="t('musicFilter')" :aria-label="t('musicFilter')" @keydown.enter.prevent="musicOptions.length && chooseMusic(musicOptions[0].path)">
+              <ul role="radiogroup" :aria-label="t('fxMusic')">
+                <li class="row pickable" role="radio" :aria-checked="!fx.music" :tabindex="fx.music ? -1 : 0" @click="chooseMusic('')"
+                    @keydown.enter.self.prevent="chooseMusic('')" @keydown.space.self.prevent="chooseMusic('')">
+                  <span class="radio"></span>
+                  <span class="row-main"><b x-text="t('musicOff')"></b></span>
+                </li>
+                <template x-for="m in musicOptions" :key="m.path">
+                  <li class="row pickable" role="radio" :aria-checked="fx.music === m.path" :tabindex="fx.music === m.path ? 0 : -1" @click="chooseMusic(m.path)"
+                      @keydown.enter.self.prevent="chooseMusic(m.path)" @keydown.space.self.prevent="chooseMusic(m.path)">
+                    <span class="radio"></span>
+                    <span class="row-main">
+                      <b><span x-text="m.name"></span><em class="music-pick" x-show="musicBest === m.path" x-text="t('musicPickBadge')"></em></b>
+                      <small x-text="musicSourceLine(m)"></small>
+                      <small class="music-fit" x-show="musicScores[m.path]" :data-state="musicScores[m.path]?.state" x-text="musicFitText(m.path)"></small>
+                    </span>
+                    <button class="icon-btn" x-show="m.credit" @click.stop="copy(m.credit)" :title="t('musicCopyCredit')" :aria-label="t('musicCopyCredit')"><svg><use href="#i-copy"/></svg></button>
+                    <button class="icon-btn" @click.stop="removeMusic(m.path)" :title="t('remove')" :aria-label="t('remove')"><svg><use href="#i-x"/></svg></button>
+                  </li>
+                </template>
+                <li class="music-none" x-show="!musicLibrary.length || (musicFilter.trim() && !musicOptions.length)"
+                    x-text="t(musicLibrary.length ? 'musicFilterNone' : 'musicLibraryEmpty')"></li>
+              </ul>
+            </div>
+          </li>
           <li class="row sub" x-show="fx.music">
             <span class="row-main"><small x-text="t('musicVol', { v: Math.round(fx.music_volume * 100) })"></small></span>
             <input type="range" class="range" min="0" max="1.5" step="0.05" x-model.number="fx.music_volume" :style="'--range-progress:' + ((fx.music_volume || 0) / 1.5 * 100) + '%'" @change="fxChanged()" :aria-label="t('fxMusic')">
@@ -1021,7 +1010,6 @@
           <button class="btn primary large" @click="res.trial ? playTrial($refs.trialVideo,viewingItem ? viewId : job.item) : openPath(res.result)"><svg><use href="#i-play"/></svg><span x-text="t('play')"></span></button>
           <button class="btn large trial-record" x-show="res.trial" @click="recordTrialSelection()" x-text="lang==='zh'?'正式录制此选择':'Record this selection'"></button>
           <button class="btn large" x-show="res.highlights" @click="openPath(res.highlights)" x-text="t('playHighlights')"></button>
-          <button class="btn large play-vertical" x-show="res.vertical && !res.trial" @click="openPath(res.vertical)" x-text="t('playVertical')"></button>
           <button class="btn large" @click="openPath(res.result, true)" x-text="t('showFolder')"></button>
         </div>
         <template x-if="res.title">
@@ -1224,14 +1212,6 @@
       </div>
       <footer class="edit-footer"><div aria-live="polite"><p x-show="editBusy" x-text="editStatus()"></p><p class="err" role="alert" x-show="editError" x-text="editError"></p>
         <button class="btn small" x-show="editResult" @click="editResult.catalog_saved===false ? openPath(editResult.path,true) : playVideo(libraryVideos.find(v=>v.path===editResult.path) || editResult)" x-text="editResult?.catalog_saved===false?editText('在文件夹中查看副本','Show copy in folder'):editText('播放导出的副本','Play exported copy')"></button></div>
-        <div class="edit-format"><span x-text="editText('导出画幅','Format')"></span>
-          <div class="segmented tiny" role="radiogroup" :aria-label="editText('导出画幅','Format')">
-            <button role="radio" :aria-checked="editor.aspect !== 'portrait'" @click="editor.aspect='landscape';editResult=null" x-text="editText('原画幅','Original')"></button>
-            <button role="radio" class="edit-portrait" :aria-checked="editor.aspect === 'portrait'" @click="editor.aspect='portrait';editResult=null" x-text="editText('竖屏 9:16','Vertical 9:16')"></button>
-          </div>
-          <select class="select edit-vertical-layout" x-show="editor.aspect === 'portrait'" x-model="editor.verticalLayout" @change="editResult=null" :aria-label="editText('竖屏排版','Vertical layout')">
-            <option value="full" x-text="editText('完整画面','Whole picture')"></option><option value="zoom" x-text="editText('放大居中','Zoomed centre')"></option></select>
-          <input class="text-input inline edit-vertical-title" x-show="editor.aspect === 'portrait'" maxlength="60" x-model="editor.verticalTitle" :placeholder="editMovieTitle()" :aria-label="editText('竖屏标题','Vertical title')"></div>
         <button class="btn primary edit-export" @click="exportMovieEdit()" :disabled="!!editBusy || !editChanged()" x-text="editText('另存 MP4','Export a new MP4')"></button></footer>
     </section>
   </template>

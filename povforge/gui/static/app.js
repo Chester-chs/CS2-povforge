@@ -39,8 +39,8 @@ document.addEventListener("alpine:init", () => {
     styleRef: { state: "idle", name: "", path: "", report: [], music: null, effects: null, error: "", presetName: "", savedAs: "" },
     // Finding music. musicScores: path -> { state: "working" | "done" | "error", ...the answer of /api/music/score }.
     musicScores: {}, musicScoring: false, musicAdding: "", musicPreviewing: "",
-    // The vertical 9:16 copy: its top line (empty = the reel's name) and whether the maps and kills show under it.
-    verticalTitle: "", verticalStats: true,
+    // The music library is a dropdown; musicFilter narrows a long one.
+    musicMenu: false, musicFilter: "",
     musicSearch: { query: "", asked: "", length: "", page: 1, pages: 1, wide: false, results: [], state: "idle", error: "" },
     // Openverse is mostly described in English and matches every word, so the
     // ready-made searches are short English ones.
@@ -442,6 +442,60 @@ document.addEventListener("alpine:init", () => {
       const best = this.musicRanked ? this.musicShown[0] : null, s = best && this.musicScores[best.path];
       return s?.state === "done" && s.matched > 0 ? best.path : "";
     },
+    // The chosen track, also one that is not in the library (from an older preset, say).
+    get musicCurrent() {
+      const path = this.fx?.music;
+      if (!path) return null;
+      return this.musicLibrary.find(m => m.path === path) || { path, name: path.split(/[\\/]/).pop().replace(/\.[^.]+$/, "") };
+    },
+    get musicCurrentLine() {
+      const m = this.musicCurrent;
+      if (!m) return this.t(this.musicLibrary.length ? "musicChoose" : "musicLibraryEmpty");
+      return this.musicScores[m.path] ? this.musicFitText(m.path) : this.musicSourceLine(m);
+    },
+    // The dropdown's tracks: the order of musicShown, narrowed by the search box of a long library.
+    get musicOptions() {
+      const words = this.musicFilter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      if (!words.length) return this.musicShown;
+      return this.musicShown.filter(m => { const text = `${m.name} ${m.path}`.toLowerCase(); return words.every(w => text.includes(w)); });
+    },
+    // Opened by a click or a key, the focus goes to the search box or the chosen track.
+    // Opened by a finished recommendation, the focus stays where it was, and the page is
+    // only scrolled to the list when its row is on the screen.
+    openMusicMenu(focus = true) {
+      if (this.musicMenu) return;
+      const row = this.$refs.musicCurrent?.getBoundingClientRect();
+      const scroll = focus || (row && row.bottom > 0 && row.top < innerHeight);
+      this.musicMenu = true; this.musicFilter = "";
+      this.$nextTick(() => {
+        const menu = this.$refs.musicOptions;
+        if (!menu) return;
+        if (scroll) menu.scrollIntoView({ block: "nearest" });
+        const list = menu.querySelector("ul"), chosen = menu.querySelector("[role=radio][aria-checked=true]");
+        if (list) list.scrollTop = 0;              // the list keeps its place while closed
+        chosen?.scrollIntoView({ block: "nearest" });
+        if (focus) (this.musicLibrary.length > 6 ? menu.querySelector(".music-filter") : chosen)?.focus({ preventScroll: true });
+      });
+    },
+    closeMusicMenu(focus = false) {
+      if (!this.musicMenu) return;
+      this.musicMenu = false;
+      if (focus) this.$refs.musicCurrent?.focus();
+    },
+    musicEscape(e) {
+      if (!this.musicMenu) return;
+      e.preventDefault(); e.stopPropagation();
+      this.closeMusicMenu(true);
+    },
+    chooseMusic(path) { this.selectMusic(path); this.closeMusicMenu(true); },
+    // Up and down move between the search box and the tracks of the open dropdown.
+    moveMusicFocus(step) {
+      const menu = this.$refs.musicOptions;
+      if (!menu) return;
+      const stops = [...menu.querySelectorAll(".music-filter, [role=radio]")].filter(e => e.offsetParent !== null);
+      const at = stops.indexOf(document.activeElement);
+      stops[at < 0 ? 0 : Math.max(0, Math.min(stops.length - 1, at + step))]?.focus();
+    },
     get musicRecommendLine() {
       if (!this.musicLibrary.length) return this.t("musicRecommendEmpty");
       const scores = Object.values(this.musicScores);
@@ -480,6 +534,7 @@ document.addEventListener("alpine:init", () => {
         this.musicScoring = false;
         if (!current()) this.musicScores = {};
       }
+      if (this.musicRanked && this.reelOpen) this.openMusicMenu(false);       // shows the order, best first
     },
 
     // --- search Openverse for freely licensed music (only while the switch is on) ---
@@ -918,7 +973,6 @@ document.addEventListener("alpine:init", () => {
       this.reelOpen = true; this.showRun = false; this.setupOpen = false;
       if (fromMatch && this.demo && this.player) {
         if (this.reel.content === 'coop') { this.coopDraft = this.reel; this.otherReel = null; }
-        this.verticalTitle = "";
         this.reel = { title: "", titleEdited: false, mode: "same", content: "kills", steamid: this.player.steamid, items: [], reordered: false,
                       sources: [{ path: this.demo.path, info: this.demo, loading: false, error: "", steamid: this.player.steamid }], weapons: [], traits: [] };
       }
@@ -1606,7 +1660,7 @@ document.addEventListener("alpine:init", () => {
       if (this.weaponSelectionEmpty || this.reel.sources.some(s => s.loading || s.error)) return;
       const wasRunning = this.job.state === "running";
       const effects = this.chronologicalReel ? { ...this.fxDefaults(),
-        ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter", "aspect", "vertical_layout"]
+        ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter"]
           .filter(k => this.fx?.[k] !== undefined).map(k => [k, this.fx[k]])) } : { ...this.fx };
       effects.camera = this.cameraSettings(effects.camera);
       effects.kill_counter = ['kills','kill_events','kills_deaths'].includes(this.reel.content) && effects.kill_counter === true;
@@ -1618,11 +1672,6 @@ document.addEventListener("alpine:init", () => {
       }
       if (effects.intro === "title" && !effects.intro_sub) effects.intro_sub = this.reelPlayersLine;
       if (effects.outro === "card" && !effects.outro_text) effects.outro_text = this.t("outroTextDefault");
-      if (["portrait", "both"].includes(effects.aspect)) {
-        effects.vertical_title = this.verticalTitle.trim() || this.verticalTitleDefault;
-        effects.vertical_sub = this.verticalStats ? this.verticalStatsLine : "";
-        effects.vertical_layout = effects.vertical_layout === "zoom" ? "zoom" : "full";
-      } else { effects.aspect = "landscape"; effects.vertical_title = effects.vertical_sub = ""; }
       const body = { title: this.reel.title.trim() || this.t(this.currentReelMode.label), summary: this.t("reelSummary", {matches:this.reelMatchCount, n:this.reel.items.length}),
                      items: this.reel.items.map(c => ({ demo: c.path, steamid: c.steamid, round: c.round, name: c.name,
                        mode: c.mode || "kills", opponent: c.opponent || "", weapons: this.reel.weapons || [],
@@ -1643,7 +1692,8 @@ document.addEventListener("alpine:init", () => {
         placement: raw?.placement === "end" ? "end" : "after_kill",
         durations: { before: 5, after: 3 } };
     },
-    // the parts of the effects that make a look (not the music file or the texts)
+    // the parts of the effects that make a look (not the music file or the texts); the vertical
+    // format's keys are left by versions before 0.35 in saved settings and presets
     fxLook(fx) {
       const skip = new Set(["music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "intro_text", "intro_sub", "outro_text", "grade_match", "camera", "kill_counter",
         "aspect", "vertical_title", "vertical_sub", "vertical_layout"]);
@@ -1660,8 +1710,7 @@ document.addEventListener("alpine:init", () => {
     keepOwn() {
       const f = this.fx || {};
       return { music: f.music || "", music_volume: f.music_volume ?? 0.8, music_start: f.music_start || 0, music_sync: f.music_sync === true, game_audio: f.game_audio || "keep", kill_counter: f.kill_counter === true,
-               lyrics: f.lyrics || "", aspect: ["portrait", "both"].includes(f.aspect) ? f.aspect : "landscape",
-               vertical_layout: f.vertical_layout === "zoom" ? "zoom" : "full",
+               lyrics: f.lyrics || "",
                intro_text: f.intro_text || "", intro_sub: f.intro_sub || "", outro_text: f.outro_text || "" };
     },
     applyPreset(key) {
@@ -1669,8 +1718,7 @@ document.addEventListener("alpine:init", () => {
       const mine = (this.prefs.fx_presets || []).find(p => "my:" + p.name === key);
       const own = this.keepOwn();
       const texts = { intro_text: own.intro_text, intro_sub: own.intro_sub, outro_text: own.outro_text,
-                      music: own.music, music_volume: own.music_volume, music_start: own.music_start, music_sync: own.music_sync, lyrics: own.lyrics, game_audio: own.game_audio, kill_counter: own.kill_counter,
-                      aspect: own.aspect, vertical_layout: own.vertical_layout };
+                      music: own.music, music_volume: own.music_volume, music_start: own.music_start, music_sync: own.music_sync, lyrics: own.lyrics, game_audio: own.game_audio, kill_counter: own.kill_counter };
       this.fx = mine ? { ...this.fxDefaults(), ...mine.fx, ...texts } : { ...this.fxDefaults(), ...texts };
       this.fx.camera = camera;
       this.fxPreset = mine ? key : "plain"; this.saveFx();
@@ -1763,19 +1811,6 @@ document.addEventListener("alpine:init", () => {
     secondsChoices(cur, list) { return list.includes(cur) ? list : list.concat([cur]).sort((a, b) => a - b); },
     get musicName() { return (this.fx?.music || "").split(/[\\/]/).pop(); },
     get reelPlayersLine() { return [...new Set(this.reel.items.map(c => c.name))].join(" · "); },
-    get verticalTitleDefault() { return this.reel.title.trim() || this.t(this.currentReelMode.label); },
-    // The maps and the player's kills of the planned video, for the line under the vertical title.
-    get verticalStatsLine() {
-      const maps = [...new Set(this.reel.items.map(i => { const info = this.itemInfo(i); return info?.map_pretty || info?.map || ""; })
-        .filter(Boolean))];
-      let kills = 0;
-      for (const w of (this.reel.content === "coop" ? null : this.reelShots) || []) {
-        for (const e of w.events) if (e.attacker === w.item.steamid && e.attacker !== e.victim && e.time >= w.start && e.time <= w.end) kills++;
-      }
-      const parts = maps.length ? [maps.slice(0, 3).join(" / ") + (maps.length > 3 ? " …" : "")] : [];
-      if (kills) parts.push(this.t("verticalKills", { n: kills }));
-      return parts.join(" · ");
-    },
     async pickMusic() {
       const r = await this.post("/api/pick", { kind: "audio" });
       if (r.path) this.selectMusic(r.path);

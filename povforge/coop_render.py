@@ -292,4 +292,4 @@ def run_coop(cfg, title, items, placeholder, fx, *, trial=False):
             _write_part(cfg, part, inputs, frames, samples, scaling,
                         pad_rounding=piece.player is not None and piece.death is None)
             parts.append(part)
-        return reel._formats(cfg, _publish(cfg, title, pieces, parts, Path(tmp)), fx, title)
+        return _publish(cfg, title, pieces, parts, Path(tmp))

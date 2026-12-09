@@ -104,17 +104,6 @@ def relocate(old, new, work=None, *, copied=False):
         return False
 
 
-def forget(video, work=None):
-    """Drop the stored index of a video that is about to be deleted."""
-    try:
-        st = Path(video).stat()
-        work = Path(work) if work is not None else Path(video).parent / '工作文件'
-        (work / INDEX_DIR / file_key(video, st)).unlink(missing_ok=True)
-        sidecar(video).unlink(missing_ok=True)
-    except OSError:
-        pass
-
-
 def read_data(video, work=None):
     """Return only an index matching the current file, including its optional edit points."""
     video = Path(video)

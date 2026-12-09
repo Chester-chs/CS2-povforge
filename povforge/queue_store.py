@@ -31,7 +31,7 @@ def load(path):
                 raise ValueError('Invalid task type or state.')
             if 'trial' in item and type(item['trial']) is not bool:
                 raise ValueError('Invalid trial flag.')
-            for key in ('name','path','steamid','map','result','vertical','error'):
+            for key in ('name','path','steamid','map','result','error'):
                 if not isinstance(item.get(key,''),str) or len(item.get(key,''))>8192:
                     raise ValueError('Invalid task text.')
             if not isinstance(item.get('rounds'),list) or any(type(r) is not int or not 1<=r<=1000 for r in item['rounds']):
