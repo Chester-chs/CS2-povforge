@@ -1550,13 +1550,13 @@
         <h2 x-text="t('upAvailable', { v: upd.info?.version })"></h2>
         <p x-text="t('upYouHave', { v: version })"></p>
         <pre class="notes" x-show="notesText" x-text="notesText"></pre>
-        <p class="err" x-show="upd.error === 'busy'" x-text="t('upBusy')"></p>
+        <p class="err" x-show="upd.error === 'busy'" x-text="upBusyText(upd.busy)"></p>
         <div class="sheet-actions">
           <button class="btn" @click="closeUpdate()" x-text="t('later')"></button>
           <button class="btn primary" x-show="upd.can_install && upd.info?.setup" @click="installUpdate()" :disabled="job.state === 'running'" x-text="t('upInstall')"></button>
           <button class="btn primary" x-show="!(upd.can_install && upd.info?.setup)" @click="openUrl(upd.info?.url)" x-text="t('upOpenPage')"></button>
         </div>
-        <p class="muted small-note" x-show="job.state === 'running'" x-text="t('upBusy')"></p>
+        <p class="muted small-note" x-show="job.state === 'running'" x-text="t('upBusy_recording')"></p>
       </div>
     </template>
     <template x-if="upd.state === 'downloading'">

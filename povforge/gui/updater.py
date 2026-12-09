@@ -128,10 +128,13 @@ class Updater:
     The installer closes this app, installs over it and opens the new version."""
 
     def __init__(self, current: str, busy, quit_app):
+        # busy() says what an update has to wait for ("recording", "checking" a finished
+        # video, "reading" a demo), or gives a false value; True counts as a recording.
         self.current, self.busy, self.quit_app = current, busy, quit_app
         self.lock = threading.Lock()
         self.state, self.info, self.error, self.fraction, self.done_mb = "idle", None, "", -1.0, 0
         self.total_mb = 0
+        self.waiting_for = ""
 
     def status(self) -> dict:
         with self.lock:
@@ -141,7 +144,7 @@ class Updater:
         with self.lock:
             if self.state in ("downloading", "installing"):
                 return self.status_unlocked()
-            self.state, self.error = "checking", ""
+            self.state, self.error, self.waiting_for = "checking", "", ""
         try:
             info = latest_release()
             newer = bool(info["version"]) and _version_tuple(info["version"]) > _version_tuple(self.current)
@@ -155,7 +158,7 @@ class Updater:
 
     def status_unlocked(self) -> dict:
         return {"state": self.state, "current": self.current, "info": self.info, "error": self.error,
-                "fraction": self.fraction, "done_mb": self.done_mb, "total_mb": self.total_mb,
+                "busy": self.waiting_for, "fraction": self.fraction, "done_mb": self.done_mb, "total_mb": self.total_mb,
                 "can_install": can_self_update() or bool(os.environ.get("POVFORGE_PLACEHOLDER"))}
 
     def install(self) -> dict:
@@ -170,9 +173,12 @@ class Updater:
                 if self.state == "available":
                     self.state, self.error = "error", "This release has no installer to download."
                 return self.status_unlocked()
-            if self.busy():
+            reason = self.busy()
+            if reason:
                 self.error = "busy"
+                self.waiting_for = reason if isinstance(reason, str) else "recording"
                 return self.status_unlocked()
+            self.waiting_for = ""
             self.state, self.error, self.fraction, self.done_mb = "downloading", "", 0.0, 0
         threading.Thread(target=self._work, daemon=True).start()
         return self.status()

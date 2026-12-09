@@ -131,12 +131,17 @@ document.addEventListener("alpine:init", () => {
         const s = await this.post("/api/update/install", {}, 45000);
         // anything but progress or a clear answer is a failure to start, never an endless spinner
         this.upd = ["downloading", "installing", "current", "error"].includes(s.state) ? s
-          : { ...s, state: "error", error: s.error === "busy" ? this.t("upBusy") : this.t("upNotStarted") };
+          : { ...s, state: "error", error: s.error === "busy" ? this.upBusyText(s.busy) : this.t("upNotStarted") };
       } catch (e) {
         this.upd = { ...this.upd, state: "error", error: e.name === "AbortError" ? this.t("upTimeout") : e.message };
       }
     },
     closeUpdate() { if (!["downloading", "installing"].includes(this.upd.state)) this.updateOpen = false; },
+    // What the update waits for: a recording, a check of a finished video or a demo being read.
+    upBusyText(reason) {
+      const key = "upBusy_" + (reason || ""), text = this.t(key);
+      return text === key ? this.t("upBusy") : text;
+    },
     // the release notes are written in both languages, a line each; show the reader's
     get notesText() {
       const cjk = /[\u3400-\u9fff]/, zh = this.lang === "zh";

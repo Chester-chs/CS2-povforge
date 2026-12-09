@@ -1428,8 +1428,7 @@ class App:
         self.setup = Setup()
         self.update: dict | None = None
         self.quit = lambda: None            # set by main() once the server exists
-        self.updater = Updater(__version__, busy=lambda: self.job.busy or self.checker.busy or self.inspecting > 0,
-                               quit_app=lambda: self.quit())
+        self.updater = Updater(__version__, busy=self._update_waits_for, quit_app=lambda: self.quit())
         self.last_seen = time.time()   # the page asks for state every second or two
         self.bye_at = 0.0              # the page said it was closing (pagehide)
         self.window = None             # native window lifetime, or the owned browser process
@@ -1460,6 +1459,17 @@ class App:
         # through the updater, so "Update" works straight away from what this found
         st = self.updater.check()
         self.update = st["info"] if st["state"] == "available" else None
+
+    def _update_waits_for(self) -> str:
+        """What an update has to wait for, said in its sheet: "recording", "checking" (a
+        finished video) or "reading" (a demo, also one the page has just asked about), or ""."""
+        if self.job.busy:
+            return "recording"
+        if getattr(self, 'checker', None) is not None and self.checker.busy:
+            return "checking"
+        if getattr(self, 'inspecting', 0) > 0:
+            return "reading"
+        return ""
 
     def busy(self) -> bool:
         return (self.job.busy or (getattr(self, 'checker', None) is not None and self.checker.busy)

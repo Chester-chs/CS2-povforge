@@ -1,8 +1,20 @@
 # POVForge handoff
 
-Last updated 2026-12-09, for v0.35.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-09, for v0.35.1. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.35.1 (2026-12-09)
+
+The update sheet says what an update waits for. Updating the owner's copy to 0.35.0 was
+first refused with "正在录制，录完再更新。" although nothing was recording: the freshly opened
+page was reading the demo folder, which the updater counts as busy, as it does a check of a
+finished video. `App._update_waits_for` now gives "recording", "checking" or "reading"
+(in that order, or ""); `Updater.install` keeps it in the status as `busy` beside
+`error: "busy"` (a plain True still counts as a recording), and `check()` clears it. The
+page shows `upBusy_recording`, `upBusy_checking` or `upBusy_reading`, and the generic
+`upBusy` ("软件正在忙，稍后再更新。") for a reason it does not know; the note under the
+install button while a job runs uses `upBusy_recording`. tests/test_update_wait.py.
 
 ## New in v0.35.0 (2026-12-09)
 
