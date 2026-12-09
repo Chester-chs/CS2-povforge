@@ -63,3 +63,12 @@ libraries) and went from 0.35.1 to 0.36.0 on the first try (update.log: 1022 fil
 (`agent_access` false, `agent_http` false, port 18765) and no agent.json, and the queue kept
 its finished task. The installed povforge-cli.exe lists 12 tools, and `agent call
 povforge_status` is refused with the message that says where the switch is.
+
+Connected to Claude Code at the owner's request ("帮我接上"): the switch was turned on in the
+owner's app (agent.json appeared with its address and a token), and `claude mcp add povforge
+-s user -- <install>\povforge-cli.exe mcp` added the server to Claude Code 2.1.292's user
+config; `claude mcp get povforge` reported it connected. A stdio client started the installed
+povforge-cli.exe as Claude Code does and, with read-only tools only, read the app's status
+(0.36.0, nothing recording, CS2, HLAE, FFmpeg and Steam ready), its 33 demos and a demo read
+before (Nuke, Team Falcons 7 : 5 GamerLegion). A model in a Claude Code session driving it,
+and a recording started by an assistant, are still not checked.
