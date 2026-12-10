@@ -110,6 +110,12 @@ def status(app) -> dict:
            "ready": {k: bool(setup.get(k)) for k in ("cs2", "hlae", "ffmpeg", "steam_running")},
            "blockers": [BLOCKERS[k] for k in ("cs2_running", "anticheat", "settings_pending", "installing")
                         if setup.get(k)]}
+    from ..lyric_video import JOBS
+    lyric = [j for j in JOBS.snapshot(JOBS.KEEP) if j["kind"] == "video"][:5]   # never with the lyrics
+    if lyric:
+        out["lyrics"] = [{"job": j["id"], "video": j["name"], "state": j["state"], "stage": j["stage"],
+                          "progress": round(j["fraction"], 2) if j["fraction"] >= 0 else None,
+                          "result": j["result"], "error": j["error"]} for j in lyric]
     if recording:
         out["job"] = {"name": job.get("title") or job.get("player") or "", "stage": job.get("stage", ""),
                       "step": job.get("step"), "rounds_recorded": job.get("recorded"),
@@ -364,6 +370,55 @@ def _music(app, fx: dict, choice: str) -> dict:
     return fx
 
 
+def _song(app, choice: str) -> Path | None:
+    """A song for add_lyrics: a file path, or a track of the music library by (part of) its name."""
+    if not choice:
+        return None
+    path = Path(choice.strip().strip('"'))
+    if path.is_file():
+        return path
+    library = [m for m in app.prefs.get("music_library") or [] if isinstance(m, dict) and m.get("path")]
+    found = [m for m in library if str(m.get("name", "")).casefold() == choice.casefold()]
+    found = found or [m for m in library if choice.casefold() in str(m.get("name", "")).casefold()]
+    if len(found) != 1 or not Path(found[0]["path"]).is_file():
+        names = ", ".join(str(m.get("name", "")) for m in library) or "-"
+        raise AgentError(f"找不到唯一的歌曲“{choice}”，请给出歌曲文件路径或曲库里的歌名。曲库：{names} / "
+                         f"No single song matches “{choice}”; give the song's file path or a track of the "
+                         f"music library: {names}")
+    return Path(found[0]["path"])
+
+
+LYRIC_METHODS = ("auto", "online", "recognize")
+
+
+def add_lyrics(app, video: str, song: str = "", query: str = "", method: str = "auto",
+               translate: bool = True) -> dict:
+    """Put timed lyrics on a copy of a finished video, in the background: povforge_status follows
+    it. The lyrics themselves never come back here, so they never reach the model."""
+    from .. import lyric_asr, lyric_video
+    if method not in LYRIC_METHODS:
+        raise AgentError(f"method 只能是 {list(LYRIC_METHODS)} / method must be one of {list(LYRIC_METHODS)}")
+    path = Path(video.strip().strip('"')) if video else None
+    if path is None or not path.is_file() or path.suffix.lower() not in lyric_video.VIDEO_EXT:
+        raise AgentError("找不到这个视频，请用 list_videos 给出的路径 / The video was not found; use a path "
+                         "from list_videos")
+    if _busy(app):
+        raise AgentError("正在录制，识别和压制歌词会和录制抢电脑资源，请录完再加歌词 / A recording is running; "
+                         "add lyrics after it, so the recording keeps the PC's power")
+    music = _song(app, song)
+    if method == "online" and music is None:
+        raise AgentError("在线歌词需要歌曲文件来对齐时间，请给出 song，或用 auto / Online lyrics need the "
+                         "song (its file or library name) to line them up; give song, or use auto")
+    job = lyric_video.JOBS.start("video", path.name, lambda progress: lyric_video.add_to_video(
+        path, song=music, query=query, method=method, translate=translate, progress=progress, install=True))
+    answer = {"started": True, "job": job, "video": path.name,
+              "note": "Runs in the background and makes a new file beside the video; povforge_status "
+                      "shows its progress and the new file. The lyrics are not shown here."}
+    if not lyric_asr.ready() and (method == "recognize" or music is None):
+        answer["downloading_mb"] = lyric_asr.DOWNLOAD_MB
+    return answer
+
+
 def _picks(rounds: list[str], count: int) -> list[tuple[int, int]] | None:
     """Chosen rounds: "16" for the only demo, "2:16" for round 16 of the second demo."""
     if not rounds:
@@ -534,6 +589,11 @@ def call(app, name: str, args: dict, *, library) -> dict:
                         _text(a.get("opponent"), "opponent", 160), _texts(a.get("weapons"), "weapons"),
                         _texts(a.get("kill_types"), "kill_types"), _text(a.get("title"), "title", 160),
                         _text(a.get("music"), "music"), _flag(a.get("sample"), "sample"))
+    if name == "add_lyrics":
+        translate = a.get("translate")
+        return add_lyrics(app, _text(a.get("video"), "video"), _text(a.get("song"), "song"),
+                          _text(a.get("query"), "query", 200), _text(a.get("method"), "method", 20) or "auto",
+                          True if translate is None else _flag(translate, "translate"))
     if name == "start":
         return start(app)
     if name == "pause":

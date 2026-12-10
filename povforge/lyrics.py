@@ -107,9 +107,10 @@ def serialize(cues: list[Cue]) -> str:
 
 
 def timeline(text: str, *, start: float, end: float, offset: float = 0,
-             loop: float = 0) -> list[Line]:
-    """The song plays at offset at movie time start. Clip to [0, end) for a preview."""
-    cues = parse(text)
+             loop: float = 0, complete: bool = True) -> list[Line]:
+    """The song plays at offset at movie time start. Clip to [0, end) for a preview.
+    ``complete=False`` also draws English lines that have no Chinese yet (lyric_video)."""
+    cues = parse(text, require_complete=complete)
     if end <= max(0, start):
         return []
     origin = start - offset

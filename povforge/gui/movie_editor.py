@@ -205,6 +205,14 @@ class MovieEditor:
                 return any(not s.closed for s in self.sessions.values())
             return sid in self.sessions and not self.sessions[sid].closed
 
+    def audio_path(self, sid, key) -> Path:
+        """The file of a song in an open edit, for the lyrics sheet's recognition."""
+        with self.lock:
+            session = self.sessions.get(sid)
+            if session is None or session.closed:
+                raise ValueError('The edit is closed.')
+            return Path(self._asset(session, key, 'audio'))
+
     @staticmethod
     def _asset(session, key, kind):
         asset = session.files.get(key) if isinstance(key, str) else None

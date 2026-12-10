@@ -7,6 +7,11 @@ function lyricsState() {
       const d = this.lyricDraft;
       if (!d) return '';
       if (d.busy === 'translate') return this.t('lyricsTranslating') + (d.info ? ' · ' + this.t('lyricsMissing', d.info) : '');
+      if (d.busy === 'recognize') {
+        const f = d.asr?.fraction;
+        return this.t(d.asr?.stage?.startsWith('Downloading') ? 'lyricsDownloading' : 'lyricsRecognizing')
+          + (f >= 0 ? ' ' + Math.round(f * 100) + '%' : '');
+      }
       return d.info ? this.t(d.info.missing ? 'lyricsMissing' : 'lyricsReady', d.info) : '';
     },
     openLyrics(track = null) {
@@ -14,7 +19,7 @@ function lyricsState() {
       const name = raw.replace(/\.[^.]+$/, '');
       const existing = (track || this.fx).lyrics || '';
       this.lyricDraft = { song:track ? track.id : this.fx.music, editor:!!track, name, query:name, existing,
-        text:existing, results:[], info:null, error:'', busy:'', stop:false };
+        text:existing, results:[], info:null, error:'', busy:'', stop:false, asr:null, asrDownload:0 };
       if (existing) this.prepareLyrics();
       this.$nextTick(() => this.$refs.lyricSearch?.focus());
     },
@@ -32,6 +37,28 @@ function lyricsState() {
         if (!d.results.length) d.error = this.t('lyricsNoMatch');
       } catch (e) { d.error = e.message; }
       finally { d.busy = ''; }
+    },
+    // "AI 识别": whisper.cpp on this PC writes the song's words down with their times. The first
+    // time asks before the one-time download (the server answers needs_download until confirmed).
+    async recognizeLyrics() {
+      const d = this.lyricDraft;
+      if (!d || d.busy) return;
+      d.busy = 'recognize'; d.error = ''; d.results = []; d.asr = null; d.stop = false;
+      try {
+        const body = d.editor ? {session:this.editor?.id, id:d.song} : {path:d.song};
+        if (d.asrDownload) body.download = true;
+        const started = await this.post('/api/lyrics/recognize', body);
+        if (started.needs_download) { d.asrDownload = started.needs_download; return; }
+        d.asrDownload = 0;
+        while (!d.stop && this.lyricDraft === d) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          const job = await this.get('/api/lyrics/job?id=' + started.job);
+          d.asr = job;
+          if (job.state === 'error') { d.error = job.error; break; }
+          if (job.state === 'done') { d.busy = ''; await this.chooseLyrics(job.result.lrc); return; }
+        }
+      } catch (e) { d.error = e.message; }
+      finally { if (d.busy === 'recognize') d.busy = ''; }
     },
     async importLyrics(input) {
       const d = this.lyricDraft, file = input.files[0];

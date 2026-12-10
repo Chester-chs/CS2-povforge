@@ -20,7 +20,8 @@ from povforge.agent.client import AppError  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ["povforge_status", "povforge_guide", "list_demos", "inspect_demo", "find_highlights", "list_videos",
-         "add_match_recording", "add_reel", "start_queue", "pause_queue", "cancel_recording", "remove_queued"]
+         "add_match_recording", "add_reel", "add_lyrics", "start_queue", "pause_queue", "cancel_recording",
+         "remove_queued"]
 
 
 class StandIn:

@@ -322,7 +322,7 @@ def test_the_address_option_serves_mcp_only_with_its_token(agent, tmp_path):
                         return await session.list_tools(), await session.call_tool("povforge_status", {})
 
         tools, status = asyncio.run(go())
-        assert len(tools.tools) == 12 and not status.is_error
+        assert len(tools.tools) == 13 and not status.is_error
         assert json.loads(status.content[0].text)["ready"]["cs2"] is True
     finally:
         child.terminate()

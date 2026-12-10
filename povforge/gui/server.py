@@ -1509,8 +1509,9 @@ class App:
         return ""
 
     def busy(self) -> bool:
+        from ..lyric_video import JOBS
         return (self.job.busy or (getattr(self, 'checker', None) is not None and self.checker.busy)
-                or bool(self.setup.installing) or self.inspecting > 0
+                or bool(self.setup.installing) or self.inspecting > 0 or JOBS.busy()
                 or self.updater.status()["state"] in ("downloading", "installing"))
 
     def quit_reason(self, now: float) -> str:
@@ -1664,6 +1665,13 @@ def make_handler(app: App):
                     return self._json(app.updater.status())
                 if url.path == "/api/setup":
                     return self._json(app.setup.status())
+                if url.path == "/api/lyrics/job":
+                    from ..lyric_video import JOBS
+                    try:
+                        found = JOBS.get(int((q.get("id") or ["0"])[0]), text=True)
+                    except ValueError:
+                        found = None
+                    return self._json(found or {"error": "missing"}, 200 if found else 404)
                 if url.path == "/api/demos":
                     return self._json(self._demo_library()["demos"])
                 if url.path == '/api/library':
@@ -2137,6 +2145,27 @@ def make_handler(app: App):
                 if url.path == "/api/queue/retry":
                     app.queue.retry(int(b.get("id", 0)))
                     return self._json(app.queue.snapshot())
+                if url.path == "/api/lyrics/recognize":
+                    # The lyrics sheet's "AI 识别": the song's own words, on its own clock.
+                    from .. import lyric_asr, lyric_video
+                    song = Path()
+                    if isinstance(b, dict) and b.get("session"):
+                        try:            # a song of the open edit, which the page knows only by id
+                            song = editor.audio_path(b.get("session"), b.get("id"))
+                        except (ValueError, TypeError):
+                            song = Path()
+                    elif isinstance(b, dict):   # the reel's music: a file the page chose
+                        song = Path(str(b.get("path") or ""))
+                    if not song.is_file() or song.suffix.lower() not in lyric_video.AUDIO_EXT + lyric_video.VIDEO_EXT:
+                        return self._json({"error": "找不到这首歌的文件。 The song's file was not found."}, 400)
+                    if app.job.busy:
+                        return self._json({"error": "正在录制，录完再识别歌词。 A recording is running; "
+                                                    "recognise the lyrics after it."}, 409)
+                    if not lyric_asr.ready() and b.get("download") is not True:
+                        return self._json({"needs_download": lyric_asr.DOWNLOAD_MB})
+                    job = lyric_video.JOBS.start("song", song.name, lambda progress: lyric_video.recognize_song(
+                        song, progress=progress, install=True))
+                    return self._json({"job": job})
                 if url.path.startswith("/api/lyrics/"):
                     from . import lyric_tools
                     return self._json(*lyric_tools.handle(url.path.removeprefix("/api/lyrics/"), b))

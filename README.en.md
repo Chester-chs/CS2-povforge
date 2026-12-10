@@ -22,7 +22,7 @@ You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built i
 - **Weapon and kill-type filters**: only AK kills, say, or only kills through smoke, no-scopes, wallbangs, while flashed, in the air or from long range.
 - **Clutches and duels**: two teammates closing out a round together, or every fight between two opponents.
 - **The player's own look**: their crosshair, resolution and aspect, and viewmodel; your CS2 settings come back afterwards.
-- **Music**: music synced to the kills, the best fit from your own tracks, free music for commercial use found online, and lyrics on screen.
+- **Music**: music synced to the kills, the best fit from your own tracks, free music for commercial use found online, and lyrics on screen; when no lyrics can be found online, an AI on your PC listens to the song and writes them down.
 - **Matchmaking autopilot**: download a matchmaking replay in CS2, quit the game, and your video gets recorded.
 - **Video library**: every video in one place, playable by round and kill, to edit again or give an intro and music.
 - **Old demos converted**: demos today's CS2 can no longer play (recorded with CS2 1.39.4.8 to 1.41.4.1, such as 2024 tournament demos) are converted into a compatible copy with one click and then recorded; the original stays as it was.
@@ -45,7 +45,7 @@ Videos go to `Videos/职业选手POV` by default, in a folder per player; change
 
 - Before recording, quit CS2 and anti-cheat clients such as FACEIT, 5E or Perfect World, and keep Steam running. CS2 starts with `-insecure` to play the demo only; don't join online servers with it.
 - PovForge changes CS2 settings while it records and puts them back afterwards; if a recording is cut short, one click in the app restores them.
-- It goes online only when needed: update checks, the recording tools, players' settings, and the music and lyrics searches you start.
+- It goes online only when needed: update checks, the recording tools, players' settings, the music and lyrics searches you start, and the one-time download of the lyric recogniser (recognition itself runs on your PC).
 - Video length is not waiting time: CS2 really plays and records the demo, so try a round or two first to see how fast your PC is.
 - If something goes wrong, export a diagnostics report in Settings. Paths and player identities are hidden, and nothing is uploaded.
 

@@ -1638,7 +1638,10 @@
         <button class="btn small lyric-search" @click="findLyrics()" :disabled="!!lyricDraft.busy || !lyricDraft.query.trim()" x-text="t(lyricDraft.busy==='search' ? 'lyricsSearching' : 'lyricsSearch')"></button>
         <input type="file" x-ref="lyricFile" accept=".lrc,.txt" hidden @change="importLyrics($el)">
         <button class="btn small lyric-import" @click="$refs.lyricFile.click()" :disabled="!!lyricDraft.busy" x-text="t('lyricsImport')"></button>
+        <button class="btn small lyric-recognize" @click="recognizeLyrics()" :disabled="!!lyricDraft.busy"
+          x-text="t(lyricDraft.busy==='recognize' ? 'lyricsRecognizing' : lyricDraft.asrDownload ? 'lyricsRecognizeDownload' : 'lyricsRecognize')"></button>
       </div>
+      <p class="hint" x-show="lyricDraft.asrDownload" x-text="t('lyricsRecognizeNeeds', {mb: lyricDraft.asrDownload})"></p>
       <div class="lyric-matches" x-show="lyricDraft.results.length">
         <template x-for="(result,i) in lyricDraft.results" :key="i">
           <button class="lyric-match" @click="chooseLyrics(result.text)" :disabled="!!lyricDraft.busy">

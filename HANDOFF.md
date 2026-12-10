@@ -1,8 +1,41 @@
 # POVForge handoff
 
-Last updated 2026-12-10, for v0.39.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-10, for v0.40.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.40.0 (2026-12-10)
+
+Lyrics recognised by an AI on the user's PC, and an assistant tool that puts lyrics on a finished video
+("加一个ai助手添加歌词，让ai识别"). Claude itself never fetches, writes or reads lyrics for the owner:
+the app does it on the owner's own files, and tool answers never contain the text.
+
+- `povforge/lyric_asr.py`: whisper.cpp (MIT) Windows CPU build b5907, ggml Whisper large-v3-turbo q5_0
+  (MIT) and Silero VAD v6.2.0 (MIT), downloaded only after the user agrees (557 MB), each pinned by
+  SHA-256 with a `.ok` marker beside it (tools/whisper, %LOCALAPPDATA%\povforge\models). whisper-cli runs
+  `-l auto --vad -mc 0 -sns -ojf` below normal priority with a 1-hour watchdog. `to_lrc` joins the
+  words of the whole song (time shared out by characters within each segment) and cuts lines at a pause
+  of 0.8 s, before 48 characters, or at punctuation once a line has 20; an empty stamp clears pauses.
+  On the owner's PC a 28 s clip took 14-22 s on the CPU.
+- `povforge/lyric_video.py`: `add_to_video` makes "<name> 歌词版.mp4" beside the video (the name is
+  reserved at once, one job per video). With a song file it looks the lyrics up on LRCLIB
+  (`guess_query` reads names like 百万级装备听《Title》- Artist【Hi-Res】) and finds where the song plays
+  by cross-correlating loudness rises at 50 Hz (≥8 standard deviations or it isn't trusted); otherwise it
+  recognises the video's own sound. English lines get Chinese through lyric_tools' translation; lines
+  it can't translate stay English (`lyrics.timeline(..., complete=False)`). FFmpeg burns the ass file
+  found by its plain name from the temp folder (no drive letters or non-ASCII in the filter), copies
+  AAC/MP3 and encodes other sound, logs errors to a file and has a watchdog. `Jobs` runs lyric work in
+  threads; `snapshot()` drops the LRC unless asked, and App.busy() counts running jobs.
+- Assistant: tool `add_lyrics(video, song, query, method, translate)` (13 tools). In-app it waits for
+  the user's Confirm (the question names the file, its folder, the song, and the download size the first
+  time); MCP's guide says to ask first. Refused while a recording runs. povforge_status lists the latest
+  lyric jobs (progress, the new file, counts) without the lyrics.
+- Page: the lyrics sheet's "AI 识别" (lyrics.js `recognizeLyrics`): POST /api/lyrics/recognize answers
+  `needs_download` until the user presses "下载并识别", then GET /api/lyrics/job is polled and the LRC
+  lands in the editor. Editor songs are found through `MovieEditor.audio_path` (the page only has ids).
+- Tests: test_lyric_asr.py, test_lyric_video.py (real FFmpeg renders and alignment on synthetic sound;
+  stand-ins for whisper), test_lyric_asr_browser.py (the sheet in Edge). Not tested on any copyrighted
+  song; the real engine was checked on Windows' own synthetic speech of a public-domain rhyme.
 
 ## New in v0.39.0 (2026-12-10)
 
