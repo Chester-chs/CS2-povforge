@@ -151,7 +151,7 @@ jobs:
           $agentApp = Start-Process "$dir/povforge-cli.exe" -ArgumentList "gui","--port","8766","--no-window" -PassThru
           Start-Sleep -Seconds 8
           $tools = (& "$dir/povforge-cli.exe" agent tools --format openai | Out-String) | ConvertFrom-Json
-          if ($tools.Count -ne 12) { throw "agent tools listed $($tools.Count) tools, not 12" }
+          if ($tools.Count -ne 13) { throw "agent tools listed $($tools.Count) tools, not 13" }
           $status = (& "$dir/povforge-cli.exe" agent call povforge_status | Out-String) | ConvertFrom-Json
           if (-not $status.version) { throw "the packaged agent command did not reach the packaged app" }
           python packaging/mcp_check.py "$dir/povforge-cli.exe" --http

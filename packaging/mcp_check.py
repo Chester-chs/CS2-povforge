@@ -18,8 +18,8 @@ from mcp.client.streamable_http import create_mcp_http_client, streamable_http_c
 
 
 def _check(tools, status, how: str) -> None:
-    if len(tools) != 12:
-        raise SystemExit(f"{how}: {len(tools)} tools instead of 12: {[t.name for t in tools]}")
+    if len(tools) != 13:
+        raise SystemExit(f"{how}: {len(tools)} tools instead of 13: {[t.name for t in tools]}")
     if status.is_error:
         raise SystemExit(f"{how}: povforge_status failed: {status.content[0].text}")
     print(f"MCP over {how} OK: {len(tools)} tools, the app answers as {json.loads(status.content[0].text)['version']}")
