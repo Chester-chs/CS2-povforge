@@ -8,9 +8,9 @@ from povforge.reel import ReelItem, _cut_points
 from povforge.reel_events import select_views
 
 
-# Kill POV cuts 2 s after the last kill of a shot; the video's first shot opens 10 s
-# before its first kill and its last shot stays 8 s. Kills and deaths keeps the pace.
-@pytest.mark.parametrize('mode,start,tail,last_tail', [('kill_events', 0, 20, 80), ('kills_deaths', 50, 30, 30)])
+# Kill POV cuts 2 s after the last kill of a shot and its last shot stays 8 s. Every mode opens
+# a round 10 s before its first event (here: with the round); kills and deaths ends by the pace.
+@pytest.mark.parametrize('mode,start,tail,last_tail', [('kill_events', 0, 20, 80), ('kills_deaths', 0, 30, 30)])
 def test_tail_is_applied_after_grouping_continuous_multikills(mode, start, tail, last_tail):
     h = Config().highlights
     data = SimpleNamespace(tickrate=10, players=[Player('a','A'),Player('b','B')],
@@ -29,7 +29,8 @@ def test_highlight_round_preserves_all_time_between_kills(tmp_path, monkeypatch)
     plan = Plan('x.dem','de_x',10,Player('a','A'),[Segment(1,0,500,'round_end')])
     monkeypatch.setattr(reel,'probe',lambda *a:SimpleNamespace(duration=50))
     monkeypatch.setattr(reel,'actual_starts',lambda _: {})
-    assert _cut_points(cfg,tmp_path,{1},plan,[clip])[1] == [(clip,5.0,33.0,[5.0,25.0])]
+    # Opens 10 s before the first kill (the round's start here), ends 3 s after the last.
+    assert _cut_points(cfg,tmp_path,{1},plan,[clip])[1] == [(clip,0.0,33.0,[10.0,30.0])]
 
 
 def test_event_padding_clips_at_round_boundaries():

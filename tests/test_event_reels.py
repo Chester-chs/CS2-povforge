@@ -21,8 +21,9 @@ def test_solo_events_keep_selected_first_person_merge_overlap_and_sort():
     items = [reel.ReelItem('test.dem', 'a', 2, 'kills_deaths'),
              reel.ReelItem('test.dem', 'a', 1, 'kills_deaths')]
     views = select_views(items, {'test.dem': (sample(), {})}, 3, 1)
+    # Each round's first shot opens with the round (its start is within 13 s of the first event).
     assert [(v.round, v.steamid, v.start_tick, v.end_tick, v.kill_ticks) for v in views] == [
-        (1, 'a', 50, 110, (80, 100)), (1, 'a', 120, 160, ()), (2, 'a', 270, 310, ())]
+        (1, 'a', 0, 110, (80, 100)), (1, 'a', 120, 160, ()), (2, 'a', 210, 310, ())]
     kills = select_views([reel.ReelItem('test.dem', 'a', 1, 'kill_events')], {'test.dem': (sample(), {})}, 3, 1)
     assert [(v.steamid, v.event_ticks, v.kill_ticks) for v in kills] == [('a', (80, 100, 150), (80, 100))]
 
@@ -204,7 +205,9 @@ def test_reused_and_new_recordings_render_each_encounter_a_then_b(tmp_path, monk
     out = reel.run(cfg,'Duel',[reel.ReelItem('test.dem','a',r,'duel','b') for r in [2,1]])
     assert plans == [('b',{1,2},[100,300])]
     assert out.exists()
-    for sec, expected in [(0.5,'red'),(1.5,'blue'),(2.5,'red'),(3.5,'blue')]:
+    # Each encounter: A's view opens the round (round 1 from 0 to 10.5 s, round 2 from 21 to
+    # 30.5 s of round time), then B's 1 s view: red 0-10.5, blue 10.5-11.5, red 11.5-21, blue 21-22.
+    for sec, expected in [(5.0,'red'),(11.0,'blue'),(16.0,'red'),(21.5,'blue')]:
         pixels = subprocess.run(['ffmpeg','-v','error','-ss',str(sec),'-i',str(out),'-frames:v','1',
                                  '-vf','scale=1:1','-f','rawvideo','-pix_fmt','rgb24','-'],check=True,capture_output=True).stdout
         red,_,blue = pixels[:3]

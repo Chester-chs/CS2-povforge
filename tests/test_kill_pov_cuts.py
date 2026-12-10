@@ -1,8 +1,9 @@
 """Kill POV: how the whole video opens, closes and cuts between its shots.
 
-The first shot opens 10 s before its first kill, the last one stays 8 s after its last
-kill, and a shot whose player dies before its cut or within 2 s after it stays until
-they have fallen. The recording side (reel_events.select_views) and the page's estimate
+Every round's first shot opens 10 s before its first kill (lead_in: here, with no movement
+data and no death nearby, exactly 10 s, or the round's start when that is within 13 s), the
+video's last shot stays 8 s after its last kill, and a shot whose player dies before its cut
+or within 2 s after it stays until they have fallen. The recording side (reel_events.select_views) and the page's estimate
 (reelShots in app.js) are given the same matches here and have to plan the same shots.
 """
 import json
@@ -34,18 +35,19 @@ def shots(views):
 
 # name -> (matches, the rounds picked in order, weapon filter, the shots expected)
 CASES = {
-    # Joined from two matches: only the very first shot opens early and only the very last stays long.
+    # Joined from two matches: each round opens early, a later shot in a round keeps the pace,
+    # and only the very last shot stays long.
     'across matches': (
         {'one.dem': match([(1, 0, 600)], [(200, 'b', 'a', 'ak47'), (400, 'c', 'a', 'ak47')], 700),
          'two.dem': match([(1, 0, 600)], [(300, 'b', 'a', 'ak47'), (500, 'c', 'a', 'ak47')], 700)},
         [('one.dem', 1), ('two.dem', 1)], (),
-        [('one.dem', 1, 100, 220), ('one.dem', 1, 350, 420), ('two.dem', 1, 250, 320), ('two.dem', 1, 450, 580)]),
+        [('one.dem', 1, 100, 220), ('one.dem', 1, 350, 420), ('two.dem', 1, 200, 320), ('two.dem', 1, 450, 580)]),
     # The matches play in the order they were added, not by name.
     'across matches, second added first': (
         {'one.dem': match([(1, 0, 600)], [(200, 'b', 'a', 'ak47')], 700),
          'two.dem': match([(1, 0, 600)], [(300, 'b', 'a', 'ak47')], 700)},
         [('two.dem', 1), ('one.dem', 1)], (),
-        [('two.dem', 1, 200, 320), ('one.dem', 1, 150, 280)]),
+        [('two.dem', 1, 200, 320), ('one.dem', 1, 100, 280)]),
     # One shot is the first and the last: 10 s before, 8 s after.
     'one shot': (
         {'one.dem': match([(1, 0, 600)], [(300, 'b', 'a', 'ak47')], 700)},
@@ -56,22 +58,22 @@ CASES = {
         {'one.dem': match([(1, 0, 500), (2, 520, 1000)],
                           [(400, 'b', 'a', 'ak47'), (430, 'a', 'c', 'ak47'), (700, 'b', 'a', 'ak47')], 1100)},
         [('one.dem', 1), ('one.dem', 2)], (),
-        [('one.dem', 1, 300, 435), ('one.dem', 2, 650, 780)]),
+        [('one.dem', 1, 300, 435), ('one.dem', 2, 600, 780)]),
     'dies before the cut': (
         {'one.dem': match([(1, 0, 500), (2, 520, 1000)],
                           [(400, 'b', 'a', 'ak47'), (410, 'a', 'c', 'ak47'), (700, 'b', 'a', 'ak47')], 1100)},
         [('one.dem', 1), ('one.dem', 2)], (),
-        [('one.dem', 1, 300, 415), ('one.dem', 2, 650, 780)]),
+        [('one.dem', 1, 300, 415), ('one.dem', 2, 600, 780)]),
     'dies exactly 2 s after the cut': (
         {'one.dem': match([(1, 0, 500), (2, 520, 1000)],
                           [(400, 'b', 'a', 'ak47'), (440, 'a', 'c', 'ak47'), (700, 'b', 'a', 'ak47')], 1100)},
         [('one.dem', 1), ('one.dem', 2)], (),
-        [('one.dem', 1, 300, 445), ('one.dem', 2, 650, 780)]),
+        [('one.dem', 1, 300, 445), ('one.dem', 2, 600, 780)]),
     'dies later than 2 s after the cut': (
         {'one.dem': match([(1, 0, 500), (2, 520, 1000)],
                           [(400, 'b', 'a', 'ak47'), (441, 'a', 'c', 'ak47'), (700, 'b', 'a', 'ak47')], 1100)},
         [('one.dem', 1), ('one.dem', 2)], (),
-        [('one.dem', 1, 300, 420), ('one.dem', 2, 650, 780)]),
+        [('one.dem', 1, 300, 420), ('one.dem', 2, 600, 780)]),
     # The last shot: dying inside its 8 s ends the video once the player has fallen.
     'dies during the last shot': (
         {'one.dem': match([(1, 0, 600)], [(300, 'b', 'a', 'ak47'), (360, 'a', 'c', 'ak47')], 700)},
@@ -82,7 +84,12 @@ CASES = {
     'not enough footage at the round edges': (
         {'one.dem': match([(1, 50, 300), (2, 330, 620)], [(80, 'b', 'a', 'ak47'), (600, 'c', 'a', 'ak47')], 650)},
         [('one.dem', 1), ('one.dem', 2)], (),
-        [('one.dem', 1, 50, 100), ('one.dem', 2, 550, 650)]),
+        [('one.dem', 1, 50, 100), ('one.dem', 2, 500, 650)]),
+    # The round's start is within 13 s of its first kill: the shot opens with the round.
+    'opens with the round': (
+        {'one.dem': match([(1, 0, 600)], [(120, 'b', 'a', 'ak47')], 700)},
+        [('one.dem', 1)], (),
+        [('one.dem', 1, 0, 200)]),
     # The cuts belong to the shots that reach the video: the AK kill at 30 s is filtered out,
     # so the AWP shot is the last one, and the death right after the AK kill is not its business.
     'weapon filter': (
@@ -90,12 +97,12 @@ CASES = {
                           [(100, 'b', 'a', 'awp'), (300, 'c', 'a', 'ak47'), (310, 'a', 'd', 'ak47')], 600)},
         [('one.dem', 1)], ('awp',),
         [('one.dem', 1, 0, 180)]),
-    # Three shots: the middle one keeps the usual pace on both sides.
-    'the middle keeps its pace': (
+    # Three rounds: each opens 10 s early; the middle one ends with the usual cut.
+    'every round opens early': (
         {'one.dem': match([(1, 0, 400), (2, 420, 800), (3, 820, 1200)],
                           [(200, 'b', 'a', 'ak47'), (600, 'b', 'a', 'ak47'), (1000, 'b', 'a', 'ak47')], 1300)},
         [('one.dem', 1), ('one.dem', 2), ('one.dem', 3)], (),
-        [('one.dem', 1, 100, 220), ('one.dem', 2, 550, 620), ('one.dem', 3, 950, 1080)]),
+        [('one.dem', 1, 100, 220), ('one.dem', 2, 500, 620), ('one.dem', 3, 900, 1080)]),
 }
 
 
@@ -110,15 +117,33 @@ def test_the_video_opens_early_closes_late_and_follows_a_death_near_the_cut(name
     assert shots(planned(name)) == CASES[name][3]
 
 
+def test_a_round_does_not_open_just_before_someone_else_dies():
+    # Teammates trade 9.5 s before the player's first kill: opening at the 10 s mark would show
+    # half a second of nothing and then a stranger's frag, so it opens 1.5 s before that death.
+    data = match([(1, 0, 600)], [(205, 'c', 'b', 'ak47'), (300, 'b', 'a', 'ak47')], 700)
+    view, = select_views([reel.ReelItem('one.dem', 'a', 1, 'kill_events')], {'one.dem': (data, {})}, 5, 3)
+    assert (view.start_tick, view.end_tick) == (190, 380)
+
+
+def test_a_duel_round_opens_early_on_the_first_view_only():
+    # One fight seen from both players: the round opens with A's view 10 s before the frag,
+    # then B's view of the same moment keeps the pace (5 s before, 3 s after).
+    data = match([(1, 0, 600)], [(300, 'b', 'a', 'ak47')], 700)
+    sides = {1: {'a': 2, 'b': 3}}
+    a, b = select_views([reel.ReelItem('one.dem', 'a', 1, 'duel', 'b')], {'one.dem': (data, sides)}, 5, 3)
+    assert (a.steamid, a.start_tick, a.end_tick) == ('a', 200, 330)
+    assert (b.steamid, b.start_tick, b.end_tick) == ('b', 250, 330)
+
+
 def test_a_death_that_is_shown_has_to_be_in_the_recording_and_other_modes_keep_their_pace():
     held, _ = planned('dies just after the cut')
     assert held.event_ticks == (400, 430) and held.kill_ticks == (400,)
     cut, _ = planned('dies later than 2 s after the cut')
     assert cut.event_ticks == (400,)
-    # Kills and deaths is cut by the pace alone: nothing opens early or stays late there.
+    # Kills and deaths opens each round 10 s early too, but ends by the pace: nothing stays late.
     matches = CASES['one shot'][0]
     view, = select_views([reel.ReelItem('one.dem', 'a', 1, 'kills_deaths')], {'one.dem': (matches['one.dem'], {})}, 5, 3)
-    assert (view.start_tick, view.end_tick) == (250, 330)
+    assert (view.start_tick, view.end_tick) == (200, 330)
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='Node required')

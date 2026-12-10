@@ -1,8 +1,8 @@
 """Highlight reel: the kills of chosen rounds, from one or several demos and
 players, joined in the order the user picked.
 
-Each chosen round becomes one continuous piece, from a few seconds before
-its first kill to just after its last. The game HUD is captured with the video.
+Each chosen round becomes one continuous piece, from at least ten seconds before
+its first kill (where lead_in picks a good start) to just after its last. The game HUD is captured with the video.
 Each demo/player pair is planned and recorded on its own
 (one CS2 session per demo), only around the kills of the chosen rounds; the
 kill moments are then cut out and joined, with the effects chosen for the reel
@@ -27,6 +27,7 @@ from .compose import concat_line, free_name, safe_filename
 from .config import Config
 from .extras import _cut, kill_windows
 from .hlae import actual_starts, clip_id
+from .lead_in import round_openings
 from .media import probe
 from . import pipeline
 from .model import KILL_TRAITS, Plan
@@ -122,9 +123,9 @@ def _log(msg: str) -> None:
 def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
                 pace: tuple[float, float] | None = None) -> dict[int, list]:
     """For each wanted round recorded in ``job``: the part to use, one continuous
-    piece from just before its first kill to just after its last (nothing cut
-    out in between), as (clip, start, end, kill times from the start). Rounds
-    without a recorded clip are left out."""
+    piece from at least ROUND_LEAD seconds before its first kill (where lead_in
+    opens it) to just after its last (nothing cut out in between), as (clip,
+    start, end, kill times from the start). Rounds without a recorded clip are left out."""
     h = cfg.highlights
     before, after = pace or (h.before, h.after)
     plan = plan or pipeline.load_plan(job)
@@ -141,10 +142,14 @@ def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
     durations = [probe(c, cfg.compose.ffmpeg).duration for c in sub_clips]
     starts = actual_starts(job)
     found = kill_windows(sub, starts, kills, durations, before, after, float("inf"))
+    opening = round_openings(job, plan)
     out: dict[int, list] = {}
     for i, a, b in found:
         seg = sub.segments[i]
         t0 = starts.get(clip_id(seg), float(seg.start_tick))
+        first = min((t for t, _ in kills if seg.start_tick <= t <= seg.end_tick), default=None)
+        if first is not None:       # one piece per round (no gap splits it): it opens the round
+            a = max(0.0, min(a, (opening(seg, first) - t0) / plan.tickrate))
         times = sorted((t - t0) / plan.tickrate - a for t, _ in kills if seg.start_tick <= t <= seg.end_tick)
         out.setdefault(seg.round_number, []).append((sub_clips[i], a, b, [x for x in times if 0 <= x <= b - a]))
     for seg, clip, dur in zip(sub.segments, sub_clips, durations):
@@ -182,8 +187,10 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
     h = cfg.highlights
     fx = effects.normalize(fx)
     pace = effects.pace_seconds(fx, h.before, h.after)
-    # record with at least the usual room around the kills, so earlier recordings still fit
-    room = (max(pace[0], h.before), max(pace[1], h.after))
+    # record with at least the usual room around the kills, so earlier recordings still fit,
+    # and enough before the first kill for where lead_in may open the round
+    from .cut_rules import LEAD_SEARCH, ROUND_LEAD
+    room = (max(pace[0], h.before, ROUND_LEAD + LEAD_SEARCH), max(pace[1], h.after))
     # one source per demo + player, in the order they first appear
     sources: dict[tuple[str, str], set[int]] = {}
     for it in items:

@@ -18,7 +18,7 @@ You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built i
 
 - **Full match**: pick a match and a player and get every round in their first person, without buying time, pauses or the time after they die. Queue several matches for one video each.
 - **Kills / kills and deaths**: only the moments around each kill (or kill and death), with nearby ones merged.
-- **Highlight reels**: multi-kills and won clutches picked for you, across up to 20 matches, to add, remove and reorder.
+- **Highlight reels**: multi-kills and won clutches picked for you, across up to 20 matches, to add, remove and reorder. Every round opens at least 10 seconds before its first kill, at a start PovForge picks: the round's start, just after a death, or a calm moment.
 - **Weapon and kill-type filters**: only AK kills, say, or only kills through smoke, no-scopes, wallbangs, while flashed, in the air or from long range.
 - **Clutches and duels**: two teammates closing out a round together, or every fight between two opponents.
 - **The player's own look**: their crosshair, resolution and aspect, and viewmodel; your CS2 settings come back afterwards.

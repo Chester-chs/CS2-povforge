@@ -22,19 +22,21 @@ function page(prefs={}) {
  const a=factory(), toasts=[];
  a.lang='en'; a.toast=text=>toasts.push(text); a.toasts_=toasts; a.fx={pace:'normal',music:'',game_audio:'keep'}; a.saveFx=()=>{};
  a.prefs={music_recommend:true,music_online:false,music_library:[{path:'a.mp3',name:'A'},{path:'b.mp3',name:'B'},{path:'c.mp3',name:'C'}],...prefs};
- // Two rounds of one player: kills at 10 s and 12 s of a shot from 5 to 15, then one at 31 of 30 to 34.
+ // Two rounds of one player: kills at 10 s and 12 s of a shot paced from 5 to 15, then one at 31 of
+ // 30 to 34. Each round opens 10 s before its first kill, as eventWindows gives them (`paced` = the
+ // start without the opening): round 1 from 0, round 2 from 21.
  a.reel.content='kill_events'; a.reel.items=[{key:'r1',steamid:'me',round:1},{key:'r2',steamid:'me',round:2},{key:'r1',steamid:'me',round:1}];
  a.itemInfo=()=>({recording_details:{seconds:{me:[40,40]},rounds:[{number:1,end:40},{number:2,end:40}],events:[]}});
  a.eventWindows=item=>item.round===1
-   ? [{start:5,end:15,events:[{time:10,attacker:'me',victim:'x'},{time:12,attacker:'me',victim:'y'},{time:13,attacker:'x',victim:'me'}]}]
-   : [{start:30,end:34,events:[{time:31,attacker:'me',victim:'z'}]}];
+   ? [{start:0,paced:5,end:15,events:[{time:10,attacker:'me',victim:'x'},{time:12,attacker:'me',victim:'y'},{time:13,attacker:'x',victim:'me'}]}]
+   : [{start:21,paced:30,end:34,events:[{time:31,attacker:'me',victim:'z'}]}];
  return a;
 }
 async function test() {
  const a=page();
- same(a.musicTimeline,{kills:[10,12,16],total:24},'kill POV opens 10 s before the first kill and stays 8 s after the last; a repeated item and the deaths are left out');
+ same(a.musicTimeline,{kills:[10,12,25],total:33},'each round opens 10 s before its first kill and the video stays 8 s after the last; a repeated item and the deaths are left out');
  a.reel.content='duel';
- same(a.musicTimeline,{kills:[5,7,15,17,21,25],total:28},'a duel shows every window twice');
+ same(a.musicTimeline,{kills:[10,12,20,22,35,39],total:42},'a duel shows every window twice, the second view without the opening');
  a.reel.content='coop'; assert.strictEqual(a.musicTimeline,null);
  a.reel.content='kills'; a.eventWindows=()=>[];
  same(a.musicTimeline,{kills:[],total:16},'a round without kills still takes its closing seconds');
@@ -48,7 +50,7 @@ async function test() {
    if(!answers[body.path]) throw new Error('unreadable'); return answers[body.path]; };
  assert.strictEqual(b.musicRanked,false); same(b.musicShown.map(m=>m.path),['a.mp3','b.mp3','c.mp3']);
  await b.recommendMusic();
- same(asked,[['/api/music/score','a.mp3',3,24],['/api/music/score','b.mp3',3,24],['/api/music/score','c.mp3',3,24]]);
+ same(asked,[['/api/music/score','a.mp3',3,33],['/api/music/score','b.mp3',3,33],['/api/music/score','c.mp3',3,33]]);
  same(b.musicShown.map(m=>m.path),['b.mp3','a.mp3','c.mp3']); assert.strictEqual(b.musicBest,'b.mp3');
  assert.strictEqual(b.musicFitText('b.mp3'),'3 of 3 kills can land on a beat · about 128 BPM · starting at 0:42');
  assert.strictEqual(b.musicFitText('c.mp3'),'No music could be read from this file.');

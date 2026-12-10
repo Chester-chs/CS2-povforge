@@ -41,7 +41,8 @@ async function main(){
  assert.strictEqual(app.reelEstimate.seconds,27.5,'dying inside the last 8s ends the video half a second after the fall');
  death.time=45;death.tick=450;assert.strictEqual(app.reelEstimate.seconds,32.5,'a death up to 2s after the planned cut is still shown');
  death.time=45.1;death.tick=451;assert.strictEqual(app.reelEstimate.seconds,30);
- app.reel.weapons=['awp'];app.reel.content='kills';app.recompute();assert.strictEqual(app.reelEstimate.seconds,33);
+ // The highlight reel opens with the round, 10s before the first kill, and ends 3s after the last (38s).
+ app.reel.weapons=['awp'];app.reel.content='kills';app.recompute();assert.strictEqual(app.reelEstimate.seconds,38);
  const previous=app.reel.items[0];
  app.toggleWeapon('awp');
  assert.strictEqual(app.itemEvents(previous).length,0);

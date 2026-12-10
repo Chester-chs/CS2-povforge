@@ -1,8 +1,42 @@
 # POVForge handoff
 
-Last updated 2026-12-10, for v0.38.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-10, for v0.39.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.39.0 (2026-12-10)
+
+Every reel round opens at least 10 s before its first event, at a start PovForge picks ("以后集锦都改成
+前10秒都录上，AI助手必须选一个合适的点开始录"): pieces that started 2-5 s before a kill gave no context.
+
+- `povforge/lead_in.py`, `choose_start(first_event, round_start, rate, deaths, motion)`: looks
+  between `ROUND_LEAD` (10 s) and `ROUND_LEAD + LEAD_SEARCH` (13 s) before the first event. A round
+  start in that range or later opens the piece with the round. Otherwise the lowest cost wins:
+  +4 if someone dies 0-1.5 s after the opening (it would open on a stranger's frag), -1 if 0.3-2 s
+  after a death (a beat), the player's view turn speed (deg/s / 90, max 3) and 3 x the share of
+  shooting/reloading ticks around it, and 0.5 x how far past 10 s it is. Movement (`Motion`)
+  comes from the job's positions.pkl and keys.pkl (`round_openings`, for footage already planned)
+  or from the demo (`motion_from_demo` via `demo.load_motion`: one player's yaw plus their keys,
+  about 3 s for a match); without it only the round and the deaths count.
+- Where: `reel_events.select_views` opens the first shot of every round (kill_events,
+  kills_deaths, duel: the first view of the round only; later shots keep the pace; the old
+  `FIRST_LEAD` for the video's first shot is gone). `reel._cut_points` (highlight reels) and
+  `extras.make_highlight_video` (a match's highlight cut) open each round's piece with
+  `round_openings`. Recordings reach far enough: highlight reels record 13 s (+1 s pad) before
+  the first kill; event reels pass every shot's range as `cover`; a whole-match recording that
+  starts after an opening is not reused for that round. Clutch teamwork (coop) keeps its own lead.
+- The page's estimate (`eventWindows` in app.js) opens each round `round_lead` before its first
+  event, or at the round start when that is within `lead_search` more; it leaves out the finer
+  pick around deaths and movement (up to 3 s longer). tests/test_kill_pov_cuts.py still requires
+  both sides to plan the same shots for its cases.
+- The AI assistant: the MCP guide and add_reel's description say so (the in-app chat uses the same
+  guide and tool descriptions); there is no start time for a model to pass.
+- Tests: tests/test_lead_in.py (the rule's numbers, 10 s exactly when calm, the round start within
+  reach, never before the round or after the event, always 10-13 s across random cases, not right
+  before a death, a beat after one, avoiding a flick and a spray, motion from the job's frames,
+  openings without round data); reel timing tests updated to the new openings, a duel test added.
+  On the owner's PC the Cologne 2026 final's Inferno round 8 opened at tick 71914 (10.9 s before
+  NiKo's first kill), round 21 at 198276 (12.3 s).
 
 ## New in v0.38.0 (2026-12-10)
 
@@ -501,11 +535,12 @@ New in v0.29.0 (2026-12-07):
   after its last kill unless the player dies before that cut or within
   `DEATH_AFTER_CUT` (2 s) after it; then it stays until `DEATH_TAIL` after the death.
   This replaces "dies within 5 s of the last kill" (`DEATH_WITHIN`), so a death between
-  4 s and 5 s after the last kill of a middle shot is no longer shown. The first shot
-  of the whole video opens `FIRST_LEAD` (10 s) before its first kill and the last one
-  stays `LAST_TAIL` (8 s), both limited to the round's footage (`_open_and_close`).
-  `pipeline.make_plan(cover=...)` records those two rounds far enough, and a
-  whole-match or earlier event recording that is too short for them is not reused.
+  4 s and 5 s after the last kill of a middle shot is no longer shown. Since v0.39.0
+  every round's first shot opens where `lead_in.choose_start` says (`ROUND_LEAD`, 10 s,
+  or more; see "New in v0.39.0"); the last shot of the whole video stays `LAST_TAIL`
+  (8 s), limited to the round's footage (`_open_and_close`). `pipeline.make_plan(cover=...)`
+  records every shot's round far enough, and a whole-match or earlier event recording
+  that is too short for them is not reused.
   The page plans the same shots in `reelShots`; tests/test_kill_pov_cuts.py feeds both
   sides the same matches and compares them.
 

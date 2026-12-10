@@ -22,11 +22,12 @@ app.reel.sources=[{path:'x.dem',info:{recording_details:{rounds:[{number:1,end:5
  events:[{round:1,time:10,attacker:'a',victim:'b',pov:true},{round:1,time:17.5,attacker:'a',victim:'c',pov:true},
  {round:1,time:30,attacker:'a',victim:'d',pov:true}]}}}];
 app.reel.items=[{path:'x.dem',round:1,steamid:'a'}];
-// Kill POV: the first shot opens 10s before its first kill, the last one stays 8s after its last.
-for(const [mode,seconds] of [['kill_events',32.5],['kills_deaths',23.5]]) {
+// Every round opens 10s before its first kill (here with the round, at 0s); Kill POV's last shot
+// stays 8s after its last kill, kills and deaths ends by the pace.
+for(const [mode,seconds] of [['kill_events',32.5],['kills_deaths',28.5]]) {
  app.reel.content=mode; assert.strictEqual(app.reelEstimate.seconds,seconds); assert.strictEqual(app.reelEstimate.segments,2);
 }
-app.reel.content='kills'; assert.strictEqual(app.reelEstimate.seconds,28);
+app.reel.content='kills'; assert.strictEqual(app.reelEstimate.seconds,33);
 app.prefs={output:'C:/Videos',by_player:false,player_folders:{
  a:{name:'donk666',folder:'donk666'},b:{name:'m0NESY',folder:'m0NESY',path:'D:/Custom/m0NESY'},
  c:{name:'New player',folder:'New player'}}};

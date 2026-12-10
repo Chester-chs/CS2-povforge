@@ -64,9 +64,23 @@ def make_highlight_video(cfg: Config, job: Path, plan: Plan, parts: list[Path],
     kills = [(int(t), bool(h)) for t, h in json.loads(kf.read_text())] if kf.exists() else []
     s, h = cfg.compose, cfg.highlights
     durations = [probe(p, s.ffmpeg).duration for p in parts]
-    windows = kill_windows(plan, actual_starts(job), kills, durations, h.before, h.after, h.merge_gap)
+    starts = actual_starts(job)
+    windows = kill_windows(plan, starts, kills, durations, h.before, h.after, h.merge_gap)
     if not windows:
         return None
+    # Each round's first piece opens at least ROUND_LEAD seconds before its first kill, at the
+    # start lead_in picks; the later pieces of a round keep the usual seconds before their kill.
+    from .lead_in import round_openings
+    opening, opened = round_openings(job, plan), set()
+    for n, (i, a, b) in enumerate(windows):
+        if i in opened:
+            continue
+        opened.add(i)
+        seg = plan.segments[i]
+        first = min((t for t, _ in kills if seg.start_tick <= t <= seg.end_tick), default=None)
+        if first is not None:
+            t0 = starts.get(clip_id(seg), float(seg.start_tick))
+            windows[n] = (i, max(0.0, min(a, (opening(seg, first) - t0) / plan.tickrate)), b)
     pieces_dir = job / "highlights"
     pieces_dir.mkdir(exist_ok=True)
     for f in pieces_dir.glob("*.mp4"):

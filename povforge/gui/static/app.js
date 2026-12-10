@@ -21,7 +21,7 @@ document.addEventListener("alpine:init", () => {
     libraryRefreshing: false, libraryIssues: [], demoAliases: {}, matchSelectionLimit: 20,
     // What a cut contains. /api/state sends the values the recording side uses (povforge/cut_rules.py);
     // this copy only serves until that answer arrives, and a test keeps it equal to them.
-    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "first_lead": 10, "last_tail": 8, "highlight_kills": 3},
+    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "round_lead": 10, "lead_search": 3, "last_tail": 8, "highlight_kills": 3},
     demoOrder: [], orderSave: Promise.resolve(), prefsWrite: Promise.resolve(), prefsSaves: 0, prefsSaving: 0, orderDrag: null, orderScrollFrame: 0, orderLanding: null,
     settingsOpen: false, settingsTab: 'appearance', appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
@@ -589,12 +589,13 @@ document.addEventListener("alpine:init", () => {
       if (!shots) return null;
       let cursor = 0;
       for (const w of shots) {
-        const length = Math.max(0, w.end - w.start);
-        for (let shown = mode === 'duel' ? 2 : 1; shown > 0; shown--) {
+        // A duel shows each window twice: the first view from its (opening) start, the other paced.
+        const starts = mode === 'duel' ? [w.start, w.paced ?? w.start] : [w.start];
+        for (const start of starts) {
           for (const e of w.events) {
-            if (e.attacker === w.item.steamid && e.attacker !== e.victim && e.time >= w.start && e.time <= w.end) kills.push(Math.round((cursor + e.time - w.start) * 100) / 100);
+            if (e.attacker === w.item.steamid && e.attacker !== e.victim && e.time >= start && e.time <= w.end) kills.push(Math.round((cursor + e.time - start) * 100) / 100);
           }
-          cursor += length;
+          cursor += Math.max(0, w.end - start);
         }
       }
       return { kills: kills.slice(0, 2000), total: Math.round(cursor * 100) / 100 };
@@ -1719,6 +1720,16 @@ document.addEventListener("alpine:init", () => {
           w.end = this.killShotEnd(kill, Math.min(w.end, kill + rules.kill_tail), w === shown.at(-1) ? death : null, end);
         }
       }
+      // Each round opens at least round_lead seconds before its first event, with the round's
+      // start when that is within lead_search more (lead_in.py; it may also pick a moment up to
+      // lead_search earlier around deaths and movement, which this estimate leaves out).
+      // In a duel only the first player's view opens early; the other view of the same moment
+      // keeps the paced start (`paced`).
+      if (mode !== 'match' && shown.length && shown[0].events.length) {
+        const lead = shown[0].events[0].time - rules.round_lead;
+        shown[0].paced = shown[0].start;
+        shown[0].start = Math.max(0, Math.min(shown[0].start, lead - rules.lead_search <= 0 ? 0 : lead));
+      }
       return shown;
     },
     // When the player dies in this round, in seconds; null when they survive it.
@@ -1733,9 +1744,9 @@ document.addEventListener("alpine:init", () => {
       return Math.min(roundEnd, death != null && death >= kill && death <= cut + rules.death_after_cut ? death + rules.death_tail : cut);
     },
     // Every shot of the reel in the order it is cut together, as reel_events.select_views
-    // plans it: matches in the order they were added, their rounds in order. A kill-POV
-    // video opens before its first kill and plays out after its last, counted once for
-    // the whole video. null while a match has no timing index.
+    // plans it: matches in the order they were added, their rounds in order. Every round
+    // opens round_lead before its first event (eventWindows); a kill-POV video plays out
+    // after its last kill, counted once. null while a match has no timing index.
     get reelShots() {
       const mode = this.reel.content, rules = this.cutRules, seen = new Set(), added = new Map(), items = [];
       for (const item of this.reel.items) {
@@ -1758,8 +1769,7 @@ document.addEventListener("alpine:init", () => {
         for (const w of windows) shots.push({ ...w, item, info });
       }
       if (mode === 'kill_events' && shots.length) {
-        const first = shots[0], last = shots.at(-1);
-        first.start = Math.max(0, Math.min(first.start, first.events[0].time - rules.first_lead));
+        const last = shots.at(-1);
         const kill = last.events.at(-1).time;
         const roundEnd = last.info.recording_details.rounds.find(r => r.number === last.item.round)?.end || 0;
         last.end = this.killShotEnd(kill, kill + rules.last_tail, this.itemDeath(last.item, last.info), roundEnd);
@@ -1804,7 +1814,9 @@ document.addEventListener("alpine:init", () => {
       }
       const shots = this.reelShots, shown = mode === 'duel' ? 2 : 1;     // a duel shows both players
       if (!shots) return {seconds:null,segments:0};
-      for (const w of shots) { seconds += Math.max(0,w.end-w.start)*shown; segments += shown; }
+      for (const w of shots) {      // a duel's second view keeps the paced start (eventWindows)
+        seconds += Math.max(0,w.end-w.start) + (shown - 1)*Math.max(0,w.end-(w.paced ?? w.start)); segments += shown;
+      }
       return {seconds,segments};
     },
     estimateText(estimate) {

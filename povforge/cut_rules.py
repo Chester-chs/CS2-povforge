@@ -14,8 +14,13 @@ PACES = {"tight": (2.0, 0.8), "normal": None, "long": (6.0, 2.5)}   # None = BEF
 KILL_TAIL = 2.0               # a shot is cut this long after its last kill ...
 DEATH_AFTER_CUT = 2.0         # ... unless the player dies before that cut or within this long after it:
 DEATH_TAIL = 0.5              # then it stays until this long after the death, while their own view lasts
-FIRST_LEAD = 10.0             # the first shot of the whole video opens this long before its first kill
-LAST_TAIL = 8.0               # and the last shot stays this long after its last kill
+LAST_TAIL = 8.0               # the last shot of the whole video stays this long after its last kill
+
+# Every reel (owner, 2026-12-10): each round opens at least ROUND_LEAD seconds before its first
+# kill or death, at a start lead_in.choose_start picks up to LEAD_SEARCH seconds earlier
+# (the round's start, just after a death, or a calm moment). The pace sets only the rest.
+ROUND_LEAD = 10.0
+LEAD_SEARCH = 3.0
 
 HIGHLIGHT_KILLS = 3           # a round with this many kills is a highlight
 
@@ -29,5 +34,5 @@ def for_page() -> dict:
     """The same numbers for the app's page (cutRules in app.js starts from a copy of them)."""
     return {"paces": {name: list(pace or (BEFORE, AFTER)) for name, pace in PACES.items()},
             "kill_tail": KILL_TAIL, "death_after_cut": DEATH_AFTER_CUT, "death_tail": DEATH_TAIL,
-            "first_lead": FIRST_LEAD, "last_tail": LAST_TAIL,
+            "round_lead": ROUND_LEAD, "lead_search": LEAD_SEARCH, "last_tail": LAST_TAIL,
             "highlight_kills": HIGHLIGHT_KILLS}

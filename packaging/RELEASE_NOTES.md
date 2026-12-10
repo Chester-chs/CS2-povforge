@@ -1,6 +1,6 @@
-## PovForge v0.38.0
+## PovForge v0.39.0
 
-- 新增旧版 demo 转换：CS2 1.41.5.5 更新后，现在的 CS2 播放不了更早录的 demo（例如 2024 年的大赛 demo）。打开这样的 demo 时会提示需要转换，点 **转换 demo** 就会生成一份兼容的副本用来录制；原文件不动，回合和 tick 与原版一致。支持 CS2 1.39.4.8 到 1.41.4.1 录的 demo，也可以用命令 `povforge upgrade-demo`。
-- 转换用的是开源工具 cs2-demo-upgrade（GPL-3.0，不随软件打包）：第一次转换时从它的 GitHub 发布页下载，核对 SHA-256 后才使用。作者说明转换结果不保证完全还原，但画面基本可用。
-- New: converting old demos. Since CS2 1.41.5.5, today's CS2 can't play demos recorded before it (2024 tournament demos, say). Opening one now says it needs converting; **Convert demo** makes a compatible copy to record from, leaving the original untouched, with the same rounds and ticks. Demos from CS2 1.39.4.8 to 1.41.4.1 are supported; `povforge upgrade-demo` does the same from the command line.
-- The conversion uses the open-source cs2-demo-upgrade (GPL-3.0, not bundled): it is downloaded from its GitHub release on the first conversion and used only after its SHA-256 matches. Its author notes the result is not guaranteed to be exact, though it looks right in most cases.
+- 集锦的每个回合现在都从第一次击杀前至少 10 秒开始，不再只提前两三秒、一上来就开枪。起点由软件自己挑：回合开始在 13 秒以内就从回合开始播；否则在 10～13 秒之间找合适的时刻，避开别人马上被击杀的瞬间，优先选刚有人阵亡之后，并避开正在开枪、换弹或大幅甩视角的时候。高光集锦、Demo击杀视角、击杀和死亡视角、双人对位和整场比赛的高光剪辑都按这个规则；残局配合保留原来的提前量。
+- AI 助手（软件里的聊天和 MCP）加集锦时也一样，起点交给软件挑，不需要模型自己定。时长预估按 10 秒计算。
+- Every reel round now opens at least 10 seconds before its first kill instead of two or three seconds before the shot. PovForge picks the start itself: the round's start when it began within 13 seconds; otherwise a good moment between 10 and 13 seconds before — not right before someone else is killed, preferably just after a death, and not while the player is shooting, reloading or swinging their view. Highlight reels, Kill POV, Kills + deaths, Duels and a match's highlight cut follow it; Clutch teamwork keeps its own lead-in.
+- The AI assistant (the chat inside PovForge and MCP) queues reels the same way and leaves the start to PovForge. Length estimates count 10 seconds.

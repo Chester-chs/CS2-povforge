@@ -438,7 +438,20 @@ def load_ticks(path: str | Path, target_steamid: str) -> tuple[pd.DataFrame, pd.
     parser = _parser(Path(path))
     pos = parser.parse_ticks(POSITION_FIELDS)
     pos["steamid"] = pos["steamid"].map(_sid)
+    return pos, _load_keys(parser, target_steamid)
 
+
+def load_motion(path: str | Path, target_steamid: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(tick, steamid, yaw) of one player and their key states: what lead_in needs to find a
+    calm moment, lighter than load_ticks (which reads every player's position)."""
+    parser = _parser(Path(path))
+    yaw = parser.parse_ticks(["yaw"], players=[int(target_steamid)])
+    yaw["steamid"] = yaw["steamid"].map(_sid)
+    return yaw[yaw["steamid"] == target_steamid], _load_keys(parser, target_steamid)
+
+
+def _load_keys(parser, target_steamid: str) -> pd.DataFrame:
+    """The target player's key states per tick; empty when the demo carries no input data."""
     keys = pd.DataFrame(columns=["tick", *BUTTON_FIELDS])
     for source in _MASK_SOURCES:
         wanted = [source] + (["usercmd_buttonstate_2"] if source.startswith("usercmd") else [])
@@ -454,7 +467,7 @@ def load_ticks(path: str | Path, target_steamid: str) -> tuple[pd.DataFrame, pd.
         keys = pd.DataFrame({"tick": raw["tick"].to_numpy(), **cols})
         keys.attrs["source"] = source
         break
-    return pos, keys
+    return keys
 
 
 # What the player's own HUD shows, sampled every tick for the followed player.

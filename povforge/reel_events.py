@@ -50,15 +50,18 @@ def _finish_kill_views(views, death, round_stop, rate):
         views[i] = _close_kill_view(view, cut, death if i == len(views) - 1 else None, round_stop, rate)
 
 
+def _open_round(view, round_start, rate, deaths, motion):
+    """A round's first shot opens at least ROUND_LEAD seconds before its first event, at the
+    start lead_in picks (never later than the pace would have started it)."""
+    from .lead_in import choose_start
+    start = choose_start(view.event_ticks[0], round_start, rate, deaths, motion)
+    return replace(view, start_tick=max(round_start, min(view.start_tick, start)))
+
+
 def _open_and_close(views, rounds) -> None:
-    """Give the first shot of the whole video room before its first kill and let the last
-    one play out. Counted once for the finished cut, whichever matches it is joined from;
-    a video of one shot gets both. `rounds`: (demo, player, round) -> (first usable tick,
-    round stop, the player's death or None, tickrate)."""
-    first = views[0]
-    start, _, _, rate = rounds[first.demo, first.steamid, first.round]
-    lead = first.kill_ticks[0] - round(cut_rules.FIRST_LEAD * rate)
-    views[0] = replace(first, start_tick=max(start, min(first.start_tick, lead)))
+    """Let the last shot of the whole video play out (each round's opening is set where the
+    round is planned). `rounds`: (demo, player, round) -> (first usable tick, round stop, the
+    player's death or None, tickrate)."""
     last = views[-1]
     _, stop, death, rate = rounds[last.demo, last.steamid, last.round]
     cut = last.kill_ticks[-1] + max(1, round(cut_rules.LAST_TAIL * rate))
@@ -94,7 +97,10 @@ def load_sources(cfg, items, *, include_sides=False) -> dict:
     return sources
 
 
-def select_views(items, sources: dict, before: float, after: float) -> list[View]:
+def select_views(items, sources: dict, before: float, after: float, motion=None) -> list[View]:
+    """The shots of an event reel in their final order. ``motion(demo, steamid)`` gives the
+    player's lead_in.Motion (or None) to choose where each round opens; without it only the
+    round's start and the deaths are used."""
     if not items or len({i.mode for i in items}) != 1:
         raise ValueError("Use one content mode per reel.")
     demo_order = {name: i for i, name in enumerate(dict.fromkeys(it.demo for it in items))}
@@ -108,6 +114,8 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
             raise ValueError("The selected player or round is absent from this demo.")
         round_stop = event_round_end(data, r)
         ds = sorted((d for d in data.deaths if r.freeze_end_tick <= d.tick < round_stop), key=lambda d: d.tick)
+        round_deaths = [d.tick for d in ds]
+        first_of_round = len(views)
         death = next((d.tick for d in ds if d.victim_steamid == item.steamid), None)
         side = sides.get(item.round, {})
         own_kills = first_person_kills(ds, side)
@@ -161,9 +169,40 @@ def select_views(items, sources: dict, before: float, after: float) -> list[View
             _finish_kill_views(solo, death, round_stop, data.tickrate)
             rounds[item.demo, item.steamid, item.round] = r.freeze_end_tick, round_stop, death, data.tickrate
         views.extend(solo)
+        if len(views) > first_of_round:
+            opener = views[first_of_round]
+            views[first_of_round] = _open_round(opener, r.freeze_end_tick, data.tickrate, round_deaths,
+                                                motion(item.demo, opener.steamid) if motion else None)
     if views and ordered[0].mode == "kill_events":
         _open_and_close(views, rounds)
     return views
+
+
+def _motion_loader(sources: dict):
+    """motion(demo, steamid) for select_views: the player's view and buttons, read from the
+    demo once per player; None when the demo can't give them (the opening then uses only the
+    round's start and the deaths)."""
+    from .lead_in import motion_from_demo
+    found = {}
+
+    def motion(demo, steamid):
+        if (demo, steamid) not in found:
+            path = getattr(sources[demo][0], "path", None)
+            if not path or not Path(path).is_file():
+                found[demo, steamid] = None
+                return None
+            from .reel import _log
+            _log(f"Reading view data of {Path(path).name} to choose where rounds open ...")
+            try:
+                found[demo, steamid] = motion_from_demo(path, steamid)
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except BaseException as e:   # a reel must not fail on a nicer opening (demoparser2 panics)
+                from .reel import _log
+                _log(f"Note: choosing where rounds open without view data ({type(e).__name__}).")
+                found[demo, steamid] = None
+        return found[demo, steamid]
+    return motion
 
 
 def cut_view(view: View, plan, clip: Path, actual: float, duration: float) -> tuple:
@@ -189,13 +228,15 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
     pace = effects.pace_seconds(fx, cfg.highlights.before, cfg.highlights.after)
     if trial_views is None:
         sources = load_sources(cfg, items)
-        views = select_views(items, sources, *pace)  # Validate every source before launching CS2.
+        # Validate every source before launching CS2.
+        views = select_views(items, sources, *pace, motion=_motion_loader(sources))
     else:
         sources, views = trial_views
     if not views:
         raise ValueError('No first-person events match the selected weapon and kill type filter.')
-    # The shots a kill-POV video opens and closes with reach further than the pace allows.
-    opened, closed = (views[0], views[-1]) if trial_views is None and items[0].mode == "kill_events" else (None, None)
+    # The shot a kill-POV video closes with reaches further than the pace allows; so does
+    # each round's opening (lead_in), which every recording below is made to cover.
+    closed = views[-1] if trial_views is None and items[0].mode == "kill_events" else None
     grouped = {}
     for view in views:
         grouped.setdefault((view.demo, view.steamid), []).append(view)
@@ -226,9 +267,10 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                     # Other event selections may start late or end mid-action.
                     if any(late(v) or short(v) for v in group):
                         continue
-                elif whole_match and any((v == opened and late(v)) or (v == closed and short(v)) for v in group):
-                    # A whole-match recording stops soon after the round: record this
-                    # round again when the video's last shot needs more than it holds.
+                elif whole_match and any(late(v) or (v == closed and short(v)) for v in group):
+                    # A whole-match recording stops soon after the round: record this round again
+                    # when the video's last shot needs more than it holds, or a round's opening
+                    # starts before it.
                     continue
                 try:
                     cuts = {v: cut_view(v, plan, clips[i], actual, duration) for v in group}
@@ -262,8 +304,8 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                                                event_ticks=ticks, capture_bounds=(start, stop))
             else:
                 cover = {}
-                for v in (opened, closed):
-                    if v in wanted and v.round in remaining:
+                for v in wanted:        # every shot, each round's longer opening included
+                    if v.round in remaining:
                         a, b = cover.get(v.round, (v.start_tick, v.end_tick))
                         cover[v.round] = min(a, v.start_tick), max(b, v.end_tick)
                 plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix=job_suffix,
