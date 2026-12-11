@@ -27,6 +27,7 @@
               0 2px 4px rgb(13 21 40 / .07), 0 9px 22px rgb(13 21 40 / .11);
 }
 .toolbar.glass-surface {
+  right: var(--scrollbar-width, 0px);
   --glass-radius: 14px;
   --glass-rim: 14px;
   --glass-depth: 14px;
@@ -38,6 +39,14 @@
   padding-inline: 16px;
   border-top-color: transparent;
 }
+.toolbar .who > *, .toolbar .btn.primary > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toolbar .btn.primary { min-width: 76px; max-width: 100%; }
+.toolbar .why-not { min-width: 0; overflow-wrap: anywhere; }
 .glass-surface[data-glass-ready] {
   background: linear-gradient(158deg, rgb(255 255 255 / .12), transparent 32%, transparent 77%, rgb(255 255 255 / .06)),
               color-mix(in srgb, var(--glass-tint) var(--glass-density, 100%), transparent);

@@ -161,9 +161,11 @@ document.addEventListener("alpine:init", () => {
     // --- appearance ---
     applyTheme() {
       const r = document.documentElement;
-      r.dataset.theme = this.prefs.appearance || "auto";
-      r.dataset.accent = this.prefs.accent || "blue";
-      r.dataset.font = this.fonts.includes(this.prefs.font) ? this.prefs.font : 'system';
+      const attributes = {theme: this.prefs.appearance || "auto", accent: this.prefs.accent || "blue",
+        font: this.fonts.includes(this.prefs.font) ? this.prefs.font : 'system'};
+      for (const [key, value] of Object.entries(attributes)) {
+        if (r.dataset[key] !== value) r.dataset[key] = value;
+      }
       const radius = Number.isInteger(this.prefs.popup_radius) ? Math.max(0, Math.min(28, this.prefs.popup_radius)) : 14;
       r.style?.setProperty('--popup-radius', `${radius}px`);
       // How much of each glass tint is kept: 100% is the standard glass.
@@ -173,7 +175,10 @@ document.addEventListener("alpine:init", () => {
       const color = dark ? '#1c1c1e' : '#f5f5f7';
       const meta = document.querySelector?.('meta[name="theme-color"]');
       if (meta) meta.content = color;
-      this.post('/api/window-theme', {dark: !!dark}).catch(() => {});
+      if (this.windowDark !== !!dark) {
+        this.windowDark = !!dark;
+        this.post('/api/window-theme', {dark: !!dark}).catch(() => { this.windowDark = undefined; });
+      }
     },
     // --- official matchmaking downloads, recorded automatically ---
     async setAuto(values) {
@@ -390,11 +395,19 @@ document.addEventListener("alpine:init", () => {
     previewAppearance(key, value) {
       this.appearanceDraft[key] = Number(value);
       this.prefs[key] = this.appearanceDraft[key];
-      this.applyTheme();
+      // While dragging, only the previews change. Commit to <html> on release
+      // so the shared renderer doesn't invalidate every control per input.
+      const panel = document.querySelector?.('.settings-page');
+      if (panel?.style) {
+        if (key === 'popup_radius') panel.style.setProperty('--popup-radius', this.prefs[key] + 'px');
+        else panel.style.setProperty('--glass-density', (100 - this.prefs[key]) + '%');
+      }
     },
     async saveAppearanceValue(key, value) {
       this.previewAppearance(key, value);
       const draft = this.appearanceDraft[key];
+      document.querySelector?.('.settings-page')?.style?.removeProperty(
+        key === 'popup_radius' ? '--popup-radius' : '--glass-density');
       await this.saveAppearance();
       if (this.appearanceDraft[key] === draft) delete this.appearanceDraft[key];
     },

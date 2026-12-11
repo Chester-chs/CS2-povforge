@@ -153,3 +153,42 @@ def test_window_controls_require_native_frame_and_keep_inner_corners(workspace_s
             assert len(page.evaluate("calls")) == 4
         finally:
             page.close()
+
+
+@pytest.mark.skipif(cdp.find_browser() is None, reason="Edge/Chrome required")
+def test_record_dock_leaves_the_native_scrollbar_clear(workspace_site):
+    url, _ = workspace_site
+    with cdp.Browser(size=(1280, 820), hide_scrollbars=False) as browser:
+        page = browser.page()
+        try:
+            page.call("Page.navigate", url=url)
+            assert page.wait_for("document.querySelectorAll('.demo-card').length === 5", 18)
+            page.evaluate("""
+                document.documentElement.setAttribute('data-native-frame', '');
+                window.pane = document.querySelector('main.content');
+                window.track = document.head.appendChild(document.createElement('style'));
+                window.gap = (child='') => pane.getBoundingClientRect().left + pane.clientWidth -
+                    document.querySelector('.match .toolbar' + child).getBoundingClientRect().right;
+                document.querySelector('.demo-card').click()
+            """)
+            assert page.wait_for("document.querySelector('.players tbody tr')?.checkVisibility()", 5)
+            page.evaluate("document.querySelector('.players tbody tr').click()")
+            assert page.wait_for("document.querySelector('.match .toolbar')?.checkVisibility()", 5)
+            for width, scale, scrollbar in [(1280, 1, 17), (780, 1.25, 12), (750, 1.5, 22), (901, 1, 17)]:
+                page.call("Emulation.setDeviceMetricsOverride", width=width, height=730,
+                          deviceScaleFactor=scale, mobile=False)
+                page.evaluate(f"track.textContent='main.content::-webkit-scrollbar {{width:{scrollbar}px}}'")
+                assert page.wait_for(f"pane.offsetWidth - pane.clientWidth >= {scrollbar - 1}", 3)
+                page.evaluate("pane.scrollTop = pane.scrollHeight")
+                assert page.wait_for(f"gap() >= {7 if width > 760 else 4}", 3), page.evaluate("gap()")
+                assert page.evaluate("gap(' .btn.primary') >= gap() + 10")
+            assert page.evaluate("""(() => {
+                const bar = document.querySelector('.match .toolbar');
+                const primary = bar.querySelector('.primary');
+                bar.querySelector('.who b').textContent = 'Example'.repeat(20);
+                primary.querySelector('span').textContent = 'Add ' + 'Example'.repeat(20) + ' to the queue';
+                return primary.getBoundingClientRect().right <= bar.getBoundingClientRect().right &&
+                    primary.scrollWidth <= primary.clientWidth + 4 && gap() >= 7;
+            })()""")
+        finally:
+            page.close()

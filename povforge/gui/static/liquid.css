@@ -1,0 +1,81 @@
+/* The controls keep their hit areas, labels, focus and native fallback. */
+.group.demo-upgrade {
+  padding: 14px 16px 16px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.demo-upgrade .btn { max-width: 100%; white-space: normal; height: auto; min-height: 30px; }
+.liquid-track { display: inline-flex; position: relative; flex: none; border-radius: 999px; }
+.liquid-lens, .liquid-field { pointer-events: none; user-select: none; }
+.liquid-field {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+body:has(> .liquid-field) { isolation: isolate; }
+html[data-native-frame][data-liquid] .content:not(.glass-workspace) { background: transparent; }
+html[data-liquid]:not([data-native-frame]) main.glass-workspace {
+  background-color: transparent;
+}
+html[data-liquid] {
+  --glass-surface: #f2f6ff;
+  --liquid-edge: light-dark(rgb(255 255 255 / .94), rgb(216 232 255 / .32));
+  --liquid-shadow: light-dark(rgb(42 59 106 / .12), rgb(0 3 17 / .31));
+}
+html[data-liquid="dark"] { --glass-surface: #1c243b; }
+/* A light wash outside the existing workspace too. No per-row backdrop filters. */
+[data-liquid] main:not(.glass-workspace) .group:not(.plain,.glass-preview-pane),
+[data-liquid] .sheet-backdrop .sheet,
+[data-liquid] .popup-preview {
+  background: linear-gradient(128deg, light-dark(#ffffff47,#abbfff0c),transparent 58%),
+    color-mix(in srgb, var(--group) calc(72% + var(--glass-density, 100%) * .16), transparent);
+  box-shadow: inset 0 1px 0 var(--liquid-edge), inset 0 0 0 1px var(--separator),
+    0 4px 14px -4px var(--liquid-shadow);
+}
+[data-liquid] .sheet-backdrop .sheet {
+  background-color: color-mix(in srgb,var(--group) 96%,transparent);
+  backdrop-filter: blur(12px);
+}
+[data-liquid] :is(.btn:not(.primary), .chip, .mode-chip):not(:disabled) {
+  background-image: linear-gradient(155deg,light-dark(#ffffff52,#ffffff12),transparent 63%);
+}
+[data-liquid] .segmented {
+  border-radius: 999px;
+  background: light-dark(rgb(65 88 139 / .12),rgb(3 9 28 / .36));
+  box-shadow: inset 0 1px 3px #0002, 0 1px 0 var(--liquid-edge);
+}
+[data-liquid] .segmented button { border-radius: inherit; }
+:is(.btn.primary,.segmented,.liquid-track):has(> .liquid-lens) { position: relative; isolation: isolate; }
+.liquid-lens { position: absolute; z-index: -1; display: none; }
+[data-liquid-ready] > .liquid-lens { display: block; }
+.liquid-track .liquid-lens { z-index: 1; }
+.liquid-track[data-liquid-ready] .switch::after { visibility: hidden; }
+.liquid-track[data-liquid-ready] .switch {
+  box-shadow: inset 0 1px 3px #0003, 0 1px 0 var(--liquid-edge);
+}
+.segmented[data-liquid-ready] > button[aria-checked="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+/* Use the existing solid accent as a contrast floor underneath the glass. */
+.btn.primary[data-liquid-ready]:not(:disabled) {
+  background-image: none;
+  box-shadow: 0 2px 5px var(--liquid-shadow);
+}
+:is(.btn.primary,.segmented button,.liquid-track .switch):focus-visible {
+  outline: 2px solid var(--label);
+  outline-offset: 2px;
+}
+.segmented button:focus-visible { position: relative; z-index: 1; outline-offset: 0; }
+@media (forced-colors: active) {
+  .segmented button[aria-checked="true"] { border: 2px solid Highlight; }
+  .liquid-track .switch { appearance: auto; }
+  .liquid-track .switch::after { display: none; }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .liquid-field, .liquid-lens { display: none; }
+}

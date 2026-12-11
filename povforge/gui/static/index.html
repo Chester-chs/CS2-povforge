@@ -19,6 +19,8 @@
 <script defer src="/static/lyrics.js"></script>
 <link rel="stylesheet" href="/static/player-controls.css">
 <link rel="stylesheet" href="/static/look.css">
+<link rel="stylesheet" href="/static/liquid.css">
+<script type="module" src="/static/liquid.js"></script>
 <script defer src="/static/player-controls.js"></script>
 <script defer src="/static/text.js"></script>
 <script defer src="/static/app.js"></script>
@@ -239,7 +241,7 @@
     </div>
     <div class="library-bottom">
       <p class="hint"><svg><use href="#i-folder"/></svg><span x-text="t('demoFolderHelp')"></span></p>
-      <button class="btn primary" x-show="reelOpen" @click="editReel()" :disabled="!reel.sources.length" x-text="t('continueReel', {n: reel.sources.length})"></button>
+      <button class="btn primary" x-show="reelOpen" @click="editReel()" :disabled="!reel.sources.length"><span x-text="t('continueReel', {n: reel.sources.length})"></span></button>
     </div>
     <template x-if="matchBatch && !reelOpen && matchBatch.sources.length">
       <section class="match-batch" x-ref="batchOptions">
@@ -274,7 +276,7 @@
           </template>
         </div>
         <p class="hint" x-show="whyNotSetup" x-text="whyNotSetup"></p>
-        <button class="btn primary queue-matches" :disabled="!batchReady" @click="queueMatchBatch()" x-text="t('batchQueue',{n:matchBatch.sources.length})"></button>
+        <button class="btn primary queue-matches" :disabled="!batchReady" @click="queueMatchBatch()"><span x-text="t('batchQueue',{n:matchBatch.sources.length})"></span></button>
       </section>
     </template>
   </section>
@@ -301,7 +303,7 @@
       </li>
       <li class="row" x-show="!prefs.folders_set">
         <span class="row-main"><small x-text="t('foldersHelp')"></small></span>
-        <button class="btn primary" @click="confirmFolders()" x-text="t('useFolders')"></button>
+        <button class="btn primary" @click="confirmFolders()"><span x-text="t('useFolders')"></span></button>
       </li>
     </ul>
 
@@ -322,7 +324,7 @@
           </span>
           <small class="err" x-show="setup.install_error" x-text="setup.install_error"></small>
         </span>
-        <button class="btn primary" x-show="!(setup.hlae && setup.ffmpeg) && !setup.installing" @click="install()" x-text="t('download')"></button>
+        <button class="btn primary" x-show="!(setup.hlae && setup.ffmpeg) && !setup.installing" @click="install()"><span x-text="t('download')"></span></button>
       </li>
       <li class="row">
         <span class="status" :class="setup.anticheat?.length ? 'todo' : 'ok'"><svg x-show="!setup.anticheat?.length"><use href="#i-check"/></svg></span>
@@ -339,7 +341,7 @@
     </p>
     <p class="footnote"><svg><use href="#i-shield-check"/></svg><span x-text="t('safeNote')"></span></p>
     <p class="footnote err" x-show="setup.problems?.length" x-text="(setup.problems || []).join('; ')"></p>
-    <div class="setup-continue"><button class="btn primary" @click="openLibrary()" x-text="t('enterWorkspace')"></button></div>
+    <div class="setup-continue"><button class="btn primary" @click="openLibrary()"><span x-text="t('enterWorkspace')"></span></button></div>
   </section>
 
   <section class="page center" x-cloak x-show="inspecting && !libraryOpen && !setupOpen && !runVisible && !reelOpen">
@@ -469,7 +471,7 @@
           <template x-for="o in options" :key="o.key">
             <li class="row">
               <label class="row-main" :for="'opt-' + o.key"><b x-text="t(o.label)"></b><small x-text="t(o.label + 'Help')"></small></label>
-              <input type="checkbox" class="switch" :id="'opt-' + o.key" x-model="prefs[o.key]" @change="savePrefs()">
+              <span class="liquid-track"><input type="checkbox" class="switch" :id="'opt-' + o.key" x-model="prefs[o.key]" @change="savePrefs()"></span>
             </li>
           </template>
           <li class="row">
@@ -489,7 +491,7 @@
       <button class="btn reel-btn" @click="openReel(true)"><svg><use href="#i-sparkles"/></svg><span x-text="t('makeReel')"></span></button>
       <button class="btn sample-match" @click="start(true,true)" :disabled="!canStart" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
       <button class="btn" x-show="job.state !== 'running'" @click="start(false)" :disabled="!canStart" x-text="t('addQueue')"></button>
-      <button class="btn primary" @click="start(true)" :disabled="!canStart" x-text="job.state === 'running' ? t('queueIt', { name: player?.name }) : t('recordShort')"></button>
+      <button class="btn primary" @click="start(true)" :disabled="!canStart"><span x-text="job.state === 'running' ? t('queueIt', { name: player?.name }) : t('recordShort')"></span></button>
     </div>
   </section>
 
@@ -722,7 +724,7 @@
     <p class="hint below" x-text="t('styleHelp')"></p>
     <div class="group fx-save link-row" x-show="linkOpen" x-cloak>
       <input class="text-input" x-model="linkText" :placeholder="t('linkHint')" @keydown.enter="readLink()" :aria-label="t('linkPaste')">
-      <button class="btn primary small" @click="readLink()" :disabled="!linkText.trim()" x-text="t('linkRead')"></button>
+      <button class="btn primary small" @click="readLink()" :disabled="!linkText.trim()"><span x-text="t('linkRead')"></span></button>
     </div>
 
     <div class="group fx-ref" x-show="styleRef.state !== 'idle'">
@@ -751,7 +753,7 @@
             <label for="ref-name" x-text="t('presetNameLabel')"></label>
             <div class="fx-name-row">
               <input id="ref-name" class="text-input inline" x-model="styleRef.presetName" @keydown.enter="saveRefPreset()" maxlength="40">
-              <button class="btn primary small" @click="saveRefPreset()" :disabled="!styleRef.presetName.trim()" x-text="t('presetSaveRef')"></button>
+              <button class="btn primary small" @click="saveRefPreset()" :disabled="!styleRef.presetName.trim()"><span x-text="t('presetSaveRef')"></span></button>
             </div>
             <p class="err small" x-show="presetTaken(styleRef.presetName)" x-text="t('presetReplace')"></p>
           </div>
@@ -813,11 +815,11 @@
         <div class="group">
           <label class="row">
             <span class="row-main"><b x-text="t('showKillCounter')"></b><small x-text="t('killCounterHelp')"></small></span>
-            <input class="switch" type="checkbox" x-model="fx.kill_counter" @change="fxChanged()" :aria-label="t('showKillCounter')">
+            <span class="liquid-track"><input class="switch" type="checkbox" x-model="fx.kill_counter" @change="fxChanged()" :aria-label="t('showKillCounter')"></span>
           </label>
           <label class="row">
             <span class="row-main"><b x-text="t('cameraVictimAppend')"></b></span>
-            <input class="switch" type="checkbox" x-model="fx.camera.victim" @change="fxChanged()" :aria-label="t('cameraVictimAppend')">
+            <span class="liquid-track"><input class="switch" type="checkbox" x-model="fx.camera.victim" @change="fxChanged()" :aria-label="t('cameraVictimAppend')"></span>
           </label>
         </div>
         <p class="hint below" x-text="t('cameraVictimHelp')"></p>
@@ -891,7 +893,7 @@
           </li>
           <li class="row sub" x-show="fx.music">
             <label class="row-main" for="music-sync"><b x-text="lang === 'zh' ? '自动卡点（优先连杀）' : 'Sync music to kills'"></b><small x-text="lang === 'zh' ? '从整首歌里选一段，让击杀靠近强拍、连杀落在高潮处；不保证每次击杀都正好踩拍。' : 'Picks the passage that puts kills near strong beats and multi-kills on its loudest parts; not every kill lands exactly on a beat.'"></small></label>
-            <input id="music-sync" type="checkbox" class="switch" x-model="fx.music_sync" @change="fxChanged()">
+            <span class="liquid-track"><input id="music-sync" type="checkbox" class="switch" x-model="fx.music_sync" @change="fxChanged()"></span>
           </li>
           <li class="row sub" x-show="fx.music">
             <span class="row-main"><b x-text="t('lyricsTitle')"></b><small x-text="t(fx.lyrics ? 'lyricsOn' : 'lyricsLayout')"></small></span>
@@ -910,7 +912,7 @@
         <ul class="group music-find">
           <li class="row">
             <label class="row-main" for="music-recommend"><b x-text="t('musicRecommend')"></b><small x-text="t('musicRecommendHelp')"></small></label>
-            <input id="music-recommend" type="checkbox" class="switch" :checked="prefs.music_recommend === true" @change="setMusicSwitch('music_recommend', $event.target.checked)">
+            <span class="liquid-track"><input id="music-recommend" type="checkbox" class="switch" :checked="prefs.music_recommend === true" @change="setMusicSwitch('music_recommend', $event.target.checked)"></span>
           </li>
           <li class="row sub" x-show="prefs.music_recommend === true">
             <span class="row-main"><small role="status" x-text="musicRecommendLine"></small></span>
@@ -919,12 +921,12 @@
           </li>
           <li class="row">
             <label class="row-main" for="music-online"><b x-text="t('musicOnline')"></b><small x-text="t('musicOnlineHelp')"></small></label>
-            <input id="music-online" type="checkbox" class="switch" :checked="prefs.music_online === true" @change="setMusicSwitch('music_online', $event.target.checked)">
+            <span class="liquid-track"><input id="music-online" type="checkbox" class="switch" :checked="prefs.music_online === true" @change="setMusicSwitch('music_online', $event.target.checked)"></span>
           </li>
           <li class="row sub music-search" x-show="prefs.music_online === true">
             <form class="music-search-form" role="search" @submit.prevent="searchMusic(1)">
               <label class="video-search search-field"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="music-query" type="search" maxlength="80" x-model="musicSearch.query" :placeholder="t('musicSearchPlaceholder')" :aria-label="t('musicOnline')"></label>
-              <button class="btn small primary" type="submit" :disabled="!musicSearch.query.trim() || musicSearch.state === 'working'" x-text="t('musicSearchGo')"></button>
+              <button class="btn small primary" type="submit" :disabled="!musicSearch.query.trim() || musicSearch.state === 'working'"><span x-text="t('musicSearchGo')"></span></button>
             </form>
             <div class="chips music-moods">
               <template x-for="mood in musicMoods" :key="mood.query">
@@ -969,7 +971,7 @@
       <p class="why-not" x-show="reelWhyNot" x-text="reelWhyNot"></p>
       <button class="btn sample-reel" @click="startReel(true,true)" :disabled="!!reelWhyNot" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
       <button class="btn" x-show="job.state !== 'running'" @click="startReel(false)" :disabled="!!reelWhyNot" x-text="t('reelQueue')"></button>
-      <button class="btn primary" @click="startReel(true)" :disabled="!!reelWhyNot" x-text="job.state === 'running' ? t('reelQueue') : t('reelMake')"></button>
+      <button class="btn primary" @click="startReel(true)" :disabled="!!reelWhyNot"><span x-text="job.state === 'running' ? t('reelQueue') : t('reelMake')"></span></button>
     </div>
   </section>
 
@@ -1055,7 +1057,7 @@
           </div>
         </div>
         <div class="actions left">
-          <button class="btn primary" @click="retry()" x-text="t('retry')"></button>
+          <button class="btn primary" @click="retry()"><span x-text="t('retry')"></span></button>
           <button class="btn" @click="again()" x-text="t('back')"></button>
           <button class="btn diagnostics-export" :disabled="diagnosticsBusy" @click="exportDiagnostics()" x-text="lang==='zh'?'导出诊断报告…':'Export diagnostics…'"></button>
         </div>
@@ -1091,7 +1093,7 @@
       </li>
       <li class="row">
         <label class="row-main" for="check-video"><b x-text="lang==='zh'?'录制后检查成片':'Check finished videos'"></b><small x-text="lang==='zh'?'检查格式、音轨和开头、中间、结尾的画面，结果存在成片库，不删除视频。':'Check format, audio and samples at the start, middle and end. Results stay in the library; videos are kept.'"></small></label>
-        <input id="check-video" type="checkbox" class="switch" :checked="prefs.check_video !== false" @change="prefs.check_video=$event.target.checked;savePrefs()">
+        <span class="liquid-track"><input id="check-video" type="checkbox" class="switch" :checked="prefs.check_video !== false" @change="prefs.check_video=$event.target.checked;savePrefs()"></span>
       </li>
       <!-- Where this task's video goes. The folder rules live in Settings › Saving & folders. -->
       <li class="row output-root" x-show="!playerFolderList.length && !multiFolderPath">
@@ -1112,7 +1114,7 @@
       </li>
       <li class="row player-look-switch">
         <label class="row-main" for="player-look"><b x-text="lang==='zh'?'画面按选手配置':'Match each player’s look'"></b><small x-text="lang==='zh'?'准星用 demo 里选手自己的；分辨率比例（如 4:3 拉伸）、持枪视角和 HUD 取自 prosettings.net。只在录制时生效，录完恢复你的设置。':'Crosshair from the demo; resolution/aspect (e.g. 4:3 stretched), viewmodel and HUD from prosettings.net. Applied only while recording; your settings are restored.'"></small></label>
-        <input type="checkbox" class="switch" id="player-look" :checked="prefs.player_look !== false" @change="prefs.player_look = $event.target.checked; savePrefs()">
+        <span class="liquid-track"><input type="checkbox" class="switch" id="player-look" :checked="prefs.player_look !== false" @change="prefs.player_look = $event.target.checked; savePrefs()"></span>
       </li>
       <template x-for="p in (prefs.player_look !== false ? lookPlayers : [])" :key="'look-' + p.steamid">
         <li class="row look-row" x-init="loadLook(p.steamid, p.name)" :data-state="looks[p.steamid]?.state || 'loading'">
@@ -1163,8 +1165,8 @@
         </div>
         <div class="edit-controls">
           <div class="edit-tabs" role="group" :aria-label="editText('剪辑工具','Editing tools')">
-            <button class="btn" :class="{primary:editTab==='cuts'}" :aria-pressed="editTab==='cuts'" @click="stopReview();editTab='cuts'" x-text="editText('逐段审片','Review cuts')"></button>
-            <button class="btn edit-mix-tab" :class="{primary:editTab==='mix'}" :aria-pressed="editTab==='mix'" @click="stopReview();editTab='mix'" x-text="editText('片头与配乐','Intro & music')"></button>
+            <button class="btn" :class="{primary:editTab==='cuts'}" :aria-pressed="editTab==='cuts'" @click="stopReview();editTab='cuts'"><span x-text="editText('逐段审片','Review cuts')"></span></button>
+            <button class="btn edit-mix-tab" :class="{primary:editTab==='mix'}" :aria-pressed="editTab==='mix'" @click="stopReview();editTab='mix'"><span x-text="editText('片头与配乐','Intro & music')"></span></button>
           </div>
           <div x-show="editTab==='cuts'" class="edit-pane">
             <div class="edit-actions">
@@ -1225,7 +1227,7 @@
       </div>
       <footer class="edit-footer"><div aria-live="polite"><p x-show="editBusy" x-text="editStatus()"></p><p class="err" role="alert" x-show="editError" x-text="editError"></p>
         <button class="btn small" x-show="editResult" @click="editResult.catalog_saved===false ? openPath(editResult.path,true) : playVideo(libraryVideos.find(v=>v.path===editResult.path) || editResult)" x-text="editResult?.catalog_saved===false?editText('在文件夹中查看副本','Show copy in folder'):editText('播放导出的副本','Play exported copy')"></button></div>
-        <button class="btn primary edit-export" @click="exportMovieEdit()" :disabled="!!editBusy || !editChanged()" x-text="editText('另存 MP4','Export a new MP4')"></button></footer>
+        <button class="btn primary edit-export" @click="exportMovieEdit()" :disabled="!!editBusy || !editChanged()"><span x-text="editText('另存 MP4','Export a new MP4')"></span></button></footer>
     </section>
   </template>
   <template x-if="playingVideo">
@@ -1287,7 +1289,7 @@
     <ul class="group">
       <li class="row">
         <label class="row-main" for="auto-mm"><b x-text="lang==='zh'?'开启官匹自动录制':'Record matchmaking downloads automatically'"></b><small x-text="autoStatusText"></small></label>
-        <input type="checkbox" class="switch" id="auto-mm" :checked="!!auto?.enabled" :disabled="autoBusy" @change="setAuto({enabled: $event.target.checked})">
+        <span class="liquid-track"><input type="checkbox" class="switch" id="auto-mm" :checked="!!auto?.enabled" :disabled="autoBusy" @change="setAuto({enabled: $event.target.checked})"></span>
       </li>
       <li class="row">
         <label class="row-main" for="auto-account"><b x-text="lang==='zh'?'录制谁':'Whose POV'"></b><small x-text="lang==='zh'?'默认是这台电脑最近登录 Steam 的账号；比赛里没有这个账号时跳过。':'The Steam account most recently signed in on this PC. Matches without it are skipped.'"></small></label>
@@ -1333,7 +1335,7 @@
     </header>
     <div class="group assistant-needs-setup" x-show="assistantInfo && !assistantReady">
       <div class="row"><svg class="row-ic"><use href="#i-info"/></svg><span class="row-main"><b x-text="t('assistantNeedsSetup')"></b></span>
-        <button class="btn primary small" @click="openSettings('agent')" x-text="t('assistantGoSetup')"></button></div>
+        <button class="btn primary small" @click="openSettings('agent')"><span x-text="t('assistantGoSetup')"></span></button></div>
     </div>
     <div class="chat-log" x-ref="chatLog" role="log" aria-live="polite">
       <div class="chat-empty" x-show="!assistantChat.items.length && assistantReady">
@@ -1352,7 +1354,7 @@
               <template x-if="item.state === 'waiting'">
                 <div class="chat-confirm">
                   <p x-text="lang === 'zh' ? item.ask?.zh : item.ask?.en"></p>
-                  <div><button class="btn primary small" @click="confirmAssistant(item.id, true)" x-text="t('assistantAllow')"></button>
+                  <div><button class="btn primary small" @click="confirmAssistant(item.id, true)"><span x-text="t('assistantAllow')"></span></button>
                     <button class="btn small" @click="confirmAssistant(item.id, false)" x-text="t('assistantDeny')"></button></div>
                 </div>
               </template>
@@ -1366,7 +1368,7 @@
       <textarea class="chat-input" x-model="assistantText" rows="2" maxlength="8000" :placeholder="t('assistantPlaceholder')" :aria-label="t('assistantPlaceholder')" :disabled="!assistantReady"
                 @keydown.enter="if (!$event.shiftKey && !$event.isComposing) { $event.preventDefault(); sendAssistant(); }"></textarea>
       <button type="button" class="btn chat-stop" x-show="assistantChat.busy" @click="stopAssistant()" x-text="t('assistantStop')"></button>
-      <button type="submit" class="btn primary chat-send" x-show="!assistantChat.busy" :disabled="!assistantReady || !assistantText.trim()" x-text="t('assistantSend')"></button>
+      <button type="submit" class="btn primary chat-send" x-show="!assistantChat.busy" :disabled="!assistantReady || !assistantText.trim()"><span x-text="t('assistantSend')"></span></button>
     </form>
     <p class="hint chat-privacy" x-show="assistantReady" x-text="assistantPrivacy"></p>
   </section>
@@ -1381,7 +1383,7 @@
       </div>
     </template>
     <div class="notes-actions">
-      <button class="btn primary large notes-ack" @click="ackNotes()" x-text="prefs.notes_seen ? (lang==='zh'?'返回':'Back') : (lang==='zh'?'我已看完，开始使用':'Got it, let’s start')"></button>
+      <button class="btn primary large notes-ack" @click="ackNotes()"><span x-text="prefs.notes_seen ? (lang==='zh'?'返回':'Back') : (lang==='zh'?'我已看完，开始使用':'Got it, let’s start')"></span></button>
     </div>
   </section>
 
@@ -1420,7 +1422,7 @@
       </div>
     </div>
     <div class="glass-preview glass-workspace"><div class="group glass-preview-pane"><b x-text="t('glassPreview')"></b><p x-text="t('glassPreviewExample')"></p></div></div>
-    <div class="preview-stage"><div class="popup-preview"><svg><use href="#i-circle-check"/></svg><h3 x-text="t('appearancePreview')"></h3><p x-text="t('appearanceExample')"></p><span class="btn primary" x-text="t('ok')"></span></div></div>
+    <div class="preview-stage"><div class="popup-preview"><svg><use href="#i-circle-check"/></svg><h3 x-text="t('appearancePreview')"></h3><p x-text="t('appearanceExample')"></p><span class="btn primary"><span x-text="t('ok')"></span></span></div></div>
   </section>
   <section x-show="settingsTab === 'general'"><h2 class="settings-heading" x-text="t('settingsGeneral')"></h2><ul class="group">
       <li class="row">
@@ -1456,7 +1458,7 @@
       </li>
       <li class="row">
         <label class="row-main" for="by-player"><b x-text="t('byPlayer')"></b><small x-text="t('byPlayerHelp')"></small><small class="path" x-text="(lang==='zh'?'例如：':'Example: ')+exampleFolder"></small></label>
-        <input type="checkbox" class="switch" id="by-player" :checked="prefs.by_player !== false" @change="prefs.by_player = $event.target.checked; savePrefs()">
+        <span class="liquid-track"><input type="checkbox" class="switch" id="by-player" :checked="prefs.by_player !== false" @change="prefs.by_player = $event.target.checked; savePrefs()"></span>
       </li>
       <li class="row note-row"><small x-text="lang==='zh'?'各模式的成片都按选手 ID 分文件夹；双人对位存到选手 A 的文件夹，多位选手的集锦存到“多人集锦”。':'Videos of every mode go into a folder per player ID. Duels go to player A’s folder; reels with several players go to “Multi-player reels”.'"></small></li>
     </ul>
@@ -1522,7 +1524,7 @@
     <ul class="group">
       <li class="row">
         <label class="row-main" for="agent-access"><b x-text="t('agentAccess')"></b><small x-text="t('agentAccessHelp')"></small></label>
-        <input id="agent-access" type="checkbox" class="switch" :checked="prefs.agent_access === true" @change="setAgentSwitch('agent_access', $event.target.checked)">
+        <span class="liquid-track"><input id="agent-access" type="checkbox" class="switch" :checked="prefs.agent_access === true" @change="setAgentSwitch('agent_access', $event.target.checked)"></span>
       </li>
     </ul>
     <template x-if="prefs.agent_access === true && agentInfo">
@@ -1545,7 +1547,7 @@
         <ul class="group agent-http">
           <li class="row">
             <label class="row-main" for="agent-http"><b x-text="t('agentHttpLabel')"></b><small x-text="t('agentHttpHelp')"></small></label>
-            <input id="agent-http" type="checkbox" class="switch" :checked="prefs.agent_http === true" @change="setAgentSwitch('agent_http', $event.target.checked)">
+            <span class="liquid-track"><input id="agent-http" type="checkbox" class="switch" :checked="prefs.agent_http === true" @change="setAgentSwitch('agent_http', $event.target.checked)"></span>
           </li>
           <template x-if="prefs.agent_http === true">
             <li class="row agent-config">
@@ -1567,7 +1569,7 @@
   <section class="about-page" x-show="settingsTab === 'about'">
     <header class="about-hero"><img src="/static/icon.png" alt="PovForge"><h2>PovForge</h2><p x-text="t('aboutDescription')"></p><span class="version-badge" x-text="t('aboutVersion', {v: version})"></span></header>
     <h3 class="group-title" x-text="t('updatesLabel')"></h3>
-    <ul class="group"><li class="row"><svg class="row-ic"><use href="#i-download"/></svg><span class="row-main"><b x-text="update ? t('updateAvail', {v: update.version}) : t('checkUpdate')"></b><small x-text="t('aboutUpdateHelp')"></small></span><button class="btn primary" @click="openUpdate(true)" x-text="t('checkUpdate')"></button></li>
+    <ul class="group"><li class="row"><svg class="row-ic"><use href="#i-download"/></svg><span class="row-main"><b x-text="update ? t('updateAvail', {v: update.version}) : t('checkUpdate')"></b><small x-text="t('aboutUpdateHelp')"></small></span><button class="btn primary" @click="openUpdate(true)"><span x-text="t('checkUpdate')"></span></button></li>
       <li class="row"><span class="row-main"><b x-text="t('releaseNotes')"></b></span><button class="btn" @click="openUrl('https://github.com/Chester-chs/CS2-povforge/releases')" x-text="t('open')"></button></li>
     </ul>
     <h3 class="group-title" x-text="t('aboutResources')"></h3>
@@ -1617,7 +1619,7 @@
         <div class="reference-proposal" x-show="referenceWizard.proposal" aria-live="polite">
           <p x-text="referenceMessage()"></p>
           <p class="hint" x-show="referenceWizard.proposal?.status === 'detected'" x-text="fxSummary(referenceWizard.proposal?.patch || {})"></p>
-          <button class="btn primary" x-show="referenceWizard.proposal?.status === 'detected'" @click="applyReferenceProposal()" :disabled="referenceWizard.busy" x-text="lang === 'zh' ? '只应用这个方案' : 'Apply this proposal'"></button>
+          <button class="btn primary" x-show="referenceWizard.proposal?.status === 'detected'" @click="applyReferenceProposal()" :disabled="referenceWizard.busy"><span x-text="lang === 'zh' ? '只应用这个方案' : 'Apply this proposal'"></span></button>
         </div>
       </div>
     </template>
@@ -1669,7 +1671,7 @@
       <div class="lyric-bar lyric-footer">
         <button class="btn small" x-show="lyricDraft.existing" :disabled="!!lyricDraft.busy" @click="applyLyrics('')" x-text="t('lyricsRemove')"></button>
         <button class="btn" @click="closeLyrics()" x-text="t('cancel')"></button>
-        <button class="btn primary lyric-apply" :disabled="!!lyricDraft.busy || !lyricDraft.text.trim()" @click="prepareLyrics('save')" x-text="t('lyricsApply')"></button>
+        <button class="btn primary lyric-apply" :disabled="!!lyricDraft.busy || !lyricDraft.text.trim()" @click="prepareLyrics('save')"><span x-text="t('lyricsApply')"></span></button>
       </div>
     </div>
   </div>
@@ -1695,7 +1697,7 @@
       <div class="sheet-body">
         <h2 x-text="t('upCurrent')"></h2>
         <p x-text="t('upCurrentBody', { v: version })"></p>
-        <div class="sheet-actions"><button class="btn primary" @click="closeUpdate()" x-text="t('ok')"></button></div>
+        <div class="sheet-actions"><button class="btn primary" @click="closeUpdate()"><span x-text="t('ok')"></span></button></div>
       </div>
     </template>
     <template x-if="upd.state === 'available'">
@@ -1706,8 +1708,8 @@
         <p class="err" x-show="upd.error === 'busy'" x-text="upBusyText(upd.busy)"></p>
         <div class="sheet-actions">
           <button class="btn" @click="closeUpdate()" x-text="t('later')"></button>
-          <button class="btn primary" x-show="upd.can_install && upd.info?.setup" @click="installUpdate()" :disabled="job.state === 'running'" x-text="t('upInstall')"></button>
-          <button class="btn primary" x-show="!(upd.can_install && upd.info?.setup)" @click="openUrl(upd.info?.url)" x-text="t('upOpenPage')"></button>
+          <button class="btn primary" x-show="upd.can_install && upd.info?.setup" @click="installUpdate()" :disabled="job.state === 'running'"><span x-text="t('upInstall')"></span></button>
+          <button class="btn primary" x-show="!(upd.can_install && upd.info?.setup)" @click="openUrl(upd.info?.url)"><span x-text="t('upOpenPage')"></span></button>
         </div>
         <p class="muted small-note" x-show="job.state === 'running'" x-text="t('upBusy_recording')"></p>
       </div>
@@ -1733,7 +1735,7 @@
         <div class="sheet-actions">
           <button class="btn" @click="closeUpdate()" x-text="t('close')"></button>
           <button class="btn" @click="openUrl(upd.info?.url || 'https://github.com/Chester-chs/CS2-povforge/releases/latest')" x-text="t('upOpenPage')"></button>
-          <button class="btn primary" @click="openUpdate(true)" x-text="t('retry')"></button>
+          <button class="btn primary" @click="openUpdate(true)"><span x-text="t('retry')"></span></button>
         </div>
       </div>
     </template>

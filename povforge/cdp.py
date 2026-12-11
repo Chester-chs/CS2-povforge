@@ -118,14 +118,17 @@ class WebSocket:
 class Browser:
     """A private, temporary browser session (its own profile, deleted afterwards)."""
 
-    def __init__(self, headless: bool = True, size: tuple[int, int] = (1600, 900), timeout: float = 30.0):
+    def __init__(self, headless: bool = True, size: tuple[int, int] = (1600, 900), timeout: float = 30.0,
+                 *, hide_scrollbars: bool = True):
         exe = find_browser()
         if exe is None:
             raise RuntimeError("No Edge or Chrome found for the FACEIT screenshot.")
         self.profile = Path(tempfile.mkdtemp(prefix="povforge-browser-"))
         args = [str(exe), "--remote-debugging-port=0", f"--user-data-dir={self.profile}", "--no-first-run",
-                "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars",
+                "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                 f"--window-size={size[0]},{size[1]}", "about:blank"]
+        if hide_scrollbars:
+            args.insert(1, "--hide-scrollbars")
         if headless:
             args.insert(1, "--headless=new")
         if sys.platform.startswith("linux") and os.geteuid() == 0:

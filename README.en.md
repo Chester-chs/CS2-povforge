@@ -39,6 +39,8 @@ You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built i
 
 Videos go to `Videos/职业选手POV` by default, in a folder per player; change it under **Settings › Saving & folders**.
 
+In **Settings → Appearance**, choose a theme, accent color, font, glass transparency and dialog corner radius. Primary buttons, switches and segmented controls show a liquid glass effect as you use them. They revert to their standard appearance if your PC uses software rendering or the interface keeps stuttering. The recording toolbar leaves room for the scrollbar. The effect stays in the app and never appears in exported MP4s.
+
 ![Appearance settings](docs/images/settings.png)
 
 ## Good to know

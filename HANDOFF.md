@@ -1,8 +1,29 @@
 # POVForge handoff
 
-Last updated 2026-12-10, for v0.40.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-11, for v0.41.0. "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v0.41.0 (2026-12-11)
+
+- `gui/static/liquid.js` and `liquid.css` add on-demand lenses to primary buttons, switches
+  and segmented controls. The controls keep their DOM labels, focus and input. The lenses
+  sample a shared background painted on palette changes. Large surfaces retain the SVG/CSS
+  path. No video frames or exported files are involved. Appearance sliders update their
+  sample during a drag and apply the global change on release.
+- The bundled MIT engine comes from bilalgursen/liquid-glass at
+  `b46fc979769eee55bac92deb2c3c738d40aa14c9`, `src/components/liquid-glass/engine.ts`
+  (SHA-256 `325eff8eb04e90e372ae71ef9451d825f51aca5d9d178d3ab103c68f7d8aee2a`).
+  To reproduce `vendor/liquid-glass.js`, use Node 24's `stripTypeScriptTypes` in strip
+  mode and trim trailing spaces and tabs. The shader strings are unchanged. Keep the
+  adjacent licence and THIRD_PARTY_NOTICES.md with the engine. No React runtime is needed.
+- `window-frame.js` measures the scrolling pane's actual gutter on resize. Both recording
+  bars reserve it plus their existing inset in `glass.css`. The old fixed inset alone let
+  the bar cover 9 px of a 17 px scrollbar. The conversion notice has more inner padding.
+- Run `tests/test_liquid_controls_browser.py`, `tests/test_window_frame_browser.py` and
+  `tests/test_text_contrast.py` for keyboard, fallback, appearance, scrollbar and contrast
+  checks. The scrollbar test opts into visible scrollbars in the CDP harness. The Windows
+  check used a temporary WebView2 profile and simulated match data.
 
 ## New in v0.40.0 (2026-12-10)
 

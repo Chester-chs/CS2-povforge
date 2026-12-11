@@ -1,10 +1,10 @@
 # Third-party notices / 第三方声明
 
-CS2 POVForge's own code is MIT-licensed. It contains **no copied code** from
-the projects below; it uses them as installed libraries, external programs, or
-downloaded data, as described here.
+CS2 POVForge's own code is MIT-licensed. The table lists the licenses and uses
+of bundled code and assets, installed libraries, external programs, downloaded
+data and design references.
 
-本项目自身代码采用 MIT 协议，**未复制**下列项目的任何代码，仅以依赖库、外部程序或运行时下载数据的方式使用。
+本项目自身代码采用 MIT 协议。下表列出随附代码与素材、依赖库、外部程序、下载数据及设计参考的许可证和用途。
 
 | Project / 项目 | License / 协议 | How it's used / 使用方式 |
 |---|---|---|
@@ -18,6 +18,7 @@ downloaded data, as described here.
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) download | Unlicense (its exe bundles other open-source components, see its releases) | When the user imports a finished video from a link, the app downloads the official `yt-dlp.exe` release to the user's PC (and lets it update itself) and runs it to fetch a small copy of that video, which is read and deleted. Not bundled. 用户用链接导入成片时，软件在运行时把官方发布的 `yt-dlp.exe` 下载到用户电脑（并让它自行更新），用它取一份低清晰度的视频，读完即删。不随本项目分发。 |
 | [FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) by BtbN | GPL v3 | **Bundled, unmodified**: the Windows installer and zip include the win64 GPL shared build (ffmpeg.exe, ffprobe.exe and its DLLs) in the `ffmpeg` folder, with its `LICENSE.txt` and a `SOURCE.txt` naming the exact FFmpeg commit and where its source and the build scripts are. Running from source, `povforge setup` downloads the same build instead. 安装包里**原样附带** BtbN 的 GPL 版 FFmpeg（在 `ffmpeg` 文件夹），附 GPL 许可证和写明对应源码位置的 `SOURCE.txt`；用源码运行时由 `povforge setup` 下载。 |
 | [Alpine.js](https://github.com/alpinejs/alpine) by Caleb Porzio | MIT | Vendored unmodified in `povforge/gui/static/vendor/alpine.min.js` (v3.17.4) with its licence. 原样随附（含许可证），用于软件界面交互。 |
+| [liquid-glass](https://github.com/bilalgursen/liquid-glass/blob/b46fc979769eee55bac92deb2c3c738d40aa14c9/src/components/liquid-glass/engine.ts) by Bilal Abdullah Gürşen | MIT | The WebGL2 engine from commit `b46fc97` ships as `povforge/gui/static/vendor/liquid-glass.js` with TypeScript types stripped and shaders unchanged. [Bundled license](povforge/gui/static/vendor/liquid-glass.LICENSE.txt) reproduced below. 随附用于界面控件的 WebGL2 引擎，移除了 TypeScript 类型，保留原始着色器。许可证全文见下。 |
 | [Barlow Semi Condensed](https://github.com/jpt/barlow) by the Barlow Project Authors | SIL Open Font License 1.1 | The Windows title bar uses the bundled Bold Italic Latin webfont. 字标字体随程序提供，许可证见 `povforge/gui/static/vendor/LICENSE-barlow.txt`。 |
 | [Noto Sans SC](https://github.com/notofonts/noto-cjk) by Google and Adobe, from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/notosanssc) | SIL Open Font License 1.1 | The Chinese interface text uses its weights 500 and 700, cut down to GB2312 and the page's own characters by `packaging/subset_font.py` and bundled as WOFF2; licence in `povforge/gui/static/vendor/LICENSE-noto-sans-sc.txt`. 界面中文使用它的中粗和粗体，按 GB2312 和界面用字裁成子集后随程序提供，许可证见该文件。 |
 | [fontTools](https://github.com/fonttools/fonttools) | MIT | Build time only: `packaging/subset_font.py` uses it to make the Noto Sans SC files. Not bundled. 只在制作字体文件时使用，不随程序分发。 |
@@ -39,3 +40,29 @@ Counter-Strike 2, its maps and radar images are trademarks and property of
 Valve Corporation. This project is not affiliated with Valve, FACEIT or HLTV.
 
 Counter-Strike 2 及其地图、雷达图为 Valve Corporation 的商标与财产。本项目与 Valve、FACEIT、HLTV 无关联。
+
+## liquid-glass
+
+```text
+MIT License
+
+Copyright (c) 2026 Bilal Abdullah Gürşen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

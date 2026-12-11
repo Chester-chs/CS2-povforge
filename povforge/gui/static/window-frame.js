@@ -1,6 +1,16 @@
 // Only the native host installs the caption bridge and sets data-native-frame.
 (() => {
   const root = document.documentElement;
+  // A fixed dock is aligned to the frame, while the scrollbar occupies part
+  // of the scrolling pane. Its content box changes even if only the scrollbar
+  // appears or disappears (new page, zoom, narrower window).
+  const pane = document.querySelector('main.content');
+  if (pane && window.ResizeObserver) {
+    new ResizeObserver(() => {
+      const gutter = Math.max(0, pane.offsetWidth - pane.clientWidth);
+      pane.style.setProperty('--scrollbar-width', gutter + 'px');
+    }).observe(pane);
+  }
   const controls = document.querySelector('.window-buttons');
   const words = {
     zh: {group:'窗口控件', minimize:'最小化', maximize:'最大化', restore:'还原', close:'关闭'},

@@ -1,6 +1,10 @@
-## PovForge v0.40.0
+## PovForge v0.41.0
 
-- 新增 AI 识别歌词：网上找不到带时间轴的歌词时，在歌词面板点 **AI 识别**，AI 会在你的电脑上听这首歌，写出歌词和时间轴，放进编辑框供你校对、翻译后应用。第一次会先说明要下载约 557 MB 的识别组件（whisper.cpp 和 Whisper 模型，MIT 许可，只下载一次并核对校验值）；识别在本机进行，声音不上传，一首歌约两三分钟。
-- AI 助手可以给成片加歌词：在软件里的聊天或 MCP 里说“给这个视频加歌词”，它会在原视频旁边另存一个“歌词版”，原文件不动。给了歌曲就先在网上找歌词并自动对齐时间，找不到就由 AI 听视频识别；开始前会先问你，录制时不会进行，歌词正文不会发给模型。
-- New: AI lyric recognition. When no timed lyrics can be found online, press **AI recognition** in the lyrics sheet: an AI on your PC listens to the song and writes the words with their times into the editor, where you check and translate them before applying. The first time it says it needs a one-time download of about 557 MB (whisper.cpp and a Whisper model, MIT-licensed, checksum-verified); recognition runs on your PC, the sound is not uploaded, and a song takes about two or three minutes.
-- The AI assistant can put lyrics on a finished video: ask in the in-app chat or over MCP and it saves a “歌词版” copy beside the video, leaving the original untouched. With the song given it looks the lyrics up online and lines them up with the video; otherwise the AI listens to the video. It asks you first, never runs during a recording, and the lyrics are never sent to the model.
+- 主按钮、开关和分段选项加入液态玻璃效果。按下按钮或切换选项时，边缘会折射背景，文字和图标保持清晰。效果只出现在界面中，导出的视频不受影响。
+- 控件按需绘制。在软件渲染、持续卡顿或系统要求减少动态效果、减少透明度或使用高对比度时，自动使用基础样式。
+- 调整了旧版 demo 转换提示框的留白，说明文字和“转换 demo”按钮不再挤在边框上。
+- 修复底部录制栏挡住右侧滚动条的问题，调整窗口大小时也会留出间距。
+- Primary buttons, switches and segmented controls now have liquid glass edges that refract the background as you press a button or change a selection. Text and icons stay sharp. The effect stays in the interface and leaves exported videos unchanged.
+- Controls draw the effect on demand. They use their standard appearance under software rendering, during sustained stutter or when the system requests reduced motion, reduced transparency or high contrast.
+- The old demo notice now gives the explanation and the “Convert demo” button more room inside the border.
+- The recording toolbar now leaves the scrollbar clear as you resize the window.

@@ -48,12 +48,12 @@ def test_readable_secondary_text_in_light_dark_and_system_themes(workspace_site)
                 page.evaluate(f"app.setAppearance({json.dumps(theme)})",await_promise=True)
                 # 0 is the standard glass, 80 the most transparent the slider allows.
                 for glass in (0,80):
-                    page.evaluate(f"app.previewAppearance('glass_transparency',{glass})")
+                    page.evaluate(f"app.prefs.glass_transparency={glass};app.applyTheme()")
                     rows=page.evaluate(MEASURE)
                     assert len(rows)>=5
                     reports.append({'theme':theme,'system':system,'glass':glass,'samples':rows})
                     assert all(r['ratio']>=4.5 for r in rows),reports[-1]
-                page.evaluate("app.previewAppearance('glass_transparency',0)")
+                page.evaluate("app.prefs.glass_transparency=0;app.applyTheme()")
             page.evaluate('app.openVideos()',await_promise=True)
             assert page.wait_for("document.querySelector('.video-row')?.checkVisibility()",4)
             for theme in ('light','dark'):
