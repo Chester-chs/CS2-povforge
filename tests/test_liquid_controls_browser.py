@@ -9,12 +9,31 @@ from test_workspace_browser import workspace_site
 pytestmark = pytest.mark.skipif(cdp.find_browser() is None, reason="Edge/Chrome required")
 
 
+def _media(page, **overrides):
+    # A Windows runner may already request reduced motion. Each CDP call
+    # replaces all overrides, so keep the other preferences explicit too.
+    features = {"prefers-reduced-motion": "no-preference", "prefers-reduced-transparency": "no-preference",
+                "forced-colors": "none", **overrides}
+    page.call("Emulation.setEmulatedMedia", features=[dict(name=k, value=v) for k, v in features.items()])
+
+
+def _diagnostics(page):
+    return page.evaluate("""({
+        errors: window.uiErrors, probed: !!window.probed, theme: document.documentElement.dataset.liquid,
+        limits: ['prefers-reduced-motion: reduce','prefers-reduced-transparency: reduce','forced-colors: active']
+            .filter(query => matchMedia('(' + query + ')').matches),
+        scripts: performance.getEntriesByType('resource').filter(e => e.name.includes('liquid')).map(e => e.name)
+    })""")
+
+
 @contextmanager
 def _workspace(url, graphics=None):
     with cdp.Browser(size=(1280, 900)) as browser:
         page = browser.page()
         try:
             page.call("Page.enable")
+            if graphics:
+                _media(page)
             page.call("Page.addScriptToEvaluateOnNewDocument", source="""
                 window.uiErrors = [];
                 addEventListener('error', e => uiErrors.push(e.message));
@@ -98,7 +117,7 @@ def test_controls_keep_native_focus_state_and_labels(workspace_site, graphics):
             else:
                 assert not page.evaluate("document.querySelector('[data-liquid-ready],canvas.liquid-lens') !== null")
 
-        assert page.wait_for("window.probed", 8)
+        assert page.wait_for("window.probed", 8), _diagnostics(page)
         check_lens("addFiles")
         assert _accessible(page, ".add-demo-files") == ("button", page.evaluate("app.t('addDemoFiles')"), None)
         page.evaluate("""window.clicks = 0; addFiles.addEventListener('click', () => clicks++);
@@ -137,7 +156,7 @@ def test_liquid_accent_repaint_and_accessibility_fallback(workspace_site):
     url, state = workspace_site
     state["prefs"]["accent"] = "blue"
     with _workspace(url, "accelerated") as page:
-        assert page.wait_for("ready(addFiles)", 8)
+        assert page.wait_for("ready(addFiles)", 8), _diagnostics(page)
         page.evaluate("""
             window.redMinusBlue = () => {
                 const lens = addFiles.querySelector('canvas.liquid-lens');
@@ -150,15 +169,15 @@ def test_liquid_accent_repaint_and_accessibility_fallback(workspace_site):
         page.evaluate("app.setAccent('red')")
         assert page.wait_for("redMinusBlue() > 20", 5)
         page.evaluate("app.setAppearance('auto')")
-        page.call("Emulation.setEmulatedMedia", features=[dict(name="prefers-color-scheme", value="dark")])
+        _media(page, **{"prefers-color-scheme": "dark"})
         assert page.wait_for("document.documentElement.dataset.theme === 'auto' && "
                              "document.documentElement.dataset.liquid === 'dark' && ready(addFiles)", 5)
         for name, value in (("prefers-reduced-motion", "reduce"), ("prefers-reduced-transparency", "reduce"),
                             ("forced-colors", "active")):
-            page.call("Emulation.setEmulatedMedia", features=[dict(name=name, value=value)])
+            _media(page, **{name: value})
             assert page.wait_for("!document.querySelector('[data-liquid-ready],canvas.liquid-lens')", 5), name
             assert page.evaluate("addFiles.checkVisibility() && !addFiles.disabled")
-            page.call("Emulation.setEmulatedMedia", features=[])
+            _media(page)
             assert page.wait_for("ready(addFiles)", 8), name
         # Lose the shared engine context, not the short-lived GPU probe.
         page.evaluate("window.lensContext.getExtension('WEBGL_lose_context').loseContext()")
