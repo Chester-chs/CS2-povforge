@@ -38,12 +38,14 @@ def test_modes_reorder_without_switching_pages_and_restore(workspace_site):
     state["auto"]["enabled"] = True
     order = "[...document.querySelectorAll('.modes button')].map(b=>b.dataset.mode)"
     selected = "document.querySelector('.modes [aria-selected=true]')?.dataset.mode"
+    ready = """Alpine.$data(document.body).booted && document.documentElement.lang === 'zh-CN'
+        && document.querySelector('.auto-tab.on')?.getAttribute('aria-description')"""
     defaults = list(SIDEBAR_MODES)
     with cdp.Browser(size=(1264, 812)) as browser:
         page = browser.page()
         try:
             page.call("Page.navigate", url=url)
-            assert page.wait_for("Alpine.$data(document.body).booted", 5)
+            assert page.wait_for(ready, 15)
             page.evaluate("window.app=Alpine.$data(document.body)")
             assert page.evaluate(order) == defaults
             drag(page, "auto", "match", cancel=True)
@@ -65,8 +67,11 @@ def test_modes_reorder_without_switching_pages_and_restore(workspace_site):
             key(page, "Enter", 13)
             assert page.wait_for(f"{selected} === 'kills'", 3)
             page.call("Page.reload", ignoreCache=True)
-            assert page.wait_for("Alpine.$data(document.body).booted", 5)
-            page.evaluate("window.app=Alpine.$data(document.body); app.assistantChat.busy=true")
+            # Page.reload can return while the previous document still reports
+            # booted. Wait for the new sidebar and its bound accessibility text.
+            assert page.wait_for("performance.getEntriesByType('navigation')[0]?.type === 'reload' && " + ready, 15)
+            page.evaluate("window.app=Alpine.$data(document.body); app.assistantChat.busy=true; Alpine.nextTick()",
+                          await_promise=True)
             assert page.evaluate(order) == changed
             assert page.evaluate("document.querySelectorAll('.modes button[tabindex=\"0\"]').length") == 1
             assert "已开启" in page.evaluate("document.querySelector('.auto-tab').getAttribute('aria-description')")

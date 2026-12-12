@@ -2404,6 +2404,8 @@ def main(port: int = 0, open_browser: bool = True) -> None:
                     instance.tell_running()
             instance.close()
             return
+        from . import taskbar
+        taskbar.configure()
     app = App()
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
     url = f"http://127.0.0.1:{server.server_address[1]}/"
