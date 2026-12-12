@@ -3,6 +3,8 @@ import ctypes
 from ctypes import wintypes
 import json
 
+from .single_instance import WM_RESTORE_TRAY
+
 
 WM_NCCALCSIZE, WM_NCHITTEST, WM_NCDESTROY = 0x83, 0x84, 0x82
 WM_NCMOUSEMOVE, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE = 0xa0, 0xa1, 0xa2, 0x2a2
@@ -32,6 +34,7 @@ class DesktopFrame:
         self.max_hit = None
         self.hover = False
         self.max_pressed = False
+        self.restore_tray = None
 
     def attach(self):
         """Called by pywebview's synchronous before_show event on the owning UI thread."""
@@ -77,6 +80,9 @@ class DesktopFrame:
             self._initialize_core(self.view.CoreWebView2)
 
     def _wndproc(self, hwnd, msg, wp, lp, subclass, ref):
+        if msg == WM_RESTORE_TRAY and hwnd == self.hwnd and self.restore_tray:
+            self.restore_tray()
+            return 0
         if msg == WM_NCDESTROY:
             self.com.RemoveWindowSubclass(hwnd, self.proc, subclass)
             if hwnd == self.max_hit:

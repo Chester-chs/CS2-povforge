@@ -35,12 +35,34 @@ class NativeWindow:
         self.window, self.webview, self.storage = window, webview, storage
         self.pid = os.getpid()
         self.closed = threading.Event()
+        self.tray = None
         window.events.closed += self.closed.set
+
+    @property
+    def tray_available(self):
+        return bool(self.tray and self.tray.available)
+
+    def configure_tray(self, app):
+        def attach():
+            from .tray import Tray
+            self.tray = Tray(app, self.window.native)
+            try:
+                self.tray.attach()
+                self.frame.restore_tray = self.tray.restore
+                print('POVForge tray ready', flush=True)
+            except Exception as exc:
+                print(f'Tray unavailable, using normal window closing: {exc}', flush=True)
+                self.tray.dispose()
+
+        self.window.events.before_show += attach
 
     def poll(self):
         return 0 if self.closed.is_set() else None
 
     def close(self):
+        # Real shutdown from an update, failed initialization or our Quit menu.
+        if self.tray:
+            self.tray.exiting = True
         if not self.closed.is_set():
             self.window.destroy()
 
@@ -58,6 +80,8 @@ class NativeWindow:
                                storage_path=str(self.storage))
         finally:
             self.closed.set()
+            if self.tray:
+                self.tray.dispose()
         if failed.is_set():
             raise RuntimeError('WebView2 initialization timed out')
 

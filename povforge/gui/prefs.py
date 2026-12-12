@@ -141,7 +141,7 @@ def load_prefs() -> dict:
     for key, (low, high, new) in SLIDERS.items():
         if type(prefs.get(key)) is not int or not low <= prefs[key] <= high:
             prefs[key] = new
-    for key, new in {**MUSIC_SWITCHES, **AGENT_SWITCHES}.items():
+    for key, new in {**MUSIC_SWITCHES, **AGENT_SWITCHES, "close_to_tray": True}.items():
         if type(prefs.get(key)) is not bool:
             prefs[key] = new
     if type(prefs.get("agent_http_port")) is not int or not 1024 <= prefs["agent_http_port"] <= 65535:

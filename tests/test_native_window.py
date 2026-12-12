@@ -136,6 +136,8 @@ from types import SimpleNamespace
 from povforge.gui import server, native_window, window_chrome
 class App:
     def __init__(self):
+        self.prefs = {"lang": "zh"}
+        self.job = SimpleNamespace(state="idle", busy=False)
         self.references = SimpleNamespace(close=lambda: None)
         self.checker = SimpleNamespace(close=lambda: None)
         self.last_seen = time.time()
@@ -189,6 +191,18 @@ def make_handler(app):
                         else: raise AssertionError('Title-bar maximize/restore failed')
                     toggled = True
                     final = size()
+                    assert host.tray_available
+                    host.window.evaluate_js("window.povforgeWindowAction('close')")
+                    for _ in range(60):
+                        if not ctypes.windll.user32.IsWindowVisible(hwnd): break
+                        time.sleep(.05)
+                    assert not ctypes.windll.user32.IsWindowVisible(hwnd) and host.poll() is None
+                    from povforge.gui.single_instance import WM_RESTORE_TRAY
+                    assert ctypes.windll.user32.PostMessageW(hwnd, WM_RESTORE_TRAY, 0, 0)
+                    for _ in range(60):
+                        if ctypes.windll.user32.IsWindowVisible(hwnd): break
+                        time.sleep(.05)
+                    assert ctypes.windll.user32.IsWindowVisible(hwnd)
                 body = json.dumps({'native_type': host.window.native.GetType().FullName,
                     'title': host.window.evaluate_js('document.title'),
                     'marked': marked, 'toggled': toggled, 'size': (before,first_restore,final) if marked else [],

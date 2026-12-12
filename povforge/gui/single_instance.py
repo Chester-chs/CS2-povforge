@@ -3,7 +3,7 @@
 Starting PovForge while it already runs brings the open window back instead of a
 second copy: two copies would both watch the matchmaking folder and both run the
 recording queue. A named mutex tells whether a copy runs. Its window is found by
-title and program file; a copy without one (a browser window, or still finishing a
+state folder, process and title. A copy without one (a browser window, or still finishing a
 recording after its window closed) gets a new window onto its own page.
 """
 from __future__ import annotations
@@ -13,11 +13,13 @@ import functools
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
 
 TITLE = "PovForge"
+WM_RESTORE_TRAY = 0x8000 + 0x503  # WM_APP: let the owning WinForms thread show its hidden form.
 _ALREADY_EXISTS = 183
 _SW_SHOW, _SW_RESTORE = 5, 9
 _QUERY_LIMITED_INFORMATION = 0x1000
@@ -43,6 +45,8 @@ def _api():
     for name in ("IsWindowVisible", "IsIconic", "SetForegroundWindow", "BringWindowToTop"):
         getattr(user32, name).argtypes = (wintypes.HWND,)
     user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.AllowSetForegroundWindow.argtypes = (wintypes.DWORD,)
+    user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
     user32.MessageBoxW.argtypes = (wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT)
     return kernel32, user32, wintypes
 
@@ -69,25 +73,30 @@ def _this_program() -> str:
     return _program(os.getpid()) or os.path.normcase(sys.executable)
 
 
-def windows(program: str | None = None) -> list[int]:
-    """Visible top-level windows titled PovForge whose process runs ``program`` (this one by default)."""
+def windows(program: str | None = None, *, owner_pid: int | None = None) -> list[int]:
+    """Matching visible windows, then tray windows only if their owner is known."""
     _, user32, wintypes = _api()
     program = os.path.normcase(program or _this_program())
-    found = []
+    found, hidden = [], []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def visit(hwnd, _):
-        if user32.GetWindowTextLengthW(hwnd) == len(TITLE) and user32.IsWindowVisible(hwnd):
-            text = ctypes.create_unicode_buffer(len(TITLE) + 1)
-            user32.GetWindowTextW(hwnd, text, len(TITLE) + 1)
+        if user32.GetWindowTextLengthW(hwnd) == len(TITLE):
             pid = wintypes.DWORD()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            if text.value == TITLE and pid.value != os.getpid() and _program(pid.value) == program:
-                found.append(hwnd)
+            if pid.value == os.getpid() or (owner_pid is not None and pid.value != owner_pid):
+                return True
+            visible = user32.IsWindowVisible(hwnd)
+            if not visible and owner_pid is None:
+                return True
+            text = ctypes.create_unicode_buffer(len(TITLE) + 1)
+            user32.GetWindowTextW(hwnd, text, len(TITLE) + 1)
+            if text.value == TITLE and _program(pid.value) == program:
+                (found if visible else hidden).append(hwnd)
         return True
 
     user32.EnumWindows(visit, 0)
-    return found
+    return found + hidden
 
 
 class Instance:
@@ -129,17 +138,24 @@ class Instance:
         except (OSError, ValueError, AttributeError):
             pass
 
-    def running_url(self) -> str:
-        """The running copy's page, when the file names a live copy of this program."""
+    def _owner(self) -> tuple[int, str]:
+        """The state folder identifies the right copy even if several share a title."""
         try:
             data = json.loads(self.file.read_text(encoding="utf-8"))
             pid, url = data.get("pid"), data.get("url")
         except (OSError, ValueError, AttributeError):
-            return ""
-        if (type(pid) is not int or pid == os.getpid() or not isinstance(url, str)
-                or not url.startswith("http://127.0.0.1:")):
-            return ""
-        return url if sys.platform == "win32" and _program(pid) == _this_program() else ""
+            return 0, ""
+        if type(pid) is not int or not 0 < pid < 0xffffffff or pid == os.getpid():
+            return 0, ""
+        port = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/?", url) if isinstance(url, str) else None
+        if not port or int(port[1]) > 65535:
+            return 0, ""
+        return pid, url
+
+    def running_url(self) -> str:
+        """The running copy's page, when the file names a live copy of this program."""
+        pid, url = self._owner()
+        return url if pid and sys.platform == "win32" and _program(pid) == _this_program() else ""
 
     def show_running(self, wait: float = 12.0) -> bool:
         """Bring the running copy's window to the front; a copy that is starting gets ``wait`` seconds."""
@@ -148,7 +164,15 @@ class Instance:
         _, user32, _ = _api()
         deadline = time.monotonic() + wait
         while True:
-            for hwnd in windows():
+            pid, _ = self._owner()
+            candidates = windows(owner_pid=pid) if pid else []
+            for hwnd in candidates:
+                if not user32.IsWindowVisible(hwnd):
+                    # ShowWindow alone would leave WinForms' Visible state out of sync.
+                    user32.AllowSetForegroundWindow(pid)
+                    if user32.PostMessageW(hwnd, WM_RESTORE_TRAY, 0, 0):
+                        return True
+                    continue
                 user32.ShowWindow(hwnd, _SW_RESTORE if user32.IsIconic(hwnd) else _SW_SHOW)
                 user32.BringWindowToTop(hwnd)
                 user32.SetForegroundWindow(hwnd)
@@ -160,5 +184,5 @@ class Instance:
     @staticmethod
     def tell_running() -> None:
         if sys.platform == "win32":
-            _api()[1].MessageBoxW(None, "PovForge 已经打开，请在任务栏中找到它。\nPovForge is already open: "
-                                  "find it in the taskbar.", TITLE, 0x40)
+            _api()[1].MessageBoxW(None, "PovForge 已经打开，请在任务栏或系统托盘中找到它。\n"
+                                  "PovForge is already open. Look in the taskbar or system tray.", TITLE, 0x40)

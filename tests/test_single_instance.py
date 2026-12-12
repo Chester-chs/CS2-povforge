@@ -42,7 +42,10 @@ def test_the_running_page_is_only_trusted_from_a_live_copy_of_this_program(tmp_p
         try:
             first.file.write_text(json.dumps({'pid': other.pid, 'url': 'http://127.0.0.1:4757/'}), encoding='utf-8')
             assert first.running_url() == 'http://127.0.0.1:4757/'
-            for bad in ({'pid': other.pid, 'url': 'https://example.org/'}, {'pid': str(other.pid), 'url': 'x'}, []):
+            for bad in ({'pid': other.pid, 'url': 'https://example.org/'},
+                        {'pid': other.pid, 'url': 'http://127.0.0.1:4757@example.org/'},
+                        {'pid': other.pid, 'url': 'http://127.0.0.1:65536/'},
+                        {'pid': -1, 'url': 'http://127.0.0.1:4757/'}, {'pid': str(other.pid), 'url': 'x'}, []):
                 first.file.write_text(json.dumps(bad), encoding='utf-8')
                 assert first.running_url() == ''
         finally:
@@ -67,16 +70,18 @@ def test_the_minimized_window_of_the_running_copy_comes_back(tmp_path):
         copy = subprocess.Popen([base, '-c', code], stdout=subprocess.PIPE, text=True)
     except OSError:
         pytest.skip('Python without tkinter')
+    instance = Instance(tmp_path)
     try:
         if copy.stdout.readline().strip() != 'ready':
             pytest.skip('tkinter could not open a window')
+        instance.file.write_text(json.dumps({'pid': copy.pid, 'url': 'http://127.0.0.1:4757/'}), encoding='utf-8')
         deadline = time.monotonic() + 5
-        while not single_instance.windows() and time.monotonic() < deadline:
+        while not single_instance.windows(owner_pid=copy.pid) and time.monotonic() < deadline:
             time.sleep(.1)
-        [hwnd] = single_instance.windows()
+        [hwnd] = single_instance.windows(owner_pid=copy.pid)
         user32 = single_instance._api()[1]
         assert user32.IsIconic(hwnd)
-        assert Instance(tmp_path).show_running(wait=3)
+        assert instance.show_running(wait=3)
         deadline = time.monotonic() + 3
         while user32.IsIconic(hwnd) and time.monotonic() < deadline:
             time.sleep(.05)
@@ -84,6 +89,48 @@ def test_the_minimized_window_of_the_running_copy_comes_back(tmp_path):
         # Another program's window with the same title is never taken for PovForge.
         assert single_instance.windows(program=r'C:\Windows\explorer.exe') == []
     finally:
+        instance.close()
+        copy.kill()
+        copy.wait()
+
+
+@windows_only
+def test_hidden_window_is_restored_by_its_own_profile_only(tmp_path):
+    # A hidden, isolated top-level HWND. Only the application's restore message
+    # can make this window visible. No shell icon or installed app is involved.
+    code = """
+import ctypes, sys
+from ctypes import wintypes as w
+user = ctypes.WinDLL('user32')
+user.CreateWindowExW.restype = w.HWND
+hwnd = user.CreateWindowExW(0, 'STATIC', 'PovForge', 0, 0, 0, 1, 1, None, None, None, None)
+assert hwnd
+print(hwnd, flush=True)
+msg = w.MSG()
+while user.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+    if msg.hWnd == hwnd and msg.message == int(sys.argv[1]):
+        user.ShowWindow(w.HWND(hwnd), 4)
+    user.DispatchMessageW(ctypes.byref(msg))
+"""
+    owner = Instance(tmp_path)
+    copy = subprocess.Popen([single_instance._this_program(), '-c', code, str(single_instance.WM_RESTORE_TRAY)],
+                            stdout=subprocess.PIPE, text=True)
+    try:
+        hwnd = int(copy.stdout.readline())
+        user32 = single_instance._api()[1]
+        assert not user32.IsWindowVisible(hwnd)
+        assert not owner.show_running(wait=0)
+        owner.file.write_text(json.dumps({'pid': copy.pid, 'url': 'http://127.0.0.1:4757/'}), encoding='utf-8')
+        assert owner.show_running(wait=3)
+        deadline = time.monotonic() + 3
+        while not user32.IsWindowVisible(hwnd) and time.monotonic() < deadline:
+            time.sleep(.05)
+        assert user32.IsWindowVisible(hwnd)
+        # Even the visible same-title window is off limits for another profile.
+        owner.file.unlink()
+        assert not owner.show_running(wait=0)
+    finally:
+        owner.close()
         copy.kill()
         copy.wait()
 

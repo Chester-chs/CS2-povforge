@@ -1459,6 +1459,10 @@
                 x-text="work.cleaning ? t('cleaning') : (work.confirm ? t('cleanSure') : t('clean'))"></button>
       </li>
       <li class="row note-row"><small x-text="t('workHelp')"></small></li>
+      <li class="row" x-show="trayAvailable">
+        <label class="row-main" for="close-to-tray"><b x-text="t('closeToTray')"></b><small x-text="t('closeToTrayHelp')"></small></label>
+        <span class="liquid-track"><input type="checkbox" class="switch" id="close-to-tray" :checked="prefs.close_to_tray !== false" @change="setCloseToTray($event.target.checked)"></span>
+      </li>
       <li class="row">
         <span class="row-main"><b x-text="t('language')"></b></span>
         <div class="segmented" role="radiogroup" :aria-label="t('language')">

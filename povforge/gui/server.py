@@ -1528,6 +1528,9 @@ class App:
         minimised page gets to check in (browsers slow those pages down)."""
         if self.busy():
             return ""
+        if getattr(self.window, "tray_available", False) and self.window.poll() is None:
+            # A hidden WebView can stop polling. Only the native form owns its lifetime.
+            return ""
         if self.bye_at and self.last_seen <= self.bye_at and now - self.bye_at > 8:
             return "window closed"
         if self.window is not None:
@@ -1644,6 +1647,7 @@ def make_handler(app: App):
                 if url.path == "/api/state":
                     from .. import effects
                     return self._json({"version": __version__, "match_selection_limit": MATCH_SELECTION_LIMIT,
+                                       "tray_available": bool(getattr(getattr(app, "window", None), "tray_available", False)),
                                        "cut_rules": cut_rules.for_page(), "prefs": app.prefs, "prefs_notice": prefs_notice(), "update": app.update,
                                        "setup": app.setup.status(), "job": app.job.snapshot(),
                                        "queue": app.queue.snapshot(), "auto": app.auto.status(),
@@ -2050,6 +2054,8 @@ def make_handler(app: App):
                     save_prefs(app.prefs)
                     return self._json(app.prefs)
                 if url.path == "/api/prefs":
+                    if "close_to_tray" in b and type(b["close_to_tray"]) is not bool:
+                        return self._json({"error": "Invalid close-to-tray setting."}, 400)
                     if "mode_order" in b:
                         modes = b["mode_order"]
                         if modes != [] and (not isinstance(modes, list) or len(modes) != len(SIDEBAR_MODES)
@@ -2102,11 +2108,16 @@ def make_handler(app: App):
                     if "mode_order" in b:
                         previous_modes = app.prefs.get("mode_order", [])
                         app.prefs["mode_order"] = sidebar_order(modes)
+                    if "close_to_tray" in b:
+                        previous_tray = app.prefs.get("close_to_tray", True)
+                        app.prefs["close_to_tray"] = b["close_to_tray"]
                     try:
                         save_prefs(app.prefs)
                     except OSError:
                         if "mode_order" in b:
                             app.prefs["mode_order"] = previous_modes
+                        if "close_to_tray" in b:
+                            app.prefs["close_to_tray"] = previous_tray
                         raise
                     if agent_changed and getattr(app, "agent", None) is not None:
                         app.agent.sync()
@@ -2396,7 +2407,7 @@ def main(port: int = 0, open_browser: bool = True) -> None:
     app = App()
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"PovForge is running at {url} (close this window to quit)", flush=True)
+    print(f"PovForge is running at {url}", flush=True)
     if instance is not None:
         instance.remember(url)
     agent = getattr(app, "agent", None)    # optional, like auto below: hosts without it still run
@@ -2407,6 +2418,8 @@ def main(port: int = 0, open_browser: bool = True) -> None:
         from .native_window import create
         native = create(url)
         app.window = native or open_window(url)
+        if native:
+            native.configure_tray(app)
 
     def quit_app():
         server.shutdown()

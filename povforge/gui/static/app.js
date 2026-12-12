@@ -24,7 +24,7 @@ document.addEventListener("alpine:init", () => {
     cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "continuous_kills": 3, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "round_lead": 10, "lead_search": 3, "last_tail": 8, "highlight_kills": 3},
     demoOrder: [], orderSave: Promise.resolve(), prefsWrite: Promise.resolve(), prefsSaves: 0, prefsSaving: 0, orderDrag: null, orderScrollFrame: 0, orderLanding: null,
     modeOrder: [], savedModeOrder: [], modeSave: Promise.resolve(), modeAnnouncement: '',
-    settingsOpen: false, settingsTab: 'appearance', appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
+    settingsOpen: false, settingsTab: 'appearance', trayAvailable: false, appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
     reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [], traits: [] },
     otherReel: null, coopDraft: null, matchBatch: null, batchSubmitting: false, inspectionQueue: Promise.resolve(),
@@ -94,7 +94,9 @@ document.addEventListener("alpine:init", () => {
       this.loadDemos(true);
       const tick = async () => {
         try {
-          if (this.job.state === "running") { const j = await this.get("/api/job"); this.queue = j.queue; this.job = j; }
+          if (this.job.state === "running" && !(this.settingsOpen && this.settingsTab === "general")) {
+            const j = await this.get("/api/job"); this.queue = j.queue; this.job = j;
+          }
           else await this.refresh();
           if (this.videosOpen && this.libraryVideos.some(v=>v.quality?.state==='checking')) await this.loadVideos();
           if (this.updateOpen && ["downloading", "installing"].includes(this.upd.state)) this.upd = await this.get("/api/update");
@@ -288,6 +290,14 @@ document.addEventListener("alpine:init", () => {
       this.settingsOpen = true;
       this.work = { bytes: null, path: "", confirm: false, cleaning: false };
       try { const w = await this.get("/api/workfiles"); this.work = { ...this.work, ...w }; } catch (e) { this.work.bytes = 0; }
+    },
+    async setCloseToTray(checked) {
+      this.prefs.close_to_tray = checked;
+      try { await this.savePrefs(); }
+      catch (_) {
+        if (this.prefs.close_to_tray === checked) this.prefs.close_to_tray = !checked;
+        this.toast(this.t('closeToTrayError'));
+      }
     },
     async cleanWork() {
       if (!this.work.confirm) { this.work.confirm = true; return; }
@@ -2340,6 +2350,7 @@ document.addEventListener("alpine:init", () => {
       // While settings are being saved, the answer to that save brings them back instead.
       if (!this.prefsSaving) this.prefs = Object.assign(s.prefs, this.appearanceDraft);
       this.version = s.version; this.setup = s.setup; this.job = s.job;
+      this.trayAvailable = s.tray_available === true;
       if (s.match_selection_limit) this.matchSelectionLimit = s.match_selection_limit;
       if (s.cut_rules) this.cutRules = s.cut_rules;
       this.queue = s.queue; this.prefsNotice = s.prefs_notice || null; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;

@@ -14,6 +14,14 @@ Prefer not to install? Use the [portable zip](https://github.com/Chester-chs/CS2
 
 You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built in; HLAE, which drives CS2, is one click away the first time you open the app.
 
+## Windows system tray
+
+Click **×** to hide the window in the system tray by default. Active recordings and automatic matchmaking capture, if enabled, keep running. Minimize keeps the window on the taskbar.
+
+- Double-click the orange icon near the clock or launch POVForge again to restore the same window. Check the hidden icons under **∧** if needed.
+- Right-click to check the recording status, open the video folder or exit after the current task finishes.
+- To exit with **×**, turn off **Close to the system tray** in general settings. The browser fallback and windows without a working tray keep their previous close behavior.
+
 ## What it does
 
 - **Whole match** records continuously from the first competitive round to the end, including buy time, pauses, kills and deaths. After death the native replay continues until the player returns. Queue several matches for one video each.
