@@ -61,8 +61,8 @@ Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Icons]
-Name: "{autodesktop}\PovForge"; Filename: "{app}\PovForge.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\povforge\gui\static\povforge.ico"; AppUserModelID: "ChesterChs.PovForge"; Tasks: desktopicon
-Name: "{autoprograms}\PovForge"; Filename: "{app}\PovForge.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\povforge\gui\static\povforge.ico"; AppUserModelID: "ChesterChs.PovForge"
+Name: "{autodesktop}\PovForge"; Filename: "{app}\PovForge.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\povforge\gui\static\brand\povforge.ico"; AppUserModelID: "ChesterChs.PovForge"; Tasks: desktopicon
+Name: "{autoprograms}\PovForge"; Filename: "{app}\PovForge.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\povforge\gui\static\brand\povforge.ico"; AppUserModelID: "ChesterChs.PovForge"
 
 [Run]
 Filename: "{app}\PovForge.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent

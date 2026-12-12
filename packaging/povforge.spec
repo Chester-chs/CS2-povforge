@@ -8,8 +8,11 @@ from PyInstaller.utils.win32 import versioninfo as vi
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs, copy_metadata
 
 datas = collect_data_files("povforge", includes=["director.js", "player_profiles.json", "gui/static/**/*"])
+# Explorer can retain the old red P for the original ICO path. Give shortcuts a
+# distinct resource path while keeping the old path valid for existing links.
+datas.append((str(Path(SPECPATH).parent / "povforge/gui/static/povforge.ico"), "povforge/gui/static/brand"))
 binaries = collect_dynamic_libs("demoparser2")
-hidden = ["povforge.gui.server", "povforge.cli", "povforge.app"]
+hidden = ["povforge.gui.server", "povforge.cli", "povforge.app", "win32timezone"]  # IShellLink.GetPath
 datas += collect_data_files("webview")  # JS bridge and WebView2 managed assemblies
 hidden += ["webview.platforms.winforms", "webview.platforms.edgechromium", "clr"]
 for package in ("pywebview", "pythonnet", "clr_loader"):

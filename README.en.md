@@ -16,11 +16,13 @@ You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built i
 
 ## Windows system tray
 
-Click **×** to hide the window in the system tray by default. Active recordings and automatic matchmaking capture, if enabled, keep running. Minimize keeps the window on the taskbar. Version 1.0.1 also fixes the old taskbar icon persisting after an upgrade.
+Click **×** to hide the window in the system tray by default. Active recordings and automatic matchmaking capture, if enabled, keep running. Minimize keeps the window on the taskbar.
 
 - Double-click the orange icon near the clock or launch POVForge again to restore the same window. Check the hidden icons under **∧** if needed.
 - Right-click to check the recording status, open the video folder or exit after the current task finishes.
 - To exit with **×**, turn off **Close to the system tray** in general settings. The browser fallback and windows without a working tray keep their previous close behavior.
+
+Version 1.0.1 gives the taskbar a stable application ID. Older shortcuts can still show a cached icon after an incremental update. Subsequent builds update the icon path for standard installer shortcuts and preserve custom icons and launch arguments.
 
 ## What it does
 

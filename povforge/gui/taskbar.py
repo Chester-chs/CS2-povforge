@@ -23,13 +23,16 @@ def _upgrade_shortcut(path: Path, exe: Path) -> None:
     icon, index = link.GetIconLocation()
     expected = exe.parent / "_internal/povforge/gui/static/povforge.ico"
     # SLGP_RAWPATH reads the stored target without resolving or launching it.
-    if (Path(link.GetPath(4)[0]) != exe or link.GetArguments()
-            or Path(icon) != expected or index != 0):
+    if (Path(icon) != expected or index != 0 or link.GetArguments()
+            or Path(link.GetPath(4)[0]) != exe):
         return
     props = link.QueryInterface(propsys.IID_IPropertyStore)
     key = pscon.PKEY_AppUserModel_ID
-    if props.GetValue(key).GetValue():
+    app_id = props.GetValue(key).GetValue()
+    replacement = expected.parent / "brand" / expected.name
+    if app_id not in (None, "", APP_ID) or not replacement.is_file():
         return
+    link.SetIconLocation(str(replacement), 0)
     props.SetValue(key, propsys.PROPVARIANTType(APP_ID, pythoncom.VT_LPWSTR))
     file.Save(str(path), True)
 
