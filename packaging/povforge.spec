@@ -3,6 +3,8 @@
 # differ by more than case: Windows file names ignore case. Run inside packaging:
 #   pyinstaller --noconfirm povforge.spec
 from pathlib import Path
+from runpy import run_path
+from PyInstaller.utils.win32 import versioninfo as vi
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs, copy_metadata
 
 datas = collect_data_files("povforge", includes=["director.js", "player_profiles.json", "gui/static/**/*"])
@@ -36,9 +38,23 @@ a_app = Analysis(["app_main.py"], **common)
 a_cli = Analysis(["cli_main.py"], **common)
 
 app_icon = str(Path(SPECPATH).parent / "povforge/gui/static/povforge.ico")
+# File Explorer, the installer, the CLI and the UI all use the same source.
+version = run_path(str(Path(SPECPATH).parent / "povforge/__init__.py"))["__version__"]
+parts = tuple(map(int, version.split("."))) + (0,)
+
+
+def version_resource(filename):
+    fields = {"FileDescription": "CS2 POVForge", "ProductName": "POVForge", "FileVersion": version,
+              "ProductVersion": version, "OriginalFilename": filename}
+    return vi.VSVersionInfo(
+        ffi=vi.FixedFileInfo(filevers=parts, prodvers=parts, fileType=1, flags=0),
+        kids=[vi.StringFileInfo([vi.StringTable("040904B0", [vi.StringStruct(k, v) for k, v in fields.items()])]),
+              vi.VarFileInfo([vi.VarStruct("Translation", [1033, 1200])])])
+
+
 exe_app = EXE(PYZ(a_app.pure), a_app.scripts, [], exclude_binaries=True, name="PovForge",
-              console=False, icon=app_icon)
+              console=False, icon=app_icon, version=version_resource('PovForge.exe'))
 exe_cli = EXE(PYZ(a_cli.pure), a_cli.scripts, [], exclude_binaries=True, name="povforge-cli",
-              console=True, icon=app_icon)
+              console=True, icon=app_icon, version=version_resource('povforge-cli.exe'))
 
 COLLECT(exe_app, a_app.binaries, a_app.datas, exe_cli, a_cli.binaries, a_cli.datas, name="PovForge")

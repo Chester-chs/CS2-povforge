@@ -142,6 +142,11 @@ def select_views(items, sources: dict, before: float, after: float, motion=None)
             if friendly_only and item.mode in ("kill_events", "kills_deaths"):
                 continue
             raise ValueError(f"Round {item.round} has no first-person events for the selected content mode.")
+        # Group the selected player's live kills before filtering. Count each victim,
+        # including simultaneous kills. A separate death keeps the usual overlap rule.
+        player_kills = [d for d in ds if d.attacker_steamid == item.steamid and d.victim_steamid != item.steamid]
+        continuous = (item.mode in ("kill_events", "kills_deaths")
+                      and len(player_kills) >= cut_rules.CONTINUOUS_KILLS)
         solo = []
         for d in ds:
             if item.mode=='duel' and item.filtered and not item.matches(d):
@@ -154,16 +159,16 @@ def select_views(items, sources: dict, before: float, after: float, motion=None)
                 view = View(item.demo, sid, item.round, a, b, (d.tick,), kills)
                 if item.mode == "duel":
                     views.append(view)
-                elif solo and a <= solo[-1].end_tick:
+                elif solo and (a <= solo[-1].end_tick or (continuous and kills)):
                     prev = solo[-1]
                     solo[-1] = replace(prev, end_tick=max(b, prev.end_tick),
                                        event_ticks=tuple(sorted(set(prev.event_ticks + view.event_ticks))),
                                        kill_ticks=prev.kill_ticks + kills)
                 else:
                     solo.append(view)
-        if item.filtered:
-            matching={d.tick for d in ds if d.attacker_steamid==item.steamid and item.matches(d)}
-            solo=[v for v in solo if matching.intersection(v.kill_ticks)]
+        if item.filtered and solo:
+            matching = {d.tick for d in player_kills if item.matches(d)}
+            solo = [v for v in solo if matching.intersection(v.kill_ticks)]
         if item.mode == "kill_events":
             # After the weapon filter: the cuts belong to the shots that reach the video.
             _finish_kill_views(solo, death, round_stop, data.tickrate)

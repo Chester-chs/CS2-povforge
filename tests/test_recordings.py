@@ -79,6 +79,22 @@ def test_queue_persists_finished_result_and_start_settings_before_clear(tmp_path
     job.state='done';job.on_finish();q.clear_finished()
     row = recordings.list_videos(server.app_dir(),prefs)['items'][0]
     assert row['players']==['Alice'] and row['profile']['fps']==60
+    assert row['profile']['continuous_match'] is True
+
+
+@pytest.mark.parametrize('selection,continuous', [
+    ({}, False), ({'continuous_match': True}, True),
+    ({'rounds': [1], 'continuous_match': True}, False),
+])
+def test_catalog_records_capture_type_without_queue_profile(tmp_path, monkeypatch, selection, continuous):
+    from povforge import recordings
+    monkeypatch.setattr(recordings, 'read_duration', lambda _: 10)
+    video = tmp_path / 'sample.mp4'
+    video.write_bytes(b'video')
+    item = {'result': str(video), 'name': 'A', 'kind': 'match', **selection}
+    recordings.remember(tmp_path, item, {}, 40)
+    row = recordings.list_videos(tmp_path, {})['items'][0]
+    assert row['profile']['continuous_match'] is continuous
 
 
 @pytest.mark.parametrize('known,expected', [

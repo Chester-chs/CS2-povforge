@@ -70,6 +70,16 @@ def test_glass_transparency_is_kept_and_stays_inside_its_range(tmp_path, monkeyp
     assert f'min="0" max="{top}"' in slider, 'the slider and the saved range must agree'
 
 
+def test_sidebar_order_uses_saved_ids_and_appends_new_modes(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path))
+    assert server.load_prefs()['mode_order'] == []
+    server.save_prefs({'mode_order': ['auto', 'auto', None, {}, 'unknown', 'kills']})
+    assert server.load_prefs()['mode_order'] == [
+        'auto', 'kills', 'match', 'kill_events', 'kills_deaths', 'duel', 'coop', 'assistant']
+    server.save_prefs({'mode_order': 'kills'})
+    assert server.load_prefs()['mode_order'] == []
+
+
 def test_http_preferences_and_window_theme_are_validated(tmp_path, monkeypatch):
     monkeypatch.setenv('POVFORGE_STATE', str(tmp_path))
     from povforge.gui import window_chrome
@@ -96,6 +106,18 @@ def test_http_preferences_and_window_theme_are_validated(tmp_path, monkeypatch):
         assert status == 200 and data['font'] == 'simsun' and data['popup_radius'] == 28
         assert data['glass_transparency'] == 55 and server.load_prefs()['glass_transparency'] == 55
         assert server.load_prefs()['font'] == 'simsun'
+        order = list(reversed(server.SIDEBAR_MODES))
+        assert post('/api/prefs', {'mode_order': order})[0] == 200
+        for bad in (None, {}, 'auto', order[1:], order[1:] + ['match'], order[1:] + [[]], order[1:] + ['missing']):
+            assert post('/api/prefs', {'mode_order': bad})[0] == 400
+        def no_space(_prefs):
+            raise OSError("disk full")
+        with monkeypatch.context() as patch:
+            patch.setattr(server, "save_prefs", no_space)
+            assert post('/api/prefs', {'mode_order': []})[0] == 500
+        assert server.load_prefs()['mode_order'] == app.prefs['mode_order'] == order
+        assert post('/api/prefs', {'mode_order': []})[0] == 200
+        assert server.load_prefs()['mode_order'] == []
         assert post('/api/window-theme', {'dark': 'yes'})[0] == 400
         assert calls == []
         assert post('/api/window-theme', {'dark': True}) == (200, {'applied': True})

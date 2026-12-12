@@ -121,12 +121,21 @@ def _ts(seconds: float) -> str:
 
 
 def chapters(plan: Plan, durations: list[float], intro: float = 0.0,
-             titles: dict[int, str] | None = None, intro_title: str = "Intro") -> list[tuple[float, float, str]]:
+             titles: dict[int, str] | None = None, intro_title: str = "Intro",
+             *, actual_start: float | None = None) -> list[tuple[float, float, str]]:
     """(start_s, end_s, title): the intro (if any), then one chapter per round."""
     out, t = [], 0.0
     if intro > 0:
         out.append((0.0, intro, intro_title))
         t = intro
+    if plan.continuous_rounds:
+        start = plan.segments[0].start_tick if actual_start is None else actual_start
+        offsets = [0.0] + [(r.start_tick - start) / plan.tickrate for r in plan.continuous_rounds[1:]]
+        if len(durations) != 1 or offsets[-1] >= durations[0]:
+            raise ValueError("Continuous recording does not contain every round.")
+        for r, a, b in zip(plan.continuous_rounds, offsets, offsets[1:] + durations):
+            out.append((intro + a, intro + b, (titles or {}).get(r.round_number, f"Round {r.round_number}")))
+        return out
     for seg, dur in zip(plan.segments, durations):
         out.append((t, t + dur, (titles or {}).get(seg.round_number, f"Round {seg.round_number}")))
         t += dur
@@ -159,6 +168,14 @@ def compose(plan: Plan, job_dir: Path, clips: list[Path], layers: list[dict[str,
             titles: dict[int, str] | None = None) -> Path:
     fps = bounded_fps(fps)
     size = bounded_size(*(size or (1920, 1080)))
+    actual_start = None
+    if plan.continuous_rounds:
+        from .hlae import actual_starts, check_match_length, clip_id
+        if len(clips) != 1 or len(layers) != 1:
+            raise ValueError("Continuous composition requires one complete take.")
+        take = plan.segments[0]
+        actual_start = actual_starts(job_dir).get(clip_id(take), float(take.start_tick))
+        check_match_length(plan, probe(clips[0], s.ffmpeg), actual_start, fps)
     parts_dir = job_dir / "parts"
     parts_dir.mkdir(parents=True, exist_ok=True)
     height = size[1] if size else 1080
@@ -166,7 +183,7 @@ def compose(plan: Plan, job_dir: Path, clips: list[Path], layers: list[dict[str,
     for i, (clip, lay) in enumerate(zip(clips, layers)):
         out = parts_dir / f"part_{i:03d}.mp4"
         compatible = False
-        if out.exists():
+        if out.exists() and not plan.continuous_rounds:
             try:
                 cached = probe(out, s.ffmpeg)
                 compatible = ((cached.width, cached.height) == size and abs(cached.fps - fps) < 0.01)
@@ -192,7 +209,8 @@ def compose(plan: Plan, job_dir: Path, clips: list[Path], layers: list[dict[str,
     durations = [probe(p, s.ffmpeg).duration for p in parts]
     intro_len = probe(intro, s.ffmpeg).duration if intro else 0.0
     intro_title = "片头" if s.chapter_lang == "zh" else "Intro"
-    _, meta = write_chapter_files(plan, chapters(plan, durations, intro_len, titles, intro_title), job_dir)
+    chapter_rows = chapters(plan, durations, intro_len, titles, intro_title, actual_start=actual_start)
+    _, meta = write_chapter_files(plan, chapter_rows, job_dir)
     final = job_dir / f"{safe_filename(plan.player.name)}_{plan.map_name}_POV.mp4"
     print("Joining parts ...", flush=True)
     subprocess.run([s.ffmpeg, "-y", "-loglevel", "error",
@@ -200,11 +218,19 @@ def compose(plan: Plan, job_dir: Path, clips: list[Path], layers: list[dict[str,
                     "-i", str(meta), "-map_metadata", "1", "-map_chapters", "1",
                     "-c", "copy", "-movflags", "+faststart", str(final)], check=True)
     from . import cut_review, video_index
-    markers=[]
-    for seg in plan.segments[:len(durations)]:
-        markers.append([{'at':0,'kind':'round','round':seg.round_number,'player':plan.player.name,
-                         'map':plan.map_name,'source':Path(plan.demo_path).name}]+
-                       video_index.source_markers(job_dir,plan,seg.round_number))
+    markers = []
+    for seg in plan.continuous_rounds or plan.segments[:len(durations)]:
+        markers.append([{'at': 0, 'kind': 'round', 'round': seg.round_number, 'player': plan.player.name,
+                         'map': plan.map_name, 'source': Path(plan.demo_path).name}] +
+                       video_index.source_markers(job_dir, plan, seg.round_number))
+    if plan.continuous_rounds:
+        check_match_length(plan, probe(final, s.ffmpeg), actual_start, fps, intro_len)
+        # One physical part: chapter boundaries are navigation points, not cuts.
+        for group, (at, _, _) in zip(markers, chapter_rows[-len(markers):]):
+            group[0]['at'] = at - intro_len
+        markers = [[event for group in markers for event in group]]
     cuts = cut_review.joins(([intro_len] if intro else []) + durations, ([[]] if intro else []) + markers)
-    video_index.write(final, video_index.flatten(markers, durations, intro_len), cuts=cuts)
+    indexed = video_index.write(final, video_index.flatten(markers, durations, intro_len), cuts=cuts)
+    if plan.continuous_rounds and not indexed:
+        raise OSError("Could not save the continuous match index.")
     return final

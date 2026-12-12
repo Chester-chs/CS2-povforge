@@ -23,24 +23,33 @@ async function main(){
  info.duels=info.recording_details.events.map(e=>({...e}));
  app.reel.weapons=['awp'];app.recompute();
  assert.strictEqual(app.reel.items.length,1);
- assert.strictEqual(app.reel.items[0].k,2,'round label counts the retained mixed sequence');
- // The one shot left by the filter opens 10s before its first kill (0s) and stays 8s after its last (15s).
- assert.strictEqual(app.reelEstimate.seconds,23);assert.strictEqual(app.reelEstimate.segments,1);
- assert.match(app.weaponSummary(app.reel.items[0]),/AK-47 ×1/);assert.match(app.weaponSummary(app.reel.items[0]),/AWP ×1/);
- assert.strictEqual(app.itemEvents(app.reel.items[0]).length,2);
+ assert.strictEqual(app.reel.items[0].k,3,'round label counts the retained mixed sequence');
+ // A match on the middle kill keeps the whole group from 0s through 8s after its last kill (35s).
+ assert.strictEqual(app.reelEstimate.seconds,43);assert.strictEqual(app.reelEstimate.segments,1);
+ assert.match(app.weaponSummary(app.reel.items[0]),/AK-47 ×2/);assert.match(app.weaponSummary(app.reel.items[0]),/AWP ×1/);
+ assert.strictEqual(app.itemEvents(app.reel.items[0]).length,3);
  let sent;app.post=async(url,body)=>{sent=body;return {queue:{items:[]},state:'idle'}};
  app.fx={kill_counter:true};await app.startReel(false);
  assert.deepStrictEqual(Array.from(sent.items[0].weapons),['awp']);
  assert.strictEqual(sent.effects.kill_counter,true);
  assert.match(fs.readFileSync(require('path').join(require('path').dirname(process.argv[2]),'index.html'),'utf8'),/x-model="fx.kill_counter"/);
  app.reel.weapons=['deagle'];app.recompute();assert.strictEqual(app.reel.items.length,0);
- // Two shots: 0s to 17s (cut 2s after the kill at 15s), and 30s to 43s (the last one stays 8s).
- app.reel.weapons=[];app.recompute();assert.strictEqual(app.reelEstimate.seconds,30);
+ app.reel.weapons=[];app.recompute();assert.strictEqual(app.reelEstimate.seconds,43);
  const death={round:1,time:40,tick:400,attacker:'b',victim:'a',weapon:'awp',pov:true};
  info.recording_details.events.push(death);
- assert.strictEqual(app.reelEstimate.seconds,27.5,'dying inside the last 8s ends the video half a second after the fall');
- death.time=45;death.tick=450;assert.strictEqual(app.reelEstimate.seconds,32.5,'a death up to 2s after the planned cut is still shown');
- death.time=45.1;death.tick=451;assert.strictEqual(app.reelEstimate.seconds,30);
+ assert.strictEqual(app.reelEstimate.seconds,40.5,'dying inside the last 8s ends the video half a second after the fall');
+ death.time=45;death.tick=450;assert.strictEqual(app.reelEstimate.seconds,45.5,'a death up to 2s after the planned cut is still shown');
+ death.time=45.1;death.tick=451;assert.strictEqual(app.reelEstimate.seconds,43);
+ app.reel.content='kills_deaths';app.recompute();
+ assert.strictEqual(app.reelEstimate.segments,2,'a distant death stays separate from the three kills');
+ assert.strictEqual(app.reelEstimate.seconds,46);
+ app.reel.weapons=['awp'];app.recompute();
+ assert.strictEqual(app.reelEstimate.segments,1,'the distant death alone cannot pass the weapon filter');
+ assert.strictEqual(app.reelEstimate.seconds,38);
+ const middle=info.recording_details.events[1];
+ app.reel.weapons=[];middle.teamkill=true;app.recompute();
+ assert.strictEqual(app.reelEstimate.segments,3,'a team kill and a death cannot turn two kills into a triple');
+ middle.teamkill=false;
  // The highlight reel opens with the round, 10s before the first kill, and ends 3s after the last (38s).
  app.reel.weapons=['awp'];app.reel.content='kills';app.recompute();assert.strictEqual(app.reelEstimate.seconds,38);
  const previous=app.reel.items[0];

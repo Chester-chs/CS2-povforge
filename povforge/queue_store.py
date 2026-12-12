@@ -31,6 +31,8 @@ def load(path):
                 raise ValueError('Invalid task type or state.')
             if 'trial' in item and type(item['trial']) is not bool:
                 raise ValueError('Invalid trial flag.')
+            if 'continuous_match' in item and type(item['continuous_match']) is not bool:
+                raise ValueError('Invalid match capture flag.')
             for key in ('name','path','steamid','map','result','error'):
                 if not isinstance(item.get(key,''),str) or len(item.get(key,''))>8192:
                     raise ValueError('Invalid task text.')

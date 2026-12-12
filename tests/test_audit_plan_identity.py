@@ -26,6 +26,33 @@ def fake_parser(monkeypatch):
     monkeypatch.setattr(pipeline, "plan_segments", lambda *_args, **_kwargs: [Segment(1, 64, 192, "round_end")])
 
 
+def test_whole_match_is_opt_in_and_separate_from_round_jobs(tmp_path, monkeypatch):
+    from povforge.model import Round
+
+    fake_parser(monkeypatch)
+    cfg = Config(output_dir=tmp_path / "output")
+    source = tmp_path / "match.dem"
+    source.write_bytes(b"demo")
+    demo = pipeline.load_demo(source)
+    demo.rounds = [Round(1, 64, 140)]
+    demo.round_starts = [1, 16]
+    monkeypatch.setattr(pipeline, "load_demo", lambda _: demo)
+    old, old_job = pipeline.make_plan(cfg, source, "111")
+    assert not cfg.record.continuous_match and not old.continuous_rounds
+    cfg.record.continuous_match = True
+    plan, job = pipeline.make_plan(cfg, source, "111")
+    assert old_job != job and plan.segments == [Segment(1, 16, 200, "continuous")]
+    assert pipeline.make_plan(cfg, source, "111") == (plan, job)
+    assert pipeline.load_plan(old_job) == old
+    pipeline.hlae.prepare_quality_cache(job, cfg.record)
+    (job / "source.json").unlink()
+    assert pipeline.whole_match_job(cfg, source, "111") is None
+    for opts in ({"rounds": {1}}, {"job_suffix": "trial"}, {"event_ticks": [80]},
+                 {"capture_bounds": (80, 120)}, {"trim_to_kills": (2, 2)}):
+        partial, partial_job = pipeline.make_plan(cfg, source, "111", **opts)
+        assert not partial.continuous_rounds and partial_job != job
+
+
 @pytest.mark.parametrize("changed", ["directory", "player", "demo-revision", "plan-options"])
 def test_different_source_cannot_reuse_previous_job_or_clips(tmp_path, monkeypatch, changed):
     fake_parser(monkeypatch)

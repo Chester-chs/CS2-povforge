@@ -63,6 +63,7 @@ class RecordSettings:
     fit: str = "stretch"          # stretch | pad
     look_commands: list = field(default_factory=list)
     native_radar: bool = True     # Accepted in older TOML files; every new take includes CS2's radar.
+    continuous_match: bool = False  # Opt in only for a newly planned whole match.
 
     def limit_output(self) -> None:
         from .media import bounded_size, bounded_fps
@@ -112,7 +113,7 @@ def for_player(s: RecordSettings, steamid: str, crosshair_code: str = "") -> Rec
 
 # --- finding things -------------------------------------------------------------
 
-def quality_key(settings: RecordSettings, *, placeholder: bool = False) -> dict:
+def quality_key(settings: RecordSettings, *, placeholder: bool = False, match: Plan | None = None) -> dict:
     """Picture settings and capture method required to reuse this take."""
     key = {"width": settings.width, "height": settings.height, "fps": settings.fps}
     if placeholder:
@@ -122,21 +123,34 @@ def quality_key(settings: RecordSettings, *, placeholder: bool = False) -> dict:
     if settings.game_width or settings.look_commands or settings.player_look:
         key["look"] = {"game": list(game_size(settings)), "fit": settings.fit,
                        "commands": list(settings.look_commands), "player_look": settings.player_look}
+    if match is not None:
+        # A continuous take has an independent camera schedule, even when its
+        # first round, demo and player match an earlier single-round recording.
+        # Planning may be followed by a separate CLI 'record' or 'compose'
+        # invocation. In both cases the saved plan determines the mode.
+        capture = asdict(settings)
+        capture.pop("continuous_match")
+        identity = [match.to_dict(), capture, _MUX_VERSION]
+        digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode("utf-8"))
+        digest.update(Path(__file__).with_name("director.js").read_bytes())
+        key["continuous"] = digest.hexdigest()
     return key
 
 
-def quality_matches(job: Path, settings: RecordSettings, *, placeholder: bool = False) -> bool:
+def quality_matches(job: Path, settings: RecordSettings, *, placeholder: bool = False,
+                    match: Plan | None = None) -> bool:
     try:
         previous = json.loads((job / "record-quality.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return previous == quality_key(settings, placeholder=placeholder)
+    return previous == quality_key(settings, placeholder=placeholder, match=match)
 
 
-def prepare_quality_cache(job: Path, settings: RecordSettings, *, placeholder: bool = False) -> None:
+def prepare_quality_cache(job: Path, settings: RecordSettings, *, placeholder: bool = False,
+                          match: Plan | None = None) -> None:
     """Keep analysis, but move incompatible takes aside before a new recording."""
     job.mkdir(parents=True, exist_ok=True)
-    if not quality_matches(job, settings, placeholder=placeholder):
+    if not quality_matches(job, settings, placeholder=placeholder, match=match):
         archive = job / "previous-quality" / str(time.time_ns())
         if job.resolve() not in archive.resolve().parents:
             raise ValueError("Recording archive path escapes the job folder")
@@ -150,7 +164,7 @@ def prepare_quality_cache(job: Path, settings: RecordSettings, *, placeholder: b
                 source.replace(archive / name)
     metadata = job / "record-quality.json"
     temp = metadata.with_suffix(".tmp")
-    temp.write_text(json.dumps(quality_key(settings, placeholder=placeholder)), encoding="utf-8")
+    temp.write_text(json.dumps(quality_key(settings, placeholder=placeholder, match=match)), encoding="utf-8")
     temp.replace(metadata)
 
 def find_hlae(s: RecordSettings) -> Path:
@@ -392,15 +406,21 @@ def build_job(plan: Plan, segments: list[Segment], raw_dir: Path, s: RecordSetti
     setup = setup_commands(s)
     if not segments and shots and all("death" in shot for shot in shots):
         setup.append(f"r_spectator_flashbang_opacity {VICTIM_FLASH_OPACITY:g}")
+    clips = [{"id": clip_id(sg), "start": sg.start_tick, "end": sg.end_tick} for sg in segments]
+    if segments and plan.continuous_rounds:
+        if segments != plan.segments or len(clips) != 1:
+            raise ValueError("The whole match must be recorded as a single take.")
+        clips[0]["rounds"] = [asdict(r) for r in plan.continuous_rounds]
+        clips[0]["startTolerance"] = math.ceil(2 * plan.tickrate / s.fps)
     return {
         "player": plan.player.name,
         "steamid": plan.player.steamid,
         "demo": fwd(plan.demo_path),
         "outDir": fwd(raw_dir),
         "tickrate": plan.tickrate,
-        "clips": [{"id": clip_id(sg), "start": sg.start_tick, "end": sg.end_tick} for sg in segments]
-                 + shots,
-        "prerollTicks": int(round(s.preroll_seconds * plan.tickrate)),
+        "clips": clips + shots,
+        "prerollTicks": int(round((max(1, s.preroll_seconds) if plan.continuous_rounds
+                                    else s.preroll_seconds) * plan.tickrate)),
         "specMode": s.spec_mode,
         "setup": setup,
         "captureHud": _capture_hud(s),
@@ -590,6 +610,34 @@ def _check_recording_processes() -> None:
             "(CS2 closes after a few seconds). Quit it completely (tray icon -> Exit), then run again.")
 
 
+def check_match_length(plan: Plan, info, start: float, fps: float, intro: float = 0.0) -> None:
+    """Check the video frames as well as the container (audio can outlast video)."""
+    seg = plan.segments[0]
+    if not seg.start_tick <= start <= seg.start_tick + math.ceil(2 * plan.tickrate / fps):
+        raise ValueError("Continuous recording missed the first round start.")
+    expected = intro + (seg.end_tick - start) / plan.tickrate
+    tolerance = max(0.1, 2 / fps)
+    if (not math.isfinite(info.duration) or info.duration + tolerance < expected
+            or not math.isfinite(info.fps) or info.fps <= 0
+            or info.frames / info.fps + tolerance < expected):
+        raise ValueError("Continuous recording does not cover the entire match.")
+
+
+def check_match_clip(job: Path, plan: Plan, path: Path, ffmpeg: str, fps: float) -> None:
+    """A cached filename alone cannot establish that the camera reached the last tick."""
+    from .media import probe
+    seg = plan.segments[0]
+    cid = clip_id(seg)
+    log = job / "cs2_console.log"
+    events = read_console_log(log).get(cid, {})
+    start = events.get("START")
+    if (start is None or actual_starts(job).get(cid) != start or events.get("END", -1) < seg.end_tick
+            or not re.search(rf"\[povforge\] END {re.escape(cid)} tick=[\d.]+ why=end_tick\b",
+                             log.read_text(encoding="utf-8", errors="replace"))):
+        raise ValueError("Missing confirmed match start or end.")
+    check_match_length(plan, probe(path, ffmpeg), start, fps)
+
+
 def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
            *, extra_shots: list[dict] | None = None, shots_only: bool = False,
            movie: MovieSession | None = None) -> list[Path]:
@@ -620,7 +668,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     if movie is None and (s.player_look or s.looks):
         code = demo_crosshair(plan.demo_path, plan.player.steamid) if s.player_look else ""
         s = for_player(s, plan.player.steamid, code)
-    prepare_quality_cache(job_dir, s)
+    prepare_quality_cache(job_dir, s, match=plan if plan.continuous_rounds else None)
     clips_dir = job_dir / "clips"
     raw_dir = job_dir / "raw"
     clips_dir.mkdir(parents=True, exist_ok=True)
@@ -636,6 +684,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         demo = Path(plan.demo_path)
         stat = demo.stat()
         capture_settings = asdict(s)
+        capture_settings.pop("continuous_match")  # never changes an isolated camera shot
         identity = {"demo": str(demo.resolve()), "size": stat.st_size, "mtime": stat.st_mtime_ns,
                     "tickrate": plan.tickrate, "settings": capture_settings, "mux_version": _MUX_VERSION,
                     "director": hashlib.sha256(Path(__file__).with_name("director.js").read_bytes()).hexdigest()}
@@ -676,6 +725,8 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     def main_deaths() -> dict[str, int]:
         # Older jobs rebuild this index from the demo. Reusing a complete clip
         # or collecting a normal end_tick take does not require the index.
+        if plan.continuous_rounds:
+            return {}  # deaths change the camera policy; they never end the take
         from .pipeline import victim_rounds
         rounds = victim_rounds(job_dir, plan)
         deaths = {}
@@ -706,6 +757,12 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             starts_file.write_text(json.dumps(starts, indent=2), encoding="utf-8")
         for seg, out in ([] if shots_only else zip(plan.segments, clips)):
             cid = clip_id(seg)
+            if plan.continuous_rounds and out.exists():
+                try:
+                    check_match_clip(job_dir, plan, out, ffmpeg, s.fps)
+                except (ValueError, KeyError, IndexError, RuntimeError, subprocess.SubprocessError) as e:
+                    out.replace(out.with_suffix(f".incomplete-{time.time_ns()}.mp4"))
+                    _log(f"Ignored incomplete continuous take ({e}).")
             if cid in failed:
                 continue  # never turn a failed camera take into a resumable ordinary clip
             take = latest_take(raw_dir, cid)
@@ -729,6 +786,10 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                         raise ValueError("no complete START/END for the planned interval")
                     video = next(v for v in take.rglob("video.*") if v.stat().st_size > 0)
                     info = probe(video, ffmpeg)
+                    if plan.continuous_rounds:
+                        if completed[1] != "end_tick":
+                            raise ValueError("Continuous recording stopped before a confirmed match end.")
+                        check_match_length(plan, info, start, s.fps)
                     expected = (end - start) / plan.tickrate
                     tolerance = max(0.1, 2 / s.fps)
                     if (info.width <= 0 or info.height <= 0 or info.frames <= 0
@@ -754,6 +815,8 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                     mux_take(take, out, ffmpeg, s)
                     starts[cid] = start
                     starts_file.write_text(json.dumps(starts, indent=2), encoding="utf-8")
+                    if plan.continuous_rounds:
+                        check_match_clip(job_dir, plan, out, ffmpeg, s.fps)
             if out.exists():
                 # the clip holds the same picture: the raw take is no longer needed
                 shutil.rmtree(raw_dir / clip_id(seg), ignore_errors=True)

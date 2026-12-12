@@ -1,6 +1,7 @@
 """Turn rounds and deaths into the list of clips to record.
 
-Rules (one clip per round):
+The optional continuous mode uses a single take and a separate round index.
+The shortened mode uses one clip per round:
   * a clip starts when freeze time ends, so buy time, timeouts and halftime
     are never recorded;
   * it stops a moment after the followed player dies, so we jump straight to
@@ -14,7 +15,7 @@ import bisect
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
-from .model import Death, Round, Segment
+from .model import Death, MatchRound, Round, Segment
 
 
 @dataclass
@@ -123,3 +124,39 @@ def plan_segments(
             continue
         segments.append(Segment(r.number, start, end, why))
     return segments
+
+
+def match_round_starts(demo) -> list[int]:
+    """Pair each *played* freeze end with the most recent round_start, excluding warmup."""
+    starts = sorted(getattr(demo, "round_starts", ()))
+    result = []
+    previous = -1
+    for r in demo.rounds:
+        i = bisect.bisect_right(starts, r.freeze_end_tick) - 1
+        # Older demos may have only an announcement for the first round.
+        # Without either event, don't guess where the warmup ended.
+        announcement = getattr(demo, "match_start", 0)
+        if i >= 0 and starts[i] > previous:
+            result.append(starts[i])
+        elif not result and 0 < announcement <= r.freeze_end_tick:
+            result.append(announcement)
+        else:
+            result.append(r.freeze_end_tick)
+        previous = r.end_tick
+    return result
+
+
+def continuous_match(demo, steamid: str) -> tuple[list[Segment], list[MatchRound]]:
+    """One physical recording, with a separate logical index so deaths never split it."""
+    starts = match_round_starts(demo)
+    if not starts or demo.tickrate <= 0 or starts[-1] >= demo.last_tick:
+        raise ValueError("No playable match in this demo.")
+    deaths = sorted(d.tick for d in demo.deaths if d.victim_steamid == steamid)
+    chapters = []
+    for r, start, stop in zip(demo.rounds, starts, starts[1:] + [demo.last_tick]):
+        if not start <= r.freeze_end_tick < stop:
+            raise ValueError(f"Invalid round start for round {r.number}.")
+        i = bisect.bisect_left(deaths, start)
+        death = deaths[i] if i < len(deaths) and deaths[i] < stop else None
+        chapters.append(MatchRound(r.number, start, r.freeze_end_tick, min(r.end_tick, stop), death))
+    return [Segment(chapters[0].round_number, starts[0], demo.last_tick, "continuous")], chapters

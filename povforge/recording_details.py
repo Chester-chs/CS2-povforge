@@ -1,9 +1,9 @@
 """Small reusable event and timing index for recording selection, not capture."""
 from .demo import event_round_end
-from .planner import plan_segments
+from .planner import match_round_starts, plan_segments
 from .reel_events import first_person_kills
 
-VERSION = 4      # v4 adds the kill traits (model.KILL_TRAITS)
+VERSION = 5      # v5 indexes the uncut match separately from each player's shortened rounds.
 
 
 def build(demo):
@@ -26,4 +26,7 @@ def build(demo):
         segments = plan_segments(demo.rounds, demo.deaths, p.steamid, demo.tickrate, demo.last_tick)
         by_round = {s.round_number: s.duration_seconds(demo.tickrate) for s in segments}
         seconds[p.steamid] = [by_round.get(r.number, 0) for r in demo.rounds]
-    return {'version': VERSION, 'rounds': rounds, 'events': events, 'seconds': seconds}
+    starts = match_round_starts(demo)
+    continuous = max(0, demo.last_tick - starts[0]) / demo.tickrate if starts else 0.0
+    return {'version': VERSION, 'rounds': rounds, 'events': events, 'seconds': seconds,
+            'continuous_seconds': continuous}

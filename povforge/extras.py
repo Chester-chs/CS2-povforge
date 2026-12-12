@@ -124,15 +124,17 @@ def make_cover(cfg: Config, job: Path, plan: Plan, clips: list[Path], out: Path,
     k = H / 1080
     s = cfg.compose
     # background: a clean game frame from the player's best round, just before its last kill
-    best = max(plan.segments, key=lambda sg: hl[sg.round_number].score if sg.round_number in hl else 0,
+    rounds = plan.continuous_rounds or plan.segments
+    best = max(rounds, key=lambda sg: hl[sg.round_number].score if sg.round_number in hl else 0,
                default=None)
     frame = job / "cover_bg.png"
     if best is not None and clips:
-        i = plan.segments.index(best)
+        i = 0 if plan.continuous_rounds else plan.segments.index(best)
+        take = plan.segments[i]
         kf = job / "kills.json"
         kills = [int(t) for t, _ in json.loads(kf.read_text())] if kf.exists() else []
         in_round = [t for t in kills if best.start_tick <= t <= best.end_tick]
-        start = actual_starts(job).get(clip_id(best), float(best.start_tick))
+        start = actual_starts(job).get(clip_id(take), float(take.start_tick))
         at = max(0.5, ((in_round[-1] if in_round else best.start_tick + 5 * plan.tickrate) - start)
                  / plan.tickrate - 0.4)
         subprocess.run([s.ffmpeg, "-y", "-loglevel", "error", "-ss", f"{at:.2f}", "-i", str(clips[i]),
@@ -171,13 +173,13 @@ def make_cover(cfg: Config, job: Path, plan: Plan, clips: list[Path], out: Path,
     if date:
         line.append(date)
     d.text((x, int(440 * k)), "   ".join(line), font=font(52 * k, cjk=True), fill=dim, anchor="ls")
-    whole = len({sg.round_number for sg in plan.segments}) >= len(hl)
+    whole = len({sg.round_number for sg in rounds}) >= len(hl)
     if me and whole:
         kd = f"{me['kills']} / {me['deaths']} / {me['assists']}"
         d.text((x, int(560 * k)), kd, font=font(110 * k), fill=white, anchor="ls")
         d.text((x, int(615 * k)), "K / D / A" if lang != "zh" else "击杀 / 死亡 / 助攻", font=font(36 * k, cjk=True),
                fill=dim, anchor="ls")
-    tags = [highlights.describe(hl[sg.round_number], lang) for sg in plan.segments if sg.round_number in hl]
+    tags = [highlights.describe(hl[sg.round_number], lang) for sg in rounds if sg.round_number in hl]
     tags = [t for t in tags if t]
     top = sorted({t for t in tags}, key=lambda t: ("ACE" not in t, "四杀" not in t and "4K" not in t, t))[:3]
     y = int(760 * k)
@@ -198,7 +200,7 @@ def make_upload_kit(cfg: Config, job: Path, plan: Plan, clips: list[Path], final
     meta = json.loads((job / "meta.json").read_text(encoding="utf-8")) if (job / "meta.json").exists() else {}
     me, teams = _player_stats(meta, plan.player.steamid)
     score = _score_line(teams, plan.player.steamid)
-    recorded = {sg.round_number for sg in plan.segments}   # only what's in this video
+    recorded = {sg.round_number for sg in (plan.continuous_rounds or plan.segments)}
     whole = len(recorded) >= len(hl)                         # the whole match, or a few rounds
     top = sorted((h for n, h in hl.items() if n in recorded), key=lambda h: -h.score)
     star = ""

@@ -54,10 +54,19 @@ def _read(root):
         return []
 
 
-def signature(prefs, mode):
-    return {'fps': prefs.get('record_fps', 60), 'mode': mode,
-            'native_radar': True,
-            'keyboard': bool(prefs.get('keyboard')) if mode == 'match' else False}
+def continuous_task(item):
+    """A sample retains the selection's flag, but is itself a short recording."""
+    return (item.get('kind', 'match') == 'match' and item.get('continuous_match') is True
+            and not item.get('rounds') and not item.get('trial'))
+
+
+def signature(prefs, mode, *, item=None):
+    profile = {'fps': prefs.get('record_fps', 60), 'mode': mode,
+               'native_radar': True,
+               'keyboard': bool(prefs.get('keyboard')) if mode == 'match' else False}
+    if mode == 'match':
+        profile['continuous_match'] = continuous_task(item or {})
+    return profile
 
 
 def _store_row(root, row):
@@ -102,7 +111,8 @@ def remember(root, item, prefs, elapsed):
         players = list(dict.fromkeys(players)) if players else [item.get('name', '')]
         row = {'path': str(video), 'name': item.get('name') or video.stem, 'players': players,
             'maps': item.get('maps', [item.get('map') or '']), 'mode': mode, 'mtime': st.st_mtime, 'size': st.st_size,
-            'duration': read_duration(video), 'elapsed': max(0, elapsed), 'profile': item.get('_record_profile') or signature(prefs, mode),
+            'duration': read_duration(video), 'elapsed': max(0, elapsed),
+            'profile': item.get('_record_profile') or signature(prefs, mode, item=item),
             'created': time.time()}
         if prefs.get('output'):
             row['index_work'] = str(Path(prefs['output']).resolve() / '工作文件')

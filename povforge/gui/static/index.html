@@ -30,7 +30,7 @@
 <div id="icons" hidden></div>
 <header class="window-caption" data-window-titlebar>
   <div class="window-drag" data-window-drag>
-    <img src="/static/title-mark.png" width="24" height="21" alt="" draggable="false">
+    <img src="/static/title-mark.png" width="22" height="22" alt="" draggable="false">
     <span class="window-wordmark">POVForge</span>
   </div>
   <div class="window-buttons" role="group" aria-label="窗口控件">
@@ -93,22 +93,27 @@
     <svg><use href="#i-chevron-right"/></svg>
   </button>
 
-  <nav class="modes" role="tablist" :aria-label="t('modesLabel')">
-    <button role="tab" :aria-selected="!page && !settingsOpen && !videosOpen && !reelOpen" @click="openMatchMode()">
-      <svg><use href="#i-film"/></svg><span x-text="t('modeMatch')"></span>
-    </button>
-    <template x-for="mode in reelModes" :key="mode.value">
-      <button role="tab" :aria-selected="!page && !settingsOpen && !videosOpen && reelOpen && reel.content === mode.value" @click="openReel(false, mode.value)">
-        <svg><use :href="'#i-' + mode.icon"/></svg><span x-text="t(mode.label)"></span>
-      </button>
+  <nav class="modes" x-ref="modeList" role="tablist" aria-orientation="vertical" :aria-label="t('modesLabel')">
+    <template x-for="mode in sidebarModes" :key="mode.value">
+      <div class="mode-row" role="presentation" :data-mode="mode.value" :data-order-path="mode.value">
+        <button type="button" role="tab" :data-mode="mode.value" :aria-selected="activeMode === mode.value"
+                :class="{'auto-tab':mode.value === 'auto', on:mode.value === 'auto' && auto?.enabled, 'assistant-tab':mode.value === 'assistant'}"
+                :tabindex="modeTabStop === mode.value ? 0 : -1"
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" :aria-description="modeDescription(mode.value)"
+                @click="openMode(mode.value)" @keydown="modeKey($event,mode.value)">
+          <svg aria-hidden="true"><use :href="'#i-' + mode.icon"/></svg><span x-text="t(mode.label)"></span>
+          <template x-if="mode.value === 'auto'"><i class="auto-dot" aria-hidden="true" :title="autoStatusText"></i></template>
+          <template x-if="mode.value === 'assistant'"><i class="busy-dot" aria-hidden="true" x-show="assistantChat.busy" x-cloak></i></template>
+        </button>
+        <span class="mode-grip" aria-hidden="true" :title="t('moveMode')"
+              @pointerdown.prevent="startDemoDrag($event,mode.value,'sidebar')" @pointermove="trackDemoDrag($event)"
+              @pointerup="finishDemoDrag($event)" @pointercancel="cancelDemoDrag($event)" @lostpointercapture="cancelDemoDrag($event)">
+          <svg><use href="#i-grip-vertical"/></svg>
+        </span>
+      </div>
     </template>
-    <button role="tab" class="auto-tab" :class="{ on: auto?.enabled }" :aria-selected="page === 'auto'" @click="openAuto()">
-      <svg><use href="#i-download"/></svg><span x-text="t('settingsAuto')"></span><i class="auto-dot" aria-hidden="true" :title="autoStatusText"></i>
-    </button>
-    <button role="tab" class="assistant-tab" :aria-selected="page === 'assistant'" @click="openAssistant()">
-      <svg><use href="#i-message-circle"/></svg><span x-text="t('assistantNav')"></span><i class="busy-dot" aria-hidden="true" x-show="assistantChat.busy" x-cloak></i>
-    </button>
   </nav>
+  <span class="mode-announcement" role="status" aria-atomic="true" x-text="modeAnnouncement"></span>
   <div class="side-scroll">
     <div class="video-navigation">
       <div class="videos-nav-row">
@@ -142,7 +147,7 @@
           <li class="q-row" :class="it.state">
             <button class="side-row" :aria-selected="showRun && (viewId === it.id || (!viewId && job.item === it.id))" @click="openItem(it)">
               <span class="q-ic">
-                <svg class="ring" x-show="it.state === 'running'" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle class="ring-fill" cx="10" cy="10" r="8" :style="'stroke-dashoffset:' + (50.3 * (1 - progressPct / 100))"/></svg>
+                <svg class="ring" :class="{'continuous': recordingContinuous}" x-show="it.state === 'running'" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle class="ring-fill" cx="10" cy="10" r="8" :style="'stroke-dashoffset:' + (recordingContinuous ? 33.5 : 50.3 * (1 - progressPct / 100))"/></svg>
                 <svg x-show="it.state === 'queued'"><use href="#i-clock"/></svg>
                 <svg x-show="it.state === 'done'"><use href="#i-circle-check"/></svg>
                 <svg x-show="it.state === 'error'"><use href="#i-circle-alert"/></svg>
@@ -150,7 +155,7 @@
               </span>
               <span class="row-text">
                 <b x-text="(it.trial ? (lang==='zh'?'试录 · ':'Sample · ') : '') + it.name"></b>
-                <small x-text="it.state === 'running' ? progressPct + '%  ' + (it.map || '') : it.kind === 'reel' ? [it.map, it.state === 'queued' ? '' : t('st_' + it.state)].filter(Boolean).join('  ') : [it.map, it.rounds.length ? t('nRounds', { n: it.rounds.length }) : t('wholeMatch'), it.state === 'queued' ? '' : t('st_' + it.state)].filter(Boolean).join('  ')"></small>
+                <small x-text="it.state === 'running' ? (recordingContinuous ? clock(job.elapsed) : progressPct + '%') + '  ' + (it.map || '') : it.kind === 'reel' ? [it.map, it.state === 'queued' ? '' : t('st_' + it.state)].filter(Boolean).join('  ') : [it.map, matchKindLabel(it), it.state === 'queued' ? '' : t('st_' + it.state)].filter(Boolean).join('  ')"></small>
               </span>
             </button>
             <span class="q-act">
@@ -172,6 +177,11 @@
       <button class="update-pill" x-show="update" x-cloak @click="openUpdate(false)" x-text="t('updateAvail', { v: update?.version })"></button>
       <button class="link small" x-show="!update" @click="openUpdate(true)" x-text="t('checkUpdate')"></button>
     </div>
+    <template x-if="modeOrder.length">
+      <button type="button" class="icon-btn reset-mode-order" @click="resetModeOrder()" :title="t('resetModeOrder')" :aria-label="t('resetModeOrder')">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
+      </button>
+    </template>
     <button class="icon-btn" @click="openSettings()" :title="t('settings')" :aria-label="t('settings')"><svg><use href="#i-settings"/></svg></button>
   </footer>
 </nav>
@@ -247,6 +257,14 @@
       <section class="match-batch" x-ref="batchOptions">
         <h2 class="group-title" x-text="t('demoCount',{n:matchBatch.sources.length})"></h2>
         <p class="hint" x-text="t('batchPick')"></p>
+        <div class="group-title with-control">
+          <h3 x-text="t('roundsTitle')"></h3>
+          <div class="segmented" role="radiogroup" :aria-label="t('roundsTitle')">
+            <button role="radio" :aria-checked="!matchBatch.skipWaiting" :disabled="batchSubmitting" @click="matchBatch.skipWaiting = false" x-text="t('wholeMatch')"></button>
+            <button role="radio" :aria-checked="!!matchBatch.skipWaiting" :disabled="batchSubmitting" @click="matchBatch.skipWaiting = true" x-text="t('skipWaiting')"></button>
+          </div>
+        </div>
+        <p class="hint" x-text="t(matchBatch.skipWaiting ? 'skipWaitingHelp' : 'continuousHelp')"></p>
         <div class="group workspace-sheet">
           <label class="row" x-show="matchBatch.sources.length > 1">
             <span class="row-main" x-text="t('batchCommon')"></span>
@@ -426,10 +444,12 @@
         <div class="group-title with-control">
           <h3 x-text="t('roundsTitle')"></h3>
           <div class="segmented" role="radiogroup" :aria-label="t('roundsTitle')">
-            <button role="radio" :aria-checked="!customRounds" @click="setCustom(false)" x-text="t('wholeMatch')"></button>
+            <button role="radio" :aria-checked="!customRounds && !skipWaiting" @click="setCustom(false)" x-text="t('wholeMatch')"></button>
+            <button role="radio" :aria-checked="!customRounds && skipWaiting" @click="setCustom(false,true)" x-text="t('skipWaiting')"></button>
             <button role="radio" :aria-checked="customRounds" @click="setCustom(true)" x-text="t('someRounds')"></button>
           </div>
         </div>
+        <p class="hint" x-show="!customRounds" x-text="t(skipWaiting ? 'skipWaitingHelp' : 'continuousHelp')"></p>
         <div class="group pad" x-show="customRounds">
           <div class="rounds-top">
             <p class="muted" x-text="t('roundsHelp')"></p>
@@ -485,7 +505,7 @@
     <div class="toolbar glass-surface" x-show="player">
       <div class="who">
         <b x-text="player?.name"></b>
-        <small x-text="customRounds ? t('nRounds', { n: chosenRounds.length }) : t('wholeMatch')"></small>
+        <small x-text="customRounds ? t('nRounds', { n: chosenRounds.length }) : t(skipWaiting ? 'skipWaiting' : 'wholeMatch')"></small>
       </div>
       <p class="why-not" x-show="!canStart" x-text="whyNot"></p>
       <button class="btn reel-btn" @click="openReel(true)"><svg><use href="#i-sparkles"/></svg><span x-text="t('makeReel')"></span></button>
@@ -986,11 +1006,11 @@
       <div>
         <div class="group pad progress-group">
           <div class="progress-top">
-            <b x-text="t('stage_' + (job.stage || 'read'))"></b>
-            <span class="num"><span x-text="progressPct + '%'"></span>  <span class="muted" x-text="clock(job.elapsed)"></span></span>
+            <b x-text="recordingContinuous ? t('stage_continuous') : t('stage_' + (job.stage || 'read'))"></b>
+            <span class="num"><span x-text="recordingContinuous ? t('elapsed') : progressPct + '%'"></span>  <span class="muted" x-text="clock(job.elapsed)"></span></span>
           </div>
-          <span class="bar big" role="progressbar" :aria-valuenow="progressPct" aria-valuemin="0" aria-valuemax="100"><span :style="'width:' + progressPct + '%'"></span></span>
-          <div class="rounds mini" x-show="job.kind !== 'reel'">
+          <span class="bar big" :class="{'continuous': recordingContinuous}" role="progressbar" :aria-label="stageLabel(job.stage || 'read')" :aria-valuenow="progressPct" aria-valuemin="0" aria-valuemax="100"><span :style="recordingContinuous ? 'width:36%' : 'width:' + progressPct + '%'"></span></span>
+          <div class="rounds mini" x-show="job.kind !== 'reel' && !job.continuous_match">
             <template x-for="r in runRounds" :key="r">
               <span class="round" :aria-pressed="roundDone(r)" x-text="r"></span>
             </template>
@@ -1004,7 +1024,7 @@
                 <span class="spinner small" x-show="stageClass(s) === 'now'"></span>
               </span>
               <span class="row-main"><b x-text="stageLabel(s)"></b></span>
-              <span class="num muted" x-show="stageClass(s) === 'now' && job.step[1]" x-text="job.step[0] + ' / ' + job.step[1]"></span>
+              <span class="num muted" x-show="stageClass(s) === 'now' && job.step[1] && !recordingContinuous" x-text="job.step[0] + ' / ' + job.step[1]"></span>
             </li>
           </template>
         </ul>

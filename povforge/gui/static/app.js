@@ -16,13 +16,14 @@ document.addEventListener("alpine:init", () => {
     version: "", lang: "zh", prefs: {}, setup: {}, job: { state: "idle", lines: [], recorded: [], planned: [], step: [0, 0] },
     demos: [], demosLoaded: false, offline: false, failures: 0, demo: null, inspecting: false, inspectError: "", upgradingDemo: "",
     updateOpen: false, updatingAway: false, upd: { state: "idle" },
-    player: null, chosenRounds: [], lastRun: null, setupOpen: false, customRounds: false, lastPath: "",
+    player: null, chosenRounds: [], lastRun: null, setupOpen: false, customRounds: false, skipWaiting: false, lastPath: "",
     libraryOpen: true, libraryQuery: "", booted: false, inspectRequest: 0, libraryRequest: 0, libraryError: "",
     libraryRefreshing: false, libraryIssues: [], demoAliases: {}, matchSelectionLimit: 20,
     // What a cut contains. /api/state sends the values the recording side uses (povforge/cut_rules.py);
     // this copy only serves until that answer arrives, and a test keeps it equal to them.
-    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "round_lead": 10, "lead_search": 3, "last_tail": 8, "highlight_kills": 3},
+    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "continuous_kills": 3, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "round_lead": 10, "lead_search": 3, "last_tail": 8, "highlight_kills": 3},
     demoOrder: [], orderSave: Promise.resolve(), prefsWrite: Promise.resolve(), prefsSaves: 0, prefsSaving: 0, orderDrag: null, orderScrollFrame: 0, orderLanding: null,
+    modeOrder: [], savedModeOrder: [], modeSave: Promise.resolve(), modeAnnouncement: '',
     settingsOpen: false, settingsTab: 'appearance', appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
     fonts: ['system', 'segoe', 'yahei', 'simsun', 'arial'],
     reel: { title: "", titleEdited: false, mode: "same", content: "kills", steamid: "", sources: [], items: [], reordered: false, weapons: [], traits: [] },
@@ -79,6 +80,7 @@ document.addEventListener("alpine:init", () => {
       fetch("/static/vendor/icons.svg").then(r => r.text()).then(s => { document.getElementById("icons").innerHTML = s; });
       await this.refresh();
       if (Array.isArray(this.prefs.demo_order)) this.demoOrder = this.prefs.demo_order;
+      if (Array.isArray(this.prefs.mode_order)) this.modeOrder = this.savedModeOrder = this.prefs.mode_order;
       this.applyTheme();
       window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
         if ((this.prefs.appearance || 'auto') === 'auto') this.applyTheme();
@@ -920,6 +922,89 @@ document.addEventListener("alpine:init", () => {
       const f = this.prefs.player_folders?.[this.player.steamid]?.folder || this.player.name.replace(/[<>:"\/\\|?*]/g, "_");
       return base + (base.includes("\\") ? "\\" : "/") + f;
     },
+    // --- sidebar modes: only the order changes, never the active page or any draft ---
+    get defaultModes() {
+      return [{value:'match', label:'modeMatch', icon:'film'}, ...this.reelModes,
+        {value:'auto', label:'settingsAuto', icon:'download'},
+        {value:'assistant', label:'assistantNav', icon:'message-circle'}];
+    },
+    get sidebarModes() {
+      const ranks = new Map(this.modeOrder.map((value, i) => [value, i]));
+      const rank = mode => ranks.get(mode.value) ?? ranks.size;
+      return this.defaultModes.sort((a, b) => rank(a) - rank(b));
+    },
+    get activeMode() {
+      if (this.page) return this.page;
+      if (this.settingsOpen || this.videosOpen) return '';
+      return this.reelOpen ? this.reel.content : 'match';
+    },
+    get modeTabStop() {
+      const modes = this.sidebarModes;
+      return modes.some(m => m.value === this.activeMode) ? this.activeMode : modes[0].value;
+    },
+    modeDescription(value) {
+      const hint = this.t('moveMode');
+      if (value === 'auto') return this.autoStatusText + ' · ' + hint;
+      if (value === 'assistant' && this.assistantChat.busy) return this.t('assistantThinking') + ' · ' + hint;
+      return hint;
+    },
+    openMode(value) {
+      if (value === 'match') return this.openMatchMode();
+      if (value === 'auto') return this.openAuto();
+      if (value === 'assistant') return this.openAssistant();
+      this.openReel(false, value);
+    },
+    setModeOrder(order) {
+      const defaults = this.defaultModes;
+      const next = order.every((key, i) => key === defaults[i].value) ? [] : order;
+      this.modeOrder = next;
+      // Serialize rapid key presses. An older failed write must not undo a later move.
+      const save = this.modeSave.then(async () => {
+        try {
+          await this.post('/api/prefs', {mode_order: next});
+          this.savedModeOrder = next;
+        } catch {
+          if (save !== this.modeSave) return;
+          this.modeOrder = this.savedModeOrder;
+          this.modeAnnouncement = this.t('modeOrderError');
+          this.toast(this.modeAnnouncement);
+        }
+      });
+      this.modeSave = save;
+    },
+    moveMode(value, target) {
+      const modes = this.sidebarModes, keys = modes.map(m => m.value);
+      const from = keys.indexOf(value), to = keys.indexOf(target);
+      if (from < 0 || to < 0 || from === to) return;
+      keys.splice(to, 0, keys.splice(from, 1)[0]);
+      this.setModeOrder(keys);
+      this.modeAnnouncement = this.t('modeMoved', {name:this.t(modes[from].label), n:to+1, total:keys.length});
+    },
+    modeKey(event, value) {
+      const step = {ArrowUp:-1, ArrowDown:1, ArrowLeft:-1, ArrowRight:1}[event.key];
+      if (event.ctrlKey || event.metaKey || event.shiftKey || (!step && !['Home', 'End'].includes(event.key))) return;
+      if (event.altKey && !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      event.preventDefault();
+      if (this.orderDrag) return;
+      const button = event.currentTarget, row = button.closest('.mode-row'), rows = this.orderRowElements(row);
+      const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+      const stride = !event.altKey && vertical && rows[0].offsetTop === rows[1].offsetTop ? 2 : 1;
+      const dest = step ? rows.indexOf(row) + step * stride : event.key === 'Home' ? 0 : rows.length - 1;
+      if (!event.altKey) {
+        rows[(dest + rows.length) % rows.length].querySelector('button').focus();
+      } else if (rows[dest]) {
+        this.landDemoRows(rows, () => this.moveMode(value, rows[dest].dataset.mode), row);
+        this.$nextTick(() => button.focus());
+      }
+    },
+    resetModeOrder() {
+      if (this.orderDrag) return;
+      const nav = this.$refs.modeList;
+      this.landDemoRows([...nav.querySelectorAll('.mode-row')], () => this.setModeOrder([]));
+      this.modeAnnouncement = this.t('modeOrderReset');
+      this.$nextTick(() => (nav.querySelector('[aria-selected="true"]') || nav.querySelector('button')).focus());
+    },
+
     // --- recording modes and their shared match library ---
     get currentReelMode() { return this.reelModes.find(m => m.value === this.reel.content) || this.reelModes.find(m => m.value === 'kills'); },
     get currentModeTitle() { return this.t(this.reelOpen ? this.currentReelMode.label : 'modeMatch'); },
@@ -1019,10 +1104,11 @@ document.addEventListener("alpine:init", () => {
       });
     },
     startDemoDrag(event, path, list) {
-      if (this.batchSubmitting || !event.isPrimary || event.button !== 0) return;
+      if (this.orderDrag || (list !== 'sidebar' && this.batchSubmitting) || !event.isPrimary || event.button !== 0) return;
       const handle = event.currentTarget, row = handle.closest('[data-order-path]');
-      const pane = handle.closest('main.content');
-      const scroller = pane && pane.scrollHeight > pane.clientHeight ? pane : document.scrollingElement;
+      const pane = list === 'sidebar' ? row.parentElement : handle.closest('main.content');
+      const scroller = pane && pane.scrollHeight > pane.clientHeight ? pane :
+        list === 'sidebar' ? handle.closest('.sidebar') : document.scrollingElement;
       handle.setPointerCapture(event.pointerId);
       this.orderDrag = {path, list, handle, row, scroller, id:event.pointerId, active:false,
         startX:event.clientX, startY:event.clientY, x:event.clientX, y:event.clientY, target:null, edge:null};
@@ -1033,21 +1119,38 @@ document.addEventListener("alpine:init", () => {
       const drag = this.orderDrag;
       this.settleDemoRows();
       const rows = this.orderRowElements(drag.row), index = rows.indexOf(drag.row), scrollStart = drag.scroller.scrollTop;
-      const slots = rows.map(el => { const box = el.getBoundingClientRect(); return {top: box.top + scrollStart, height: box.height}; });
+      const slots = rows.map(el => { const box = el.getBoundingClientRect();
+        return {top: box.top + scrollStart, height: box.height, left: box.left, width: box.width}; });
       const own = slots[index], next = slots[index + 1], previous = slots[index - 1];
       // How far the others move to make room: this row and the gap to its neighbour.
       const pitch = next ? next.top - own.top : previous ? own.top + own.height - previous.top - previous.height : own.height;
       // Frozen so the geometry stays plain data: it is read on every pointer move.
-      drag.lift = Object.freeze({rows, slots, index, pitch, scrollStart});
+      const grid = drag.list === 'sidebar' && slots[0].top === slots[1]?.top;
+      drag.lift = Object.freeze({rows, slots, index, pitch, scrollStart, grid});
       drag.row.dataset.orderLifted = 'held';
       drag.row.parentElement.dataset.orderSorting = '';
     },
     locateDemoDrop() {
       const drag = this.orderDrag, {rows, slots, index, pitch, scrollStart} = drag.lift;
-      const own = slots[index], last = slots[slots.length - 1], reach = 10;   // it can be pulled this far past either end
+      const own = slots[index], last = slots[slots.length - 1], reach = drag.list === 'sidebar' ? 4 : 10;
       const dy = Math.max(slots[0].top - own.top - reach, Math.min(last.top + last.height - own.top - own.height + reach,
         drag.y - drag.startY + drag.scroller.scrollTop - scrollStart));
-      const dx = Math.max(-16, Math.min(16, (drag.x - drag.startX) * .2));
+      if (drag.lift.grid) {
+        // The narrow layout runs across two columns. Drop into the cell under the pointer.
+        const distance = s => Math.hypot(drag.x - s.left - s.width / 2, own.top + dy - s.top);
+        const place = slots.reduce((best, s, i) => distance(s) < distance(slots[best]) ? i : best, index);
+        rows.forEach((el, i) => {
+          if (i === index) return;
+          const dest = i < index && i >= place ? i + 1 : i > index && i <= place ? i - 1 : i;
+          el.style.translate = dest === i ? '' : `${slots[dest].left - slots[i].left}px ${slots[dest].top - slots[i].top}px`;
+        });
+        const dx = Math.max(slots[0].left - own.left, Math.min(last.left - own.left, drag.x - drag.startX));
+        drag.row.style.translate = `${dx}px ${dy}px`;
+        drag.target = place === index ? null : rows[place].dataset.orderPath;
+        return;
+      }
+      const across = drag.list === 'sidebar' ? 6 : 16;
+      const dx = Math.max(-across, Math.min(across, (drag.x - drag.startX) * .2));
       const centre = own.top + own.height / 2 + dy;
       const place = slots.reduce((above, slot, i) => above + (i !== index && slot.top + slot.height / 2 < centre), 0);
       rows.forEach((el, i) => {
@@ -1131,7 +1234,8 @@ document.addEventListener("alpine:init", () => {
         this.locateDemoDrop();
       }
       const target = drag.active ? drag.target : null;
-      this.cancelDemoDrag(null, target && (() => this.moveDemo(drag.path, target, drag.list)));
+      this.cancelDemoDrag(null, target && (() => drag.list === 'sidebar'
+        ? this.moveMode(drag.path, target) : this.moveDemo(drag.path, target, drag.list)));
     },
     cancelDemoDrag(event, change) {
       const drag = this.orderDrag;
@@ -1327,8 +1431,7 @@ document.addEventListener("alpine:init", () => {
       if (this.reel.content === "duel") return this.lang === "zh"
         ? "只收录双方互相击杀的交手，每次先 A 后 B，按回合排列；只列出有交手的敌方选手，队伍无法确认时不能录。"
         : "Only mutual-kill encounters, each A then B in round order. Opponents need confirmed enemy encounters.";
-      return this.lang === "zh" ? "全程用所选选手的第一人称，按回合和事件时间拼接，相邻片段合并；阵亡后的延迟击杀不算。"
-        : "Always the selected player's first person, in round/event order. Adjacent moments are merged; posthumous kills are excluded.";
+      return this.t(this.reel.content === "kills_deaths" ? "modeKillsDeathsHelp" : "modeKillsHelp");
     },
     duelOpponents(x) {
       const sid = this.srcPlayerId(x), ids = new Set();
@@ -1582,7 +1685,7 @@ document.addEventListener("alpine:init", () => {
         const mode = this.videoModeKey(v);
         counts[mode] = (counts[mode] || 0) + 1; total++;
       }
-      const order = ['match', ...this.reelModes.map(m => m.value), 'unknown'];
+      const order = [...this.sidebarModes.map(m => m.value).filter(key => key !== 'auto' && key !== 'assistant'), 'unknown'];
       return [{mode:'all', label:this.lang === 'zh' ? '全部' : 'All', count:total},
         ...order.filter(m => counts[m] || m === this.videoMode).map(m => ({mode:m, label:this.modeName(m), count:counts[m] || 0}))];
     },
@@ -1715,11 +1818,17 @@ document.addEventListener("alpine:init", () => {
       const end = info?.recording_details?.rounds.find(r => r.number === item.round)?.end || 0;
       const rules = this.cutRules;
       const [before,after] = (mode === 'kills' && rules.paces[this.fx?.pace]) || rules.paces.normal;
+      // Mirror select_views: group first-person kills before filtering, never bridge a gap to a death.
+      const continuous = (mode === 'kill_events' || mode === 'kills_deaths') &&
+        events.filter(e => e.victim !== item.steamid).length >= rules.continuous_kills;
       const windows = [];
       if (mode === 'kills' && events.length) windows.push({start:Math.max(0,events[0].time-before),end:Math.min(end,events.at(-1).time+after),events});
       else for (const e of events) {
         const a=Math.max(0,e.time-before),b=Math.min(end,e.time+after),prev=windows.at(-1);
-        if (mode !== 'duel' && prev && a <= prev.end) { prev.end=Math.max(b,prev.end);prev.events.push(e); }
+        if (mode !== 'duel' && prev && (a <= prev.end || (continuous && e.victim !== item.steamid))) {
+          prev.end = Math.max(b, prev.end);
+          prev.events.push(e);
+        }
         else windows.push({start:a,end:b,events:[e]});
       }
       const shown = !this.killFiltered ? windows : windows.filter(w => w.events.some(e =>
@@ -1809,7 +1918,10 @@ document.addEventListener("alpine:init", () => {
       const name = sid => this.playerIn(info, sid)?.name || sid || (this.lang === 'zh' ? '环境' : 'World');
       return `${this.clock(e.time)} · ${name(e.attacker)} → ${name(e.victim)} · ${this.eventWeaponName(e)}${e.headshot ? (this.lang === 'zh' ? ' · 爆头' : ' · HS') : ''}${this.traitNames(e).map(t => ' · ' + t).join('')}${e.posthumous ? (this.lang === 'zh' ? ' · 死亡后击杀' : ' · Posthumous') : ''}`;
     },
+    get continuousSelection() { return !this.customRounds && !this.skipWaiting; },
     get matchEstimate() {
+      const full = this.demo?.recording_details?.continuous_seconds;
+      if (this.continuousSelection && Number.isFinite(full)) return {seconds: full, segments: 1};
       const rs = this.customRounds ? this.chosenRounds : this.roundList, seconds = this.demo?.recording_details?.seconds?.[this.player?.steamid];
       return {seconds: seconds ? [...new Set(rs)].reduce((n,r) => n + (seconds[r-1] || 0),0) : null, segments: rs.length};
     },
@@ -1840,7 +1952,8 @@ document.addEventListener("alpine:init", () => {
       if (!estimate.seconds) return '';
       const samples = this.libraryVideos.filter(v => !v.missing && v.duration > 0 && v.elapsed > 0 && v.profile?.mode === mode &&
         v.profile.fps === (this.prefs.record_fps || 60) && v.profile.native_radar === true &&
-        (mode !== 'match' || v.profile.keyboard === !!this.prefs.keyboard)).slice(0,10);
+        (mode !== 'match' || (v.profile.keyboard === !!this.prefs.keyboard &&
+          (v.profile.continuous_match ?? false) === this.continuousSelection))).slice(0,10);
       if (samples.length < 3) return this.lang === 'zh' ? '本机完成 3 次同类录制后，可估算制作耗时和成片大小。' : 'Time and output-size estimates become available after 3 similar recordings on this PC.';
       const rates = samples.map(v => v.elapsed/v.duration).sort((a,b)=>a-b), sizes = samples.map(v=>v.size/v.duration).sort((a,b)=>a-b);
       const low = estimate.seconds*rates[0]*.8, high = estimate.seconds*rates[rates.length-1]*1.2;
@@ -2199,7 +2312,15 @@ document.addEventListener("alpine:init", () => {
       if (this.setup.anticheat?.length) return this.t("hintAc");
       return "";
     },
-    setCustom(on) { this.customRounds = on; if (!on) this.allRounds(); },
+    setCustom(on, skip = false) {
+      this.customRounds = on;
+      this.skipWaiting = skip;
+      if (!on) this.allRounds();
+    },
+    matchKindLabel(item) {
+      return item.rounds.length ? this.t('nRounds', {n:item.rounds.length})
+        : this.t(item.continuous_match ? 'wholeMatch' : 'skipWaiting');
+    },
 
     async get(url) { const r = await fetch(url); return r.json(); },
     async post(url, body = {}, timeoutMs = 0) {
@@ -2263,7 +2384,7 @@ document.addEventListener("alpine:init", () => {
     async pickDemo(path) {
       const request = ++this.inspectRequest;
       this.libraryOpen = false;
-      this.showRun = false; this.setupOpen = false; this.reelOpen = false; this.customRounds = false; this.lastPath = path;
+      this.showRun = false; this.setupOpen = false; this.reelOpen = false; this.customRounds = false; this.skipWaiting = false; this.lastPath = path;
       this.inspecting = true; this.inspectError = ""; this.demo = null; this.player = null;
       try {
         const info = await this.post("/api/inspect", { path });
@@ -2317,7 +2438,7 @@ document.addEventListener("alpine:init", () => {
       this.batchSubmitting = true;
       const draft = this.matchBatch;
       const matches = draft.sources.map(s => ({path:s.path, steamid:s.steamid,
-        name:this.playerIn(s.info, s.steamid).name, map:s.info.map_pretty || ""}));
+        name:this.playerIn(s.info, s.steamid).name, map:s.info.map_pretty || "", continuous_match: !draft.skipWaiting}));
       try {
         const signature = JSON.stringify(matches);
         if (draft.signature !== signature) {
@@ -2343,7 +2464,7 @@ document.addEventListener("alpine:init", () => {
     // being dragged kept on top. The match order, the music, the reel style and the
     // saved styles have their own requests, so a save never sends an older copy of them.
     savePrefs() {
-      const {demo_order, music_library, reel_fx, fx_presets, ...settings} = this.prefs;
+      const {demo_order, mode_order, music_library, reel_fx, fx_presets, ...settings} = this.prefs;
       const n = ++this.prefsSaves;
       this.prefsSaving++;
       const saved = this.prefsWrite.catch(() => {}).then(() => this.post("/api/prefs", settings));
@@ -2386,10 +2507,11 @@ document.addEventListener("alpine:init", () => {
     get canStart() { return !!this.player && !this.whyNot; },
 
     async start(watch, trial=false) {
-      const all = this.chosenRounds.length === this.demo.rounds;
+      const all = !this.customRounds;
       const wasRunning = this.job.state === "running";
       const body = { path: this.demo.path, steamid: this.player.steamid, name: this.player.name,
-                     rounds: all ? [] : this.chosenRounds.slice().sort((a, b) => a - b), map: this.demo.map_pretty };
+                     rounds: all ? [] : this.chosenRounds.slice().sort((a, b) => a - b), map: this.demo.map_pretty,
+                     continuous_match: this.continuousSelection };
       if (trial) body.trial = true;
       if(!await this.checkRecording({kind:'match',...body}))return;
       const j = await this.post("/api/queue/add", body);
@@ -2486,8 +2608,14 @@ document.addEventListener("alpine:init", () => {
       const base = this.job.kind === "reel" ? ["read", "record", "cut"] : ["read", "record", "overlays", "intro", "compose", "extras"];
       return base;
     },
+    // HLAE reports a single START/END pair for an uninterrupted match.
+    // Until it finishes, elapsed time is known but a percentage isn't.
+    get recordingContinuous() {
+      return this.job.state === "running" && this.job.stage === "record" && this.job.continuous_match === true;
+    },
     get progressPct() {
       const j = this.job;
+      if (this.recordingContinuous) return null;
       if (j.state === "done") return 100;
       const [a, b] = j.step || [0, 0], f = b ? Math.min(a / b, 1) : 0;
       if (j.kind === "reel") {     // each demo: read then record; then cutting at the end
@@ -2524,7 +2652,10 @@ document.addEventListener("alpine:init", () => {
       return this.job.recorded.includes(r) || this.stages.indexOf(this.job.stage) > this.stages.indexOf("record");
     },
     get recordTotal() { return this.job.stage === "record" ? this.job.step[1] : 0; },
-    get runRounds() { return this.job.planned.length ? this.job.planned : this.roundList; },
+    get runRounds() {
+      if (this.job.continuous_match) return [];
+      return this.job.planned.length ? this.job.planned : this.roundList;
+    },
     get runTitle() {
       const r = this.res, n = r.player || "";
       if (r.trial) return (this.lang==='zh'
@@ -2545,11 +2676,12 @@ document.addEventListener("alpine:init", () => {
       const item = this.queue.items.find(i => i.id === (this.viewingItem ? this.viewId : this.job.item));
       const map = item?.map || "";
       if (r.kind === "reel") return r.state === "done" ? (r.player || "") : map;
-      if (r.state === "running") return [map, item ? (item.rounds.length ? this.t("nRounds", { n: item.rounds.length }) : this.t("wholeMatch")) : ""].filter(Boolean).join(" · ");
+      if (r.state === "running") return [map, item ? this.matchKindLabel(item) : ""].filter(Boolean).join(" · ");
       return [r.player, map].filter(Boolean).join(" · ");
     },
     stageLabel(s) {
       const src = this.job.source || [0, 0];
+      if (s === "record" && this.job.continuous_match) return this.t("stage_continuous");
       if (s === "read" && this.job.kind === "reel" && src[1] > 1) return this.t("reelStageRead", { a: src[0] || 1, b: src[1] });
       return this.t("stage_" + s);
     },

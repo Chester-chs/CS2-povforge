@@ -26,7 +26,7 @@ vm.runInNewContext(['text.js','app.js'].map(f=>fs.readFileSync(path.join(path.di
 const tick=()=>new Promise(r=>setImmediate(r));
 async function test() {
  const server={popup_radius:14, glass_transparency:0, appearance:'auto', lang:'en',
-               music_library:[{path:'C:/Music/a.mp3',name:'A'}], reel_fx:{music:'x'}, fx_presets:[], demo_order:['C:/a.dem']};
+               music_library:[{path:'C:/Music/a.mp3',name:'A'}], reel_fx:{music:'x'}, fx_presets:[], demo_order:['C:/a.dem'], mode_order:[]};
  const a=factory(), calls=[], sent=[];
  let most=0;
  a.applyTheme=()=>{};
@@ -51,7 +51,7 @@ async function test() {
  assert.strictEqual(Object.keys(a.appearanceDraft).length,0,'no slider is left waiting');
  // A full save never sends the parts other requests own: the match order, the music,
  // the reel style and the saved styles.
- for (const body of sent) for (const key of ['demo_order','music_library','reel_fx','fx_presets'])
+ for (const body of sent) for (const key of ['demo_order','mode_order','music_library','reel_fx','fx_presets'])
    assert.ok(!(key in body), key);
  // A state poll that arrives while a save is under way does not put older values back.
  let answer;
@@ -66,6 +66,20 @@ async function test() {
  assert.strictEqual(a.prefs.lang,'en');
  await a.refresh();
  assert.strictEqual(a.prefs.lang,'zh','once saved, polls show the server again');
+ // Rapid keyboard reorders: a failed old request cannot undo the next, a final
+ // failure restores the most recent order that actually reached the server.
+ const writes=[];
+ a.post=async (url,body)=>{ writes.push(body.mode_order); if(writes.length!==2) throw new Error('offline'); };
+ a.toast=()=>{};
+ a.moveMode('kills','match');
+ a.moveMode('auto','kills');
+ await a.modeSave;
+ assert.strictEqual(writes[0][0],'kills');
+ assert.strictEqual(writes[1][0],'auto');
+ assert.strictEqual(a.sidebarModes[0].value,'auto');
+ a.setModeOrder([]);
+ await a.modeSave;
+ assert.strictEqual(a.sidebarModes[0].value,'auto');
  console.log('ok');
 }
 test().catch(e=>{console.error(e);process.exit(1)});

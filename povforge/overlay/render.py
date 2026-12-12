@@ -82,18 +82,39 @@ def render_segment(
     crosshair, scope = [], []
     my_kills = sorted(kills or [])
     start_round = seg.start_tick  # the clip starts in freeze time, so no kill comes before
+    rounds = plan.continuous_rounds
+    current = 0
+    empty = {}
+    if rounds:
+        if keyboard is not None:
+            empty["keyboard"] = bytes(keyboard.size[0] * keyboard.size[1] * 4)
+        if hud is not None:
+            empty["hud"] = bytes(hud.size[0] * hud.size[1] * 4)
     try:
         for i in range(n):
             tick = frame_to_tick(i, start, plan.tickrate, fps, offset_frames)
+            native = False
+            if rounds:
+                while current + 1 < len(rounds) and tick >= rounds[current + 1].start_tick:
+                    current += 1
+                r = rounds[current]
+                start_round = r.start_tick
+                native = ((r.death_tick is not None and tick >= r.death_tick)
+                          or (current == len(rounds) - 1 and tick >= r.end_tick))
             st = track.hud(tick)
-            crosshair.append(st.alive and not st.scoped)
-            scope.append(st.alive and st.scoped)
+            crosshair.append(not native and st.alive and not st.scoped)
+            scope.append(not native and st.alive and st.scoped)
             if minimap is not None or isinstance(hud, PlayerBarRenderer):
                 players = track.players(tick)
                 me = next((p for p in players if p.steamid == me_id), None)
             if minimap is not None:
                 util = track.utility_at(tick) if minimap.show_utility else None
                 sinks["minimap"].write(minimap.render(me, players, st.place if st.alive else "", util))
+            if native:
+                # A teammate's native view must never carry our player's inputs or stats.
+                for name, blank in empty.items():
+                    sinks[name].write(blank)
+                continue
             if keyboard is not None:
                 sinks["keyboard"].write(keyboard.render(track.keys(tick)))
             if isinstance(hud, PlayerBarRenderer):

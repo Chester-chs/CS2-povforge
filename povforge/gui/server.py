@@ -26,8 +26,8 @@ from urllib.parse import parse_qs, urlparse
 from .. import __version__, cut_rules, fsutil
 from .demos import (DEMO_SUFFIXES, MATCH_PACK_SUFFIXES, _inspection_file, _inspection_key, _known_demos,
                     _remember_demo, demo_source, is_demo, scan_demos)
-from .prefs import (AGENT_SWITCHES, FRAME_RATES, MUSIC_SWITCHES, WORK_DIR_NAME, app_dir, load_prefs, music_entries, prefs_notice,
-                    record_fps, save_prefs, update_appearance)
+from .prefs import (AGENT_SWITCHES, FRAME_RATES, MUSIC_SWITCHES, SIDEBAR_MODES, WORK_DIR_NAME, app_dir, load_prefs,
+                    music_entries, prefs_notice, record_fps, save_prefs, sidebar_order, update_appearance)
 from .updater import Updater
 # Not used here, but other modules and the tests reach them through this one.
 from .demos import INSPECT_VERSION, find_demos      # noqa: F401
@@ -819,6 +819,7 @@ class Job:
         self.demo = ""
         self.item = 0                # queue item being recorded
         self.kind = "match"          # match | reel
+        self.continuous_match = False
         self.trial = False
         self.sample = {}
         self.source = (0, 0)         # reel: which demo of how many
@@ -844,12 +845,13 @@ class Job:
                     "result": self.result, "highlights": self.highlights, "cover": self.cover,
                     "description": self.description, "title": self.title, "error": self.error,
                     "player": self.player, "demo": self.demo, "item": self.item, "kind": self.kind,
-                    "trial": self.trial, "sample": self.sample,
+                    "trial": self.trial, "sample": self.sample, "continuous_match": self.continuous_match,
                     "source": list(self.source),
                     "elapsed": time.time() - self.started if self.started else 0}
 
     def start(self, item: dict, prefs: dict) -> None:
         """Start a queue item: a whole-match recording or a highlight reel."""
+        from ..recordings import continuous_task
         kind = item.get("kind", "match")
         with self.lock:
             if self.busy:
@@ -858,6 +860,7 @@ class Job:
             self.state, self.stage, self.started = "running", "read", time.time()
             self.player, self.demo, self.item, self.kind = item["name"], item.get("path", ""), item.get("id", 0), kind
             self.trial = item.get("trial") is True
+            self.continuous_match = continuous_task(item)
             self.planned = sorted(item.get("rounds") or [])
         try:
             self._launch(item, prefs, kind)
@@ -891,6 +894,9 @@ class Job:
             args = ["--config", str(cfg), "run", item["path"], item["steamid"]]
             if item.get("rounds"):
                 args += ["--rounds", rounds_spec(item["rounds"])]
+            elif item.get("continuous_match") is not True:
+                # Existing v0.x queue entries keep the cut they were created with.
+                args.append("--skip-waiting")
         if item.get("trial") is True:
             args.append("--trial")
         if os.environ.get("POVFORGE_PLACEHOLDER"):  # testing without CS2
@@ -1089,8 +1095,9 @@ class Queue:
                     "recovered": self.recovered, "save_error": self.save_error}
 
     def add(self, path: str, steamid: str, name: str, rounds: list[int], map_pretty: str, *, trial=False,
-            hold=False) -> dict:
-        return self._add({"kind": "match", "path": path, "steamid": steamid, "name": name, "rounds": rounds,
+            hold=False, continuous_match=True) -> dict:
+        return self._add({"kind": "match", "continuous_match": not rounds and continuous_match is True,
+                          "path": path, "steamid": steamid, "name": name, "rounds": rounds,
                           "map": map_pretty, "trial": trial is True}, hold=hold)
 
     def add_matches(self, matches: list[dict], batch_id: str) -> None:
@@ -1117,7 +1124,8 @@ class Queue:
                 raise ValueError("Choose each match once.")
             seen.add(key)
             fields.append({"kind": "match", "path": str(key), "steamid": sid, "name": name, "map": map_name,
-                           "rounds": [], "trial": False, "batch_id": batch_id})
+                           "rounds": [], "trial": False, "batch_id": batch_id,
+                           "continuous_match": row.get("continuous_match", True) is True})
         self._add_many(fields, batch_id=batch_id)
 
     def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False,
@@ -1167,7 +1175,7 @@ class Queue:
             source = next((i for i in self.items if i["id"] == item_id), None)
             if not source or source.get("trial") is not True or source["state"] != "done":
                 raise ValueError("The sample is unavailable.")
-            fields = {k: deepcopy(source[k]) for k in ("kind", "path", "steamid", "name", "rounds", "map", "reel", "effects")
+            fields = {k: deepcopy(source[k]) for k in ("kind", "path", "steamid", "name", "rounds", "map", "reel", "effects", "continuous_match")
                       if k in source}
             saved = deepcopy(source.get("settings") or {})
         return self._add(fields, saved_settings=saved)
@@ -1227,7 +1235,7 @@ class Queue:
             from ..queue_store import settings
             task_prefs = {**self.prefs, **settings(item.get('settings', {}))}
             mode = (item.get('reel') or [{}])[0].get('mode', 'kills') if item.get('kind') == 'reel' else 'match'
-            item['_record_profile'] = signature(task_prefs, mode)
+            item['_record_profile'] = signature(task_prefs, mode, item=item)
             self._save()
         try:
             self.job.start({**item, '_live_prefs':self.prefs}, task_prefs)
@@ -2042,6 +2050,11 @@ def make_handler(app: App):
                     save_prefs(app.prefs)
                     return self._json(app.prefs)
                 if url.path == "/api/prefs":
+                    if "mode_order" in b:
+                        modes = b["mode_order"]
+                        if modes != [] and (not isinstance(modes, list) or len(modes) != len(SIDEBAR_MODES)
+                                            or not all(key in modes for key in SIDEBAR_MODES)):
+                            return self._json({"error": "Invalid sidebar order."}, 400)
                     if "demo_order" in b:
                         order = b["demo_order"]
                         if not isinstance(order, list) or not all(isinstance(path, str) and path for path in order):
@@ -2086,7 +2099,15 @@ def make_handler(app: App):
                                                     "source": str(x.get("source") or "")[:200]}
                                                    for x in b["fx_presets"][:30]
                                                    if isinstance(x, dict) and str(x.get("name") or "").strip()]
-                    save_prefs(app.prefs)
+                    if "mode_order" in b:
+                        previous_modes = app.prefs.get("mode_order", [])
+                        app.prefs["mode_order"] = sidebar_order(modes)
+                    try:
+                        save_prefs(app.prefs)
+                    except OSError:
+                        if "mode_order" in b:
+                            app.prefs["mode_order"] = previous_modes
+                        raise
                     if agent_changed and getattr(app, "agent", None) is not None:
                         app.agent.sync()
                     return self._json(app.prefs)
@@ -2109,7 +2130,7 @@ def make_handler(app: App):
                 if url.path in ("/api/run", "/api/queue/add"):
                     app.queue.add(b["path"], b["steamid"], b.get("name", ""),
                                   [int(r) for r in b.get("rounds") or []], b.get("map", ""),
-                                  trial=b.get('trial') is True)
+                                  trial=b.get('trial') is True, continuous_match=b.get("continuous_match", True) is True)
                     return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
                 if url.path == "/api/queue/add-reel":
                     app.queue.add_reel(b.get("title", ""), b.get("items") or [], b.get("summary", ""),

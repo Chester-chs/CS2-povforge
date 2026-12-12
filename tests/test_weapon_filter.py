@@ -15,12 +15,20 @@ def demo():
 
 
 @pytest.mark.parametrize('mode',['kill_events','kills_deaths'])
-def test_weapon_match_keeps_whole_mixed_multikill_but_not_unrelated_window(mode):
+def test_weapon_match_keeps_the_whole_three_kill_group_even_across_gaps(mode):
     item=ReelItem('x.dem','a',1,mode,weapons=['weapon_awp'])
     result=select_views([item],{'x.dem':(demo(),{})},5,3)
     # The one shot left by the filter opens with the round (10 s before its first kill); a
     # kill-POV video's last shot stays 8 s, kills and deaths ends by the pace.
-    assert [(v.start_tick,v.end_tick,v.kill_ticks) for v in result]==[(0,230,(100,150)) if mode=='kill_events' else (0,180,(100,150))]
+    end = 430 if mode == 'kill_events' else 380
+    assert [(v.start_tick,v.end_tick,v.kill_ticks) for v in result] == [(0,end,(100,150,350))]
+
+
+def test_a_suicide_at_the_last_kill_tick_cannot_qualify_the_group():
+    data = demo()
+    data.deaths.append(Death(350, 'a', 'a', 'hegrenade'))
+    item = ReelItem('x.dem', 'a', 1, 'kills_deaths', weapons=['hegrenade'])
+    assert select_views([item], {'x.dem':(data,{})}, 5, 3) == []
 
 
 def test_weapon_filter_roundtrip_duel_and_no_matches(tmp_path):
@@ -76,15 +84,18 @@ def test_grenade_impacts_and_effects_use_the_lethal_hit_and_thrower_clock():
 
     data = demo()
     data.deaths = _read_deaths(Parser())
-    data.rounds = [Round(1,0,1300)]
+    # Each synthetic hit is a separate encounter with the same victim. Keep them in
+    # separate rounds so a qualifying hit cannot keep the others in a multikill.
+    data.rounds = [Round(n,t-30,t+40) for n,(t,_) in enumerate(hits,1)]
     data.last_tick = 1300
     expected = {'utility_impact': [100,300,500,700,800,900], 'utility_damage': [200,400,600]}
     inspected = build(data)['events']
     for group,ticks in expected.items():
         assert [e['tick'] for e in inspected if e.get('weapon_filter') == group] == ticks
         for mode in ('kill_events','kills_deaths','duel'):
-            item = ReelItem('x.dem','a',1,mode,'b',weapons=[group])
-            views = select_views([item],{'x.dem':(data,{1:{'a':2,'b':3}})},1,.5)
+            items = [ReelItem('x.dem','a',r.number,mode,'b',weapons=[group]) for r in data.rounds]
+            sides = {r.number:{'a':2,'b':3} for r in data.rounds}
+            views = select_views(items,{'x.dem':(data,sides)},1,.5)
             assert sorted({t for v in views for t in v.event_ticks}) == ticks
     assert inspected[-1]['weapon_filter'] is None  # no telemetry for the final ambiguous HE
     assert data.deaths[0].matches_weapons(('hegrenade',))  # previously saved exact weapon filter

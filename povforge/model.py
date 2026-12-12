@@ -73,15 +73,26 @@ class Death:
 
 @dataclass(frozen=True)
 class Segment:
-    """One recorded clip: a single round from the target player's eyes."""
+    """One recorded take, normally a round or the entire uninterrupted match."""
 
     round_number: int
     start_tick: int
     end_tick: int
-    ends_by: str           # "death" | "round_end" | "demo_end"
+    ends_by: str           # "death" | "round_end" | "demo_end" | "continuous"
 
     def duration_seconds(self, tickrate: float) -> float:
         return (self.end_tick - self.start_tick) / tickrate
+
+
+@dataclass(frozen=True)
+class MatchRound:
+    """Chapter and camera boundaries inside a single uninterrupted take."""
+
+    round_number: int
+    start_tick: int
+    freeze_end_tick: int
+    end_tick: int
+    death_tick: int | None = None
 
 
 @dataclass
@@ -91,6 +102,25 @@ class Plan:
     tickrate: float
     player: Player
     segments: list[Segment] = field(default_factory=list)
+    continuous_rounds: list[MatchRound] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.continuous_rounds and not any(s.ends_by == "continuous" for s in self.segments):
+            return
+        if (len(self.segments) != 1 or not self.continuous_rounds
+                or self.segments[0].ends_by != "continuous" or self.tickrate <= 0):
+            raise ValueError("A continuous recording needs one take and a round index.")
+        seg = self.segments[0]
+        first = self.continuous_rounds[0]
+        if first.start_tick != seg.start_tick or first.round_number != seg.round_number:
+            raise ValueError("The recording must begin at the first round.")
+        stop = seg.end_tick
+        for r in reversed(self.continuous_rounds):
+            if (not 0 <= r.start_tick <= r.freeze_end_tick < stop
+                    or not r.freeze_end_tick <= r.end_tick <= stop
+                    or (r.death_tick is not None and not r.start_tick <= r.death_tick < stop)):
+                raise ValueError(f"Invalid match timing for round {r.round_number}.")
+            stop = r.start_tick
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -103,6 +133,7 @@ class Plan:
             tickrate=d["tickrate"],
             player=Player(**d["player"]),
             segments=[Segment(**s) for s in d["segments"]],
+            continuous_rounds=[MatchRound(**r) for r in d.get("continuous_rounds", [])],
         )
 
     def total_seconds(self) -> float:

@@ -199,6 +199,15 @@ svg { width: 16px; height: 16px; flex: none; fill: none; }
 .bar { display: block; height: 4px; border-radius: 99px; background: var(--fill-strong); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .5s ease; }
 .bar.big { height: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  .bar.continuous > span { animation: match-progress 1.8s ease-in-out infinite alternate; transition: none; }
+  .ring.continuous { animation: match-ring 1.2s linear infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar.continuous > span { margin: auto; }
+}
+@keyframes match-progress { to { transform: translateX(177.78%); } }
+@keyframes match-ring { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
 
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--fill-strong); border-top-color: var(--label-2); animation: spin .9s linear infinite; display: inline-block; }
 .spinner.small { width: 14px; height: 14px; border-width: 2px; }

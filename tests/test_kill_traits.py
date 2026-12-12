@@ -73,11 +73,11 @@ def demo():
 
 
 @pytest.mark.parametrize('traits,weapons,kills', [
-    (['smoke'], [], [(100, 150)]),                 # the multikill with a smoke kill stays whole
-    (['wallbang', 'noscope'], [], [(350,), (500,)]),
+    (['smoke'], [], [(100, 150, 350, 500)]),
+    (['wallbang', 'noscope'], [], [(100, 150, 350, 500)]),
     (['long'], ['ak47'], []),                      # long-range kills, but none with the AK
-    (['smoke'], ['awp'], [(100, 150)]),
-    ([], [], [(100, 150), (350,), (500,)]),
+    (['smoke'], ['awp'], [(100, 150, 350, 500)]),
+    ([], [], [(100, 150, 350, 500)]),
 ])
 def test_kill_pov_keeps_only_shots_with_a_chosen_kill(traits, weapons, kills):
     item = ReelItem('x.dem', 'a', 1, 'kill_events', weapons=weapons, traits=traits)

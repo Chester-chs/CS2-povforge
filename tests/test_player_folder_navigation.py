@@ -24,8 +24,8 @@ app.reel.sources=[{path:'x.dem',info:{recording_details:{rounds:[{number:1,end:5
 app.reel.items=[{path:'x.dem',round:1,steamid:'a'}];
 // Every round opens 10s before its first kill (here with the round, at 0s); Kill POV's last shot
 // stays 8s after its last kill, kills and deaths ends by the pace.
-for(const [mode,seconds] of [['kill_events',32.5],['kills_deaths',28.5]]) {
- app.reel.content=mode; assert.strictEqual(app.reelEstimate.seconds,seconds); assert.strictEqual(app.reelEstimate.segments,2);
+for(const [mode,seconds] of [['kill_events',38],['kills_deaths',33]]) {
+ app.reel.content=mode; assert.strictEqual(app.reelEstimate.seconds,seconds); assert.strictEqual(app.reelEstimate.segments,1);
 }
 app.reel.content='kills'; assert.strictEqual(app.reelEstimate.seconds,33);
 app.prefs={output:'C:/Videos',by_player:false,player_folders:{

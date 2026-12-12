@@ -23,6 +23,48 @@ def shot():
                 cam="pov", focus=1060)
 
 
+def continuous_plan(tmp_path):
+    from povforge.model import MatchRound
+    plan = plan_at(tmp_path)
+    return Plan(plan.demo_path, plan.map_name, plan.tickrate, plan.player,
+                [Segment(1, 1000, 1200, "continuous")],
+                [MatchRound(1, 1000, 1020, 1090, 1060), MatchRound(2, 1100, 1120, 1190)])
+
+
+def test_continuous_take_keeps_native_death_view_and_checks_cached_frames(tmp_path, monkeypatch):
+    plan = continuous_plan(tmp_path)
+    state, settings, _, _ = fake_game(tmp_path, monkeypatch)
+    s = hlae.RecordSettings(continuous_match=True)
+    job = tmp_path / "job"
+    monkeypatch.setattr(pipeline, "victim_rounds", lambda *_: pytest.fail("must not stop on death"))
+    paths = hlae.record(plan, job, s)
+    clip, = state["job"]["clips"]
+    assert "death" not in clip and clip["rounds"][0]["death_tick"] == 1060
+    assert clip["start"] == 1000 and clip["end"] == 1200
+    assert hlae.record(plan, job, s) == paths and state["launched"] == 1
+    assert settings.read_bytes() == b"original settings"
+    # Container duration is long enough, but the video stream stopped early.
+    monkeypatch.setattr(media, "probe", lambda *_: media.VideoInfo(1920, 1080, 200 / 64, 20, 60))
+    def retry(*args, **kwargs):
+        state["checks"] = 0
+        return launch(*args, **kwargs)
+
+    launch = hlae.subprocess.Popen
+    monkeypatch.setattr(hlae.subprocess, "Popen", retry)
+    with pytest.raises(RuntimeError, match="r01"):
+        hlae.record(plan, job, s)
+    assert state["launched"] == 2 and not paths[0].exists()
+
+
+@pytest.mark.parametrize("reason", ["camera_error", "after_death", "demo_end"])
+def test_continuous_take_rejects_unconfirmed_end(tmp_path, monkeypatch, reason):
+    plan = continuous_plan(tmp_path)
+    fake_game(tmp_path, monkeypatch, end_reason=reason)
+    with pytest.raises(RuntimeError, match="r01"):
+        hlae.record(plan, tmp_path / "job", hlae.RecordSettings(continuous_match=True))
+    assert not (tmp_path / "job" / "clips" / "clip_000.mp4").exists()
+
+
 @pytest.mark.parametrize("handoff,accepted", [(25911.852, True), (25780.0, False)])
 def test_resume_main_pov_handoff_in_anubis_round_four(tmp_path, monkeypatch, handoff, accepted):
     plan = plan_at(tmp_path)

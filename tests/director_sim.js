@@ -82,6 +82,7 @@ function runScenario(name, opts) {
 	new Function('mirv', src)(mirv);
 
 	for (let f = 0; f < 20000 && !game.quit; f++) {
+		if (opts.onTick) opts.onTick(game, controllers);
 		if (opts.loseTargetAt !== undefined && game.tick === opts.loseTargetAt) game.observed = 2;
 		// several stages per frame, like the real game
 		for (const st of [0, 5, game.stage]) listener({ isBefore: true, curStage: st });
@@ -114,6 +115,43 @@ let failed = 0;
 function check(name, cond, info) {
 	console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${cond ? '' : '  ' + JSON.stringify(info)}`);
 	if (!cond) failed++;
+}
+
+// A whole match is a single physical take. CS2 may follow a teammate after
+// death and renumber controllers before the next buy.
+{
+	const rounds = [
+		{round_number: 1, start_tick: 1000, freeze_end_tick: 1050, end_tick: 1150, death_tick: 1100},
+		{round_number: 2, start_tick: 1200, freeze_end_tick: 1260, end_tick: 1375, death_tick: null}
+	];
+	const job = {clips: [{id:'r01', start:1000, end:1400, rounds, startTolerance:3}]};
+	const { game } = runScenario('whole', {job, lastTick:1400, onTick: (g, slots) => {
+		if (g.tick === 1100) g.observed = 2;
+		if (g.tick === 1200) { slots[8] = slots[7]; slots[7] = '333'; }
+		if (g.tick === 1230) g.paused = true;
+	}});
+	check('whole: one take through buys, timeout, death and last tick',
+		game.quit && game.takes.length === 1 && game.takes[0].start === 1000 &&
+		game.takes[0].frames === 400 && game.log.some(l => l.includes('why=end_tick')), game.log);
+	check('whole: native death view then reacquire by SteamID on spawn',
+		game.takes[0].wrongCam === 100 && game.observed === 8 &&
+		game.cmds.filter(c => c.startsWith('spec_player')).join(',') === 'spec_player 7,spec_player 8', game.cmds);
+	check('whole: never seek during recording', game.cmds.filter(c => c.startsWith('demo_gototick')).length === 1, game.cmds);
+	for (const [label, options] of Object.entries({
+		'lost alive POV': {loseTargetAt: 1300},
+		'lost survivor POV before demo end': {loseTargetAt: 1390},
+		'reused live slot': {onTick: (g, slots) => { if(g.tick === 1090) slots[7] = '333'; }},
+		'wrong mode': {onTick: g => { if(g.tick === 1080) g.mode = 3; }},
+		'jump': {onTick: g => { if(g.tick === 1090) g.tick = 1290; }},
+		'truncated demo': {lastTick: 1210},
+		'missing respawn': {onTick: (g, slots) => { if(g.tick === 1125) delete slots[7]; }}
+	})) {
+		const {game: failedTake} = runScenario(label, {job, ...options});
+		check('whole: reject ' + label, failedTake.quit && failedTake.log.some(l => l.includes('why=camera_error'))
+			&& !failedTake.log.some(l => l.includes('why=end_tick')), failedTake.log);
+	}
+	const {game: late} = runScenario('late start', {job, rejectSpecBefore:1010});
+	check('whole: do not deliver a late start', late.quit && late.takes.length === 0, late.log);
 }
 
 // 1. normal run

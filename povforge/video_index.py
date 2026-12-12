@@ -160,9 +160,11 @@ def record_events(job,demo,steamid):
 
 def source_markers(job,plan,round_number):
     from .hlae import actual_starts,clip_id
-    seg=next((s for s in plan.segments if s.round_number==round_number),None)
+    rounds = getattr(plan, 'continuous_rounds', None)
+    seg=next((s for s in (rounds or plan.segments) if s.round_number==round_number),None)
     if seg is None: return []
-    start=actual_starts(job).get(clip_id(seg),float(seg.start_tick))
+    take = plan.segments[0] if rounds else seg
+    start=actual_starts(job).get(clip_id(take),float(take.start_tick))
     rows=_read_json(Path(job)/'event-index.json',None)
     if not isinstance(rows,list):
         rows=[{'tick':r[0],'kind':'kill','round':seg.round_number} for r in _read_json(Path(job)/'kills.json',[])

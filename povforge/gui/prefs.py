@@ -28,6 +28,7 @@ WORK_DIR_NAME = "工作文件"     # inside the output folder; same as Config.wo
 ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "white")   # white replaced graphite
 FONTS = ("system", "segoe", "yahei", "simsun", "arial")
 FRAME_RATES = (24, 30, 60, 120, 144, 240)
+SIDEBAR_MODES = ("match", "kill_events", "kills_deaths", "duel", "coop", "kills", "auto", "assistant")
 # Slider ranges of the appearance page: setting -> (lowest, highest, value of a new install).
 GLASS_TRANSPARENCY_MAX = 80     # 0 is the standard glass; past 80 the labels on it get hard to read
 SLIDERS = {"popup_radius": (0, 28, 14), "glass_transparency": (0, GLASS_TRANSPARENCY_MAX, 0)}
@@ -42,6 +43,15 @@ AGENT_HTTP_PORT = 18765
 ASSISTANT_DEFAULTS = {"assistant_provider": "deepseek", "assistant_models": {}, "assistant_urls": {}}
 MUSIC_LIBRARY_MAX = 50
 MUSIC_DIR_NAME = "音乐"        # inside the output folder: music downloaded from Openverse
+
+
+def sidebar_order(value) -> list[str]:
+    """Keep known modes once, append any new ones, and store the default as an empty list."""
+    if not isinstance(value, list):
+        return []
+    known = [key for key in value if key in SIDEBAR_MODES]
+    ordered = list(dict.fromkeys([*known, *SIDEBAR_MODES]))
+    return [] if tuple(ordered) == SIDEBAR_MODES else ordered
 
 
 def music_entries(value) -> list[dict]:
@@ -119,6 +129,7 @@ def load_prefs() -> dict:
     prefs.pop("upload_4k", None)
     prefs.pop("minimap", None)
     prefs.pop("show_enemies", None)
+    prefs["mode_order"] = sidebar_order(prefs.get("mode_order"))
     prefs["record_res"] = "1080"
     prefs["record_fps"] = record_fps(prefs)
     if prefs.get("font") not in FONTS:

@@ -1,17 +1,19 @@
 ; Inno Setup script for the PovForge installer (https://jrsoftware.org/isinfo.php).
 ; Built by .github/workflows/windows-app.yml:
-;   iscc /DAppVersion=0.26.4 packaging\povforge.iss
+;   iscc /DAppVersion=<version> packaging\povforge.iss
 ; Installs for the current user only (no admin rights), adds a desktop icon and
 ; a Start menu entry, and registers an uninstaller.
 
 #ifndef AppVersion
-  #define AppVersion "0.0.0"
+  #error Pass /DAppVersion from povforge/__init__.py
 #endif
 
 [Setup]
 AppId={{6E0B5A4C-2F1E-4C7B-9C64-6A1D2C9F7B11}
 AppName=PovForge
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
+VersionInfoProductVersion={#AppVersion}
 AppVerName=PovForge {#AppVersion}
 AppPublisher=PovForge (personal, non-commercial)
 AppPublisherURL=https://github.com/Chester-chs/CS2-povforge

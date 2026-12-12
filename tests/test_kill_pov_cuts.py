@@ -97,6 +97,14 @@ CASES = {
                           [(100, 'b', 'a', 'awp'), (300, 'c', 'a', 'ak47'), (310, 'a', 'd', 'ak47')], 600)},
         [('one.dem', 1)], ('awp',),
         [('one.dem', 1, 0, 180)]),
+    # One qualifying event keeps both long gaps in round 1. The same filter still cuts a
+    # distant second kill in round 2, where there are only two first-person kills.
+    'filtered three kills followed by two': (
+        {'one.dem': match([(1, 0, 700), (2, 740, 1300)],
+                          [(200, 'b', 'a', 'ak47'), (400, 'c', 'a', 'awp'), (600, 'd', 'a', 'ak47'),
+                           (900, 'b', 'a', 'awp'), (1100, 'c', 'a', 'ak47')], 1400)},
+        [('one.dem', 1), ('one.dem', 2)], ('awp',),
+        [('one.dem', 1, 100, 620), ('one.dem', 2, 800, 980)]),
     # Three rounds: each opens 10 s early; the middle one ends with the usual cut.
     'every round opens early': (
         {'one.dem': match([(1, 0, 400), (2, 420, 800), (3, 820, 1200)],

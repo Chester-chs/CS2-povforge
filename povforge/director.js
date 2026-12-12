@@ -30,6 +30,7 @@
 	let firstSkinRefresh = false, finalSkinRefresh = false;
 	const refreshedPickups = new Set();
 	let verifiedEnd = null;
+	let roundIndex = 0, previousTick = -1, pausedFrames = 0;
 
 	function log(msg) {
 		mirv.message('[povforge] ' + msg + '\n');
@@ -122,6 +123,47 @@
 		setState(S.FINISH);
 	}
 
+	function currentPlayer(c) {
+		if (controllerIndex === null) return false;
+		const e = mirv.getEntityFromIndex(controllerIndex);
+		return e !== null && e.isPlayerController() && e.getSteamId().toString() === clipSteamid(c);
+	}
+
+	function onTarget(c) {
+		const mode = localObserverMode();
+		return currentPlayer(c) && observedController() === controllerIndex && (mode === null || mode === 2);
+	}
+
+	// The native observer owns the picture from death until the next spawn.
+	// No seek, stop or spec command is allowed in that interval.
+	function followMatch(c, tick) {
+		if (tick < previousTick || tick - previousTick > Math.max(c.startTolerance, JOB.tickrate / 4)) {
+			failCamera(c, 'match clock jumped at ' + tick);
+			return;
+		}
+		previousTick = tick;
+		while (roundIndex + 1 < c.rounds.length && tick >= c.rounds[roundIndex + 1].start_tick) {
+			roundIndex++;
+			controllerIndex = null;
+			observedOk = false;
+		}
+		const r = c.rounds[roundIndex];
+		if (typeof r.death_tick === 'number' && tick >= r.death_tick) return;
+		// A final result screen can have no observable pawn. An identifiable
+		// different player while the selected one is alive is still a failure.
+		if (roundIndex === c.rounds.length - 1 && tick >= r.end_tick && observedController() === null) return;
+		if (onTarget(c)) return;
+		// CS2 can reassign an entity slot at halftime. Only allow a brief
+		// re-acquisition during the buy, never a missed live POV.
+		if (tick <= r.start_tick + JOB.tickrate / 2 && tick <= r.freeze_end_tick) {
+			controllerIndex = null;
+			observedOk = false;
+			lockCamera(c);
+			if (onTarget(c) || tick < r.freeze_end_tick) return;
+		}
+		failCamera(c, 'lost player in round ' + r.round_number + ' at ' + tick);
+	}
+
 	function seekTo(c) {
 		const target = Math.max(1, c.start - JOB.prerollTicks);
 		mirv.exec('demo_gototick ' + target);
@@ -182,6 +224,8 @@
 
 	function startRecording(c) {
 		verifiedEnd = null;
+		roundIndex = pausedFrames = 0;
+		previousTick = tickNow();
 		// Apply the capture HUD after the seek and observer change, once per take.
 		for (const cmd of JOB.captureHud) mirv.exec(cmd);
 		mirv.exec('mirv_streams record name "' + JOB.outDir + '/' + c.id + '"');
@@ -229,7 +273,11 @@
 			case S.LOADING:
 				if (playing && tick > 0) {
 					log('demo playing at tick ' + tick + ', ' + JOB.clips.length + ' clips to record');
-					setState(JOB.clips.length ? S.SEEK : S.FINISH);
+					if (c && c.rounds && c.start <= JOB.prerollTicks + 1) {
+						setState(S.PREROLL); // no warmup available before this recording
+					} else {
+						setState(JOB.clips.length ? S.SEEK : S.FINISH);
+					}
 				} else if (frame - stateFrame > JOB.loadTimeoutFrames) {
 					log('ERROR demo did not start');
 					setState(S.FINISH);
@@ -268,11 +316,19 @@
 
 			case S.PREROLL:
 				if (mirv.isDemoPaused()) mirv.exec('demo_resume');
+				if (c.rounds) {
+					if (tick > c.start + c.startTolerance) {
+						failCamera(c, 'missed first round start');
+						return;
+					}
+					if (!currentPlayer(c)) controllerIndex = null;
+				}
 				lockCamera(c);
 				if (tick >= c.end) {
 					log('ERROR could not lock camera for clip ' + c.id + ', skipping it');
 					nextClip();
-				} else if (tick >= c.start && controllerIndex !== null && observedController() === controllerIndex) {
+				} else if (tick >= c.start && controllerIndex !== null && observedController() === controllerIndex
+					&& (!c.rounds || onTarget(c))) {
 					startRecording(c);
 					setState(S.REC);
 				} else if (!playing) {
@@ -285,6 +341,20 @@
 				// CS2 can pause at the final demo tick. It is a complete take
 				// only when we reached the requested boundary with a valid POV.
 				const reachedEnd = playing && tick >= c.end;
+				if (c.rounds && playing) {
+					if (!reachedEnd && mirv.isDemoPaused()) {
+						// A paused *player* differs from a recorded match timeout:
+						// never seek through either one. A stuck demo is incomplete.
+						if (++pausedFrames > 5) { failCamera(c, 'match stalled before its end'); return; }
+						mirv.exec('demo_resume');
+					} else pausedFrames = 0;
+					followMatch(c, tick);
+					if (state === S.REC && reachedEnd) {
+						stopRecording(c, 'end_tick');
+						nextClip();
+					}
+					return;
+				}
 				if (!playing || (mirv.isDemoPaused() && !reachedEnd)) {
 					if (!playing && verifiedEnd !== null) stopRecording(c, 'end_tick', verifiedEnd);
 					else stopRecording(c, 'demo_end');

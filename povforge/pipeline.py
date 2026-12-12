@@ -37,7 +37,7 @@ from .overlay.keyboard import KeyboardRenderer
 from .overlay.minimap import MinimapRenderer
 from .overlay.playerbar import PlayerBarRenderer
 from .overlay.render import render_segment
-from .planner import plan_segments
+from .planner import continuous_match, plan_segments
 from .timeline import Track, frame_count
 
 
@@ -234,7 +234,8 @@ def recording_jobs(cfg: Config, demo: str | Path, steamid: str, suffix: str):
                 plan = load_plan(f.parent)
             except Exception:
                 continue
-            if plan.player.steamid != steamid:
+            # The event and trial editors expect one *physical* take per round.
+            if plan.continuous_rounds or plan.player.steamid != steamid:
                 continue
             source_file = f.parent / "source.json"
             if source_file.exists():
@@ -288,7 +289,14 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     ``cover`` = round -> (first tick, last tick) that round's clip must contain where
     the demo has it: a cut that reaches further than ``trim_to_kills`` allows."""
     source = Path(demo_path)
+    uninterrupted = (cfg.record.continuous_match is True and rounds is None and not job_suffix
+                     and trim_to_kills is None and event_ticks is None and capture_bounds is None
+                     and cover is None)
+    if uninterrupted:
+        job_suffix = "continuous"
     record = _source_record(cfg, source, player_query, rounds, job_suffix, trim_to_kills)
+    if uninterrupted:
+        record["continuous_match"] = 1
     if event_ticks is not None:
         record["event_ticks"] = sorted(set(event_ticks))
     if cover:
@@ -298,6 +306,8 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     known = saved_plan(cfg, record)
     if known is not None:                      # read before: skip reading the demo again
         plan = load_plan(known)
+        if bool(plan.continuous_rounds) != uninterrupted:
+            raise ValueError("Saved recording mode does not match the requested match.")
         _refresh_archive_path(cfg, known, plan, source)
         refresh_frag_index(known, plan)
         _log(f"Using the earlier reading of {source.name} ({len(plan.segments)} clips)")
@@ -328,10 +338,14 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
             "teams": [asdict(t) for t in teams]}
     (job / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    segments = plan_segments(
-        demo.rounds, demo.deaths, player.steamid, demo.tickrate, demo.last_tick,
-        cfg.plan, alive_at=lambda t: track.alive_at(player.steamid, t),
-    )
+    chapters = []
+    if uninterrupted:
+        segments, chapters = continuous_match(demo, player.steamid)
+    else:
+        segments = plan_segments(
+            demo.rounds, demo.deaths, player.steamid, demo.tickrate, demo.last_tick,
+            cfg.plan, alive_at=lambda t: track.alive_at(player.steamid, t),
+        )
     if rounds:
         segments = [sg for sg in segments if sg.round_number in rounds]
     if event_ticks is not None:
@@ -374,7 +388,7 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
         first, stop = capture_bounds
         segments = [replace(s, start_tick=max(first, s.start_tick), end_tick=min(stop, s.end_tick))
                     for s in segments if max(first, s.start_tick) < min(stop, s.end_tick)]
-    plan = Plan(str(demo_path.resolve()), demo.map_name, demo.tickrate, player, segments)
+    plan = Plan(str(demo_path.resolve()), demo.map_name, demo.tickrate, player, segments, chapters)
     victim_rounds(job, plan, demo)
     plan_file = job / "plan.json"
     if plan_file.exists() and load_plan(job).segments != plan.segments:
@@ -383,7 +397,8 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     (job / "source.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
 
     mins = plan.total_seconds() / 60
-    _log(f"{demo.map_name}: {len(demo.rounds)} rounds, {player.name} played {len(segments)}; "
+    summary = "one continuous take" if chapters else f"{player.name} played {len(segments)}"
+    _log(f"{demo.map_name}: {len(demo.rounds)} rounds, {summary}; "
          f"video length about {mins:.1f} min")
     if not track.has_keys:
         _log("Note: this demo has no input data, the keyboard overlay will stay blank.")
@@ -683,13 +698,18 @@ def resolve_intro_image(spec: str) -> Path | None:
 def make_video(cfg: Config, job: Path, clips: list[Path]) -> Path:
     cfg.record.limit_output()
     plan = load_plan(job)
+    if plan.continuous_rounds:
+        if len(clips) != 1:
+            raise ValueError("Missing continuous match recording.")
+        if not hlae.quality_matches(job, cfg.record, placeholder=True):
+            hlae.check_match_clip(job, plan, clips[0], cfg.compose.ffmpeg, cfg.record.fps)
     refresh_frag_index(job, plan)
     layers = make_overlays(cfg, job, clips)
     intro = make_intro_clip(cfg, job, clips)
     hl = highlights.load(job / "highlights.json")
     titles = {sg.round_number: highlights.chapter_title(sg.round_number, hl.get(sg.round_number),
                                                          cfg.compose.chapter_lang)
-              for sg in plan.segments}
+              for sg in (plan.continuous_rounds or plan.segments)}
     final = compose(plan, job, clips, layers, cfg.record.fps, cfg.compose,
                     size=(cfg.record.width, cfg.record.height), intro=intro,
                     static_images=static_images(cfg, job), titles=titles)

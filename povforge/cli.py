@@ -30,7 +30,9 @@ def _cmd_inspect(args, cfg) -> None:
 def _cmd_plan(args, cfg) -> None:
     from .pipeline import make_plan, parse_rounds
 
-    plan, job = make_plan(cfg, args.demo, args.player, parse_rounds(args.rounds))
+    rounds = parse_rounds(args.rounds)
+    cfg.record.continuous_match = rounds is None and not args.skip_waiting
+    plan, job = make_plan(cfg, args.demo, args.player, rounds)
     for s in plan.segments:
         print(f"  round {s.round_number:>2}  ticks {s.start_tick}-{s.end_tick}  "
               f"{s.duration_seconds(plan.tickrate):5.1f}s  ends by {s.ends_by}")
@@ -70,7 +72,9 @@ def _cmd_run(args, cfg) -> None:
         from .trial import run_match
         run_match(cfg, args.demo, args.player, parse_rounds(args.rounds), args.placeholder)
         return
-    run(cfg, args.demo, args.player, placeholder=args.placeholder, rounds=parse_rounds(args.rounds))
+    rounds = parse_rounds(args.rounds)
+    cfg.record.continuous_match = rounds is None and not args.skip_waiting
+    run(cfg, args.demo, args.player, placeholder=args.placeholder, rounds=rounds)
 
 
 def _cmd_reel(args, cfg) -> None:
@@ -391,6 +395,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("demo")
     s.add_argument("player", help="player name (or part of it) or steamid")
     s.add_argument("--rounds", help="only these rounds, e.g. 1-3,7 (handy for a quick test)")
+    s.add_argument("--skip-waiting", action="store_true", help="cut buying, pauses and time after death from the full match")
     s.set_defaults(func=_cmd_plan)
 
     s = sub.add_parser("overlays", help="render the configured overlay layers for a job")
@@ -419,6 +424,7 @@ def build_parser() -> argparse.ArgumentParser:
                                          "screenshotted automatically), 'latest', a file, or '' for "
                                          "the scoreboard card")
     s.add_argument("--trial", action="store_true", help="record a short gameplay sample from the selection")
+    s.add_argument("--skip-waiting", action="store_true", help="cut buying, pauses and time after death from the full match")
     s.set_defaults(func=_cmd_run)
 
     s = sub.add_parser("reel", help="highlight reel: the kills of chosen rounds, from one or more demos")

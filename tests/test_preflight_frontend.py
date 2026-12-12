@@ -23,6 +23,10 @@ const info={rounds:1,teams:[{players:[player,{steamid:'b',name:'B'}]}],
 app.demo=info;app.player=player;app.customRounds=false;
 assert.strictEqual(app.matchEstimate.seconds,18);
 assert.strictEqual(app.matchEstimate.segments,1);
+info.recording_details.continuous_seconds=41;
+assert.strictEqual(app.matchEstimate.seconds,41);
+app.setCustom(false,true);assert.strictEqual(app.matchEstimate.seconds,18);
+app.setCustom(false);assert.strictEqual(app.matchEstimate.seconds,41);
 app.customRounds=true;app.chosenRounds=[];assert.strictEqual(app.matchEstimate.seconds,0);
 app.reel.sources=[{path:'x.dem',info,steamid:'a',opponent:'b'}];
 app.reel.items=[{path:'x.dem',steamid:'a',opponent:'b',round:1}];
@@ -49,6 +53,28 @@ assert.match(app.estimateResources({seconds:20},'kill_events'),/after 3/,'ignore
 app.libraryVideos.forEach(v=>{v.profile.native_radar=true;});
 assert.match(app.estimateResources({seconds:20},'kill_events'),/1:04–1:36/);
 app.prefs.record_fps=144;assert.match(app.estimateResources({seconds:20},'kill_events'),/after 3/);
+app.prefs.record_fps=60;
+app.setCustom(false);
+app.libraryVideos.forEach(v=>{v.profile.mode='match';v.profile.keyboard=false;});
+assert.match(app.estimateResources({seconds:20},'match'),/after 3/,'old per-round exports must not seed whole-match estimates');
+app.setCustom(false,true);
+assert.match(app.estimateResources({seconds:20},'match'),/1:04–1:36/,'legacy samples still count for shortened matches');
+app.libraryVideos.forEach(v=>{v.profile.continuous_match=true;});
+assert.match(app.estimateResources({seconds:20},'match'),/after 3/,'uninterrupted exports cannot seed shortened estimates');
+app.setCustom(true);
+assert.match(app.estimateResources({seconds:20},'match'),/after 3/,'selected rounds use the short recording path');
+app.setCustom(false);
+assert.match(app.estimateResources({seconds:20},'match'),/1:04–1:36/);
+app.job={state:'running',kind:'match',stage:'record',step:[0,1],planned:[],continuous_match:true};
+assert.strictEqual(app.recordingContinuous,true);
+assert.strictEqual(app.progressPct,null,'do not show a fake 5% throughout the match');
+assert.strictEqual(app.runRounds.length,0,'do not borrow the browsed demo’s rounds');
+assert.match(app.stageLabel('record'),/full match/);
+app.job.stage='compose';assert.strictEqual(app.recordingContinuous,false);
+assert.strictEqual(app.progressPct,79);
+app.job={state:'running',kind:'match',stage:'record',step:[1,2],planned:[2,3]};
+assert.strictEqual(app.progressPct,36);
+assert.strictEqual(app.runRounds.join(','),'2,3');
 '''
     result = subprocess.run(['node', '-', str(Path(__file__).parents[1] / 'povforge/gui/static/app.js')],
                             input=script, text=True, encoding='utf-8', capture_output=True)

@@ -57,6 +57,7 @@ class DemoData:
     deaths: list[Death]
     winners: dict[int, int] = field(default_factory=dict)  # round_end tick -> 2 (T) / 3 (CT)
     round_starts: list[int] = field(default_factory=list)
+    match_start: int = 0  # known announcement/restart when a replay lacks round_start
 
 
 def event_round_end(demo, round_: Round) -> int:
@@ -378,7 +379,7 @@ def load_demo(path: str | Path, tickrate: float = DEFAULT_TICKRATE) -> DemoData:
         pass
 
     demo = DemoData(path, map_name, tickrate, last_tick, players, rounds, deaths, winners,
-                    _event_ticks(parser, "round_start"))
+                    _event_ticks(parser, "round_start"), match_start)
     if any(d.teamkill is None and d.is_frag() for d in deaths):
         try:
             sides = round_sides(path, rounds)

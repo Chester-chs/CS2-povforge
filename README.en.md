@@ -16,8 +16,10 @@ You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built i
 
 ## What it does
 
-- **Full match**: pick a match and a player and get every round in their first person, without buying time, pauses or the time after they die. Queue several matches for one video each.
-- **Kills / kills and deaths**: only the moments around each kill (or kill and death), with nearby ones merged.
+- **Whole match** records continuously from the first competitive round to the end, including buy time, pauses, kills and deaths. After death the native replay continues until the player returns. Queue several matches for one video each.
+- **Skip waiting** keeps the previous round-by-round cut. You can also select individual rounds. Saved tasks retain their original behavior.
+- **Kills / kills and deaths** merges events up to 8 seconds apart within a round by default. With three or more kills in the same round the whole interval from first to last kill stays together.
+- **Sidebar order** can be changed by dragging a mode handle or pressing Alt + Up / Down with the mode button focused. The order also applies to library filters, survives a restart and can be reset at the bottom of the sidebar.
 - **Highlight reels**: multi-kills and won clutches picked for you, across up to 20 matches, to add, remove and reorder. Every round opens at least 10 seconds before its first kill, at a start PovForge picks: the round's start, just after a death, or a calm moment.
 - **Weapon and kill-type filters**: only AK kills, say, or only kills through smoke, no-scopes, wallbangs, while flashed, in the air or from long range.
 - **Clutches and duels**: two teammates closing out a round together, or every fight between two opponents.
