@@ -23,7 +23,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from functools import cache
 from pathlib import Path
@@ -113,13 +115,27 @@ def for_player(s: RecordSettings, steamid: str, crosshair_code: str = "") -> Rec
 
 # --- finding things -------------------------------------------------------------
 
-def quality_key(settings: RecordSettings, *, placeholder: bool = False, match: Plan | None = None) -> dict:
+def _demo_prediction(demo: str | Path | None) -> int:
+    if not demo:
+        return 1
+    from .demo import use_server_view
+    return 0 if use_server_view(Path(demo)) else 1
+
+
+def quality_key(settings: RecordSettings, *, placeholder: bool = False, match: Plan | None = None,
+                demo: str | Path | None = None) -> dict:
     """Picture settings and capture method required to reuse this take."""
     key = {"width": settings.width, "height": settings.height, "fps": settings.fps}
     if placeholder:
         key["placeholder"] = True
     else:
         key["native_radar"] = _NATIVE_RADAR_VERSION
+        # Keep existing caches for other demos. Never reuse a predicted arena
+        # take (including one borrowed from a full match) for a server-view clip.
+        if not _demo_prediction(match.demo_path if match else demo):
+            key["demo_predict"] = 0
+        if settings.extra_setup:
+            key["extra_setup_hash"] = hashlib.sha256(settings.extra_setup.encode()).hexdigest()
     if settings.game_width or settings.look_commands or settings.player_look:
         key["look"] = {"game": list(game_size(settings)), "fit": settings.fit,
                        "commands": list(settings.look_commands), "player_look": settings.player_look}
@@ -138,19 +154,19 @@ def quality_key(settings: RecordSettings, *, placeholder: bool = False, match: P
 
 
 def quality_matches(job: Path, settings: RecordSettings, *, placeholder: bool = False,
-                    match: Plan | None = None) -> bool:
+                    match: Plan | None = None, demo: str | Path | None = None) -> bool:
     try:
         previous = json.loads((job / "record-quality.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return previous == quality_key(settings, placeholder=placeholder, match=match)
+    return previous == quality_key(settings, placeholder=placeholder, match=match, demo=demo)
 
 
 def prepare_quality_cache(job: Path, settings: RecordSettings, *, placeholder: bool = False,
-                          match: Plan | None = None) -> None:
+                          match: Plan | None = None, demo: str | Path | None = None) -> None:
     """Keep analysis, but move incompatible takes aside before a new recording."""
     job.mkdir(parents=True, exist_ok=True)
-    if not quality_matches(job, settings, placeholder=placeholder, match=match):
+    if not quality_matches(job, settings, placeholder=placeholder, match=match, demo=demo):
         archive = job / "previous-quality" / str(time.time_ns())
         if job.resolve() not in archive.resolve().parents:
             raise ValueError("Recording archive path escapes the job folder")
@@ -164,7 +180,7 @@ def prepare_quality_cache(job: Path, settings: RecordSettings, *, placeholder: b
                 source.replace(archive / name)
     metadata = job / "record-quality.json"
     temp = metadata.with_suffix(".tmp")
-    temp.write_text(json.dumps(quality_key(settings, placeholder=placeholder, match=match)), encoding="utf-8")
+    temp.write_text(json.dumps(quality_key(settings, placeholder=placeholder, match=match, demo=demo)), encoding="utf-8")
     temp.replace(metadata)
 
 def find_hlae(s: RecordSettings) -> Path:
@@ -325,7 +341,7 @@ def _capture_hud(s: RecordSettings) -> list[str]:
             "cl_drawhud_force_radar 1"]
 
 
-def setup_commands(s: RecordSettings) -> list[str]:
+def setup_commands(s: RecordSettings, *, demo: str | Path | None = None) -> list[str]:
     s.limit_output()
     cmds = [
         "sv_cheats 1",
@@ -333,7 +349,7 @@ def setup_commands(s: RecordSettings) -> list[str]:
         "demo_ui_mode 0",                       # no demo playback bar
         "spec_show_xray 0",
         "mp_display_kill_assists 1",
-        "cl_demo_predict 1",
+        f"cl_demo_predict {_demo_prediction(demo)}",
         "r_show_build_info 0",
         "cl_trueview_show_status 0",
         # Experimental: hides the demo spectator card only together with a
@@ -403,7 +419,7 @@ def build_job(plan: Plan, segments: list[Segment], raw_dir: Path, s: RecordSetti
     s.limit_output()
     fwd = lambda p: str(Path(p).resolve()).replace("\\", "/")  # noqa: E731
     shots = _validated_shots(extra_shots)
-    setup = setup_commands(s)
+    setup = setup_commands(s, demo=plan.demo_path)
     if not segments and shots and all("death" in shot for shot in shots):
         setup.append(f"r_spectator_flashbang_opacity {VICTIM_FLASH_OPACITY:g}")
     clips = [{"id": clip_id(sg), "start": sg.start_tick, "end": sg.end_tick} for sg in segments]
@@ -447,6 +463,39 @@ def write_director(job: dict, path: Path) -> Path:
     path.write_text(template.replace("__POVFORGE_JOB__", json.dumps(job, ensure_ascii=False)),
                     encoding="utf-8")
     return path
+
+
+@contextmanager
+def _loader_script(director: Path, csgo: Path, hlae: Path):
+    """Keep the script argument ASCII even when the job and player names are not.
+
+    HLAE constructs a Windows filesystem path from the narrow console argument
+    before loading the UTF-8 script. Invalid byte sequences can terminate CS2.
+    Only the script needs staging. All paths inside the job stay unchanged.
+    """
+    original = director.resolve().as_posix()
+    if original.isascii():
+        yield original
+        return
+
+    # A Windows profile (and therefore TEMP) can itself contain non-ASCII
+    # characters. HLAE also accepts paths relative to its snippets directory.
+    snippets = hlae.parent / "resources" / "AfxHookSource2" / "snippets"
+    for parent in (Path(tempfile.gettempdir()), csgo / "cfg", snippets):
+        relative = parent == snippets
+        if not relative and not parent.resolve().as_posix().isascii():
+            continue
+        try:
+            scratch = tempfile.TemporaryDirectory(prefix="povforge-", dir=parent, ignore_cleanup_errors=True)
+        except OSError:
+            continue
+        with scratch as folder:
+            script = Path(folder) / "director.js"
+            shutil.copyfile(director, script)
+            yield (script.relative_to(parent) if relative else script.resolve()).as_posix()
+        return
+    raise RuntimeError("无法为 HLAE 创建临时脚本，请检查临时目录的写入权限。"
+                       " Could not stage the HLAE script. Check temporary folder permissions.")
 
 
 def ensure_ffmpeg_ini(hlae: Path, ffmpeg: str) -> None:
@@ -668,7 +717,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     if movie is None and (s.player_look or s.looks):
         code = demo_crosshair(plan.demo_path, plan.player.steamid) if s.player_look else ""
         s = for_player(s, plan.player.steamid, code)
-    prepare_quality_cache(job_dir, s, match=plan if plan.continuous_rounds else None)
+    prepare_quality_cache(job_dir, s, match=plan if plan.continuous_rounds else None, demo=plan.demo_path)
     clips_dir = job_dir / "clips"
     raw_dir = job_dir / "raw"
     clips_dir.mkdir(parents=True, exist_ok=True)
@@ -831,9 +880,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     # A job planned before its old demo was converted still names the original:
     # CS2 loads the converted copy (same ticks), or the user is told to convert.
     from .demo_upgrade import check_playable
-    playable_demo = str(check_playable(plan.demo_path))
-    if playable_demo != str(plan.demo_path):
-        plan = replace(plan, demo_path=playable_demo)
+    playable_demo = check_playable(plan.demo_path)
     _check_recording_processes()
     hlae, cs2 = find_hlae(s), find_cs2(s)
 
@@ -858,6 +905,9 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         cfg_captured = True
         ensure_ffmpeg_ini(hlae, ffmpeg)
         spec = build_job(plan, todo, raw_dir, s, extra_shots=shot_todo)
+        # Converted event fields can have inconsistent lengths. Only playdemo
+        # needs the converted file, including when rebuilding an old death index.
+        spec["demo"] = Path(playable_demo).resolve().as_posix()
         for clip in spec["clips"][:len(todo)]:
             death = main_deaths().get(clip["id"])
             if death is not None:
@@ -866,50 +916,50 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             spec["linearWarmup"] = {"pickups": movie.pickups, "speed": movie.speed,
                                     "tailTicks": max(1, round(.35 * plan.tickrate)), "refreshTick": movie.refresh_tick}
         director = write_director(spec, job_dir / "director.js")
-        cfg.write_text(f'mirv_script_load "{str(director.resolve()).replace(chr(92), "/")}"\n',
-                       encoding="utf-8")
-        console_log.unlink(missing_ok=True)
-        saved_log.unlink(missing_ok=True)
-        log_reset = True
-        seconds = (sum(sg.duration_seconds(plan.tickrate) for sg in todo)
-                   + sum((item["end"] - item["start"]) / plan.tickrate for item in shot_todo))
-        count = len(todo) + len(shot_todo)
-        limit = seconds * s.timeout_factor + 600
-        if movie:
-            # Natural playback from the start of a long demo and real-time
-            # equipment pickups can take much longer than the recorded clip.
-            warmup_seconds = shot_todo[0]["start"] / plan.tickrate / movie.speed + 10 * len(movie.pickups)
-            limit += warmup_seconds * s.timeout_factor
-        _log(f"Starting CS2 through HLAE to record {count} clips (~{seconds / 60:.1f} min of video). "
-             "Don't use the PC for games meanwhile; CS2 will close by itself when done.")
-        # HLAE starts CS2 and normally exits right away; don't wait on it.
-        command = launch_command(hlae, cs2, s, movie_dir=movie.folder) if movie else launch_command(hlae, cs2, s)
-        subprocess.Popen(command,
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        began = time.time()
-        while time.time() - began < 60 and "cs2.exe" not in running_processes():
-            time.sleep(2)
-        if "cs2.exe" not in running_processes():
-            raise RuntimeError("CS2 did not start. Is Steam running? Is HLAE up to date?")
-        started = time.time()
-        done = set()
-        while "cs2.exe" in running_processes():
-            if time.time() - began > limit:
-                _force_close_cs2()
-                raise RuntimeError("Recording took far too long and was stopped. "
-                                   f"Check {console_log} for [povforge] lines.")
-            events = read_console_log(console_log)
-            for cid, ev in events.items():
-                if "END" in ev and cid not in done:
-                    done.add(cid)
-                    _log(f"Recorded {cid} ({len(done)}/{count})")
-            time.sleep(5)
-        finished = True
-        if not done and not read_console_log(console_log) and time.time() - started < 90:
-            raise RuntimeError(
-                "CS2 closed right after starting, before recording began. Usual causes: an anti-cheat "
-                "client (FACEIT, 5E, Perfect World) still running in the background, or HLAE needing "
-                "an update after a CS2 patch.")
+        with _loader_script(director, csgo, hlae) as script:
+            cfg.write_text(f'mirv_script_load "{script}"\n', encoding="utf-8")
+            console_log.unlink(missing_ok=True)
+            saved_log.unlink(missing_ok=True)
+            log_reset = True
+            seconds = (sum(sg.duration_seconds(plan.tickrate) for sg in todo)
+                       + sum((item["end"] - item["start"]) / plan.tickrate for item in shot_todo))
+            count = len(todo) + len(shot_todo)
+            limit = seconds * s.timeout_factor + 600
+            if movie:
+                # Natural playback from the start of a long demo and real-time
+                # equipment pickups can take much longer than the recorded clip.
+                warmup_seconds = shot_todo[0]["start"] / plan.tickrate / movie.speed + 10 * len(movie.pickups)
+                limit += warmup_seconds * s.timeout_factor
+            _log(f"Starting CS2 through HLAE to record {count} clips (~{seconds / 60:.1f} min of video). "
+                 "Don't use the PC for games meanwhile; CS2 will close by itself when done.")
+            # HLAE starts CS2 and normally exits right away; don't wait on it.
+            command = launch_command(hlae, cs2, s, movie_dir=movie.folder) if movie else launch_command(hlae, cs2, s)
+            subprocess.Popen(command,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            began = time.time()
+            while time.time() - began < 60 and "cs2.exe" not in running_processes():
+                time.sleep(2)
+            if "cs2.exe" not in running_processes():
+                raise RuntimeError("CS2 did not start. Is Steam running? Is HLAE up to date?")
+            started = time.time()
+            done = set()
+            while "cs2.exe" in running_processes():
+                if time.time() - began > limit:
+                    _force_close_cs2()
+                    raise RuntimeError("Recording took far too long and was stopped. "
+                                       f"Check {console_log} for [povforge] lines.")
+                events = read_console_log(console_log)
+                for cid, ev in events.items():
+                    if "END" in ev and cid not in done:
+                        done.add(cid)
+                        _log(f"Recorded {cid} ({len(done)}/{count})")
+                time.sleep(5)
+            finished = True
+            if not done and not read_console_log(console_log) and time.time() - started < 90:
+                raise RuntimeError(
+                    "CS2 closed right after starting, before recording began. Usual causes: an anti-cheat "
+                    "client (FACEIT, 5E, Perfect World) still running in the background, or HLAE needing "
+                    "an update after a CS2 patch.")
     finally:
         try:
             if cfg_captured:

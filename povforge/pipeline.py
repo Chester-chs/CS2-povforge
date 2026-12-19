@@ -27,7 +27,7 @@ from dataclasses import asdict
 import pickle
 
 from .demo import (PlayerStats, TeamStats, find_player, load_demo, load_hud, load_scoreboard,
-                   load_ticks, load_utility, prepare_demo)
+                   load_ticks, load_utility, unpack_demo)
 from .intro import IntroInfo, make_intro, pretty_map
 from .overlay.hud import HudRenderer, crosshair_png, scope_png
 from .maps import get_map
@@ -213,8 +213,10 @@ def _cache_job(cfg: Config, demo: Path, player, suffix: str, record: dict) -> Pa
 
 
 def _refresh_archive_path(cfg: Config, job: Path, plan: Plan, source: Path) -> None:
-    if source.suffix.lower() in (".bz2", ".gz", ".zst"):
-        current = str(prepare_demo(source, work_root(cfg) / "demos").resolve())
+    from .demo_upgrade import cache_dir
+    # Plans saved by older builds can point directly to the playback copy.
+    if source.suffix.lower() in (".bz2", ".gz", ".zst") or Path(plan.demo_path).parent.parent == cache_dir():
+        current = str(unpack_demo(source, work_root(cfg) / "demos").resolve())
         if current != plan.demo_path:
             plan.demo_path = current
             _write_json(job / "plan.json", plan.to_dict())
@@ -254,7 +256,7 @@ def recording_jobs(cfg: Config, demo: str | Path, steamid: str, suffix: str):
                 if settings is None:
                     code = hlae.demo_crosshair(plan.demo_path, steamid) if cfg.record.player_look else ""
                     settings = hlae.for_player(cfg.record, steamid, code)
-                if hlae.quality_matches(f.parent, settings):
+                if hlae.quality_matches(f.parent, settings, demo=plan.demo_path):
                     yield f.parent
 
 
@@ -314,7 +316,7 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
         refresh_frag_index(known, plan)
         _log(f"Using the earlier reading of {source.name} ({len(plan.segments)} clips)")
         return plan, known
-    demo_path = prepare_demo(demo_path, work_root(cfg) / "demos")
+    demo_path = unpack_demo(demo_path, work_root(cfg) / "demos")
     _log(f"Reading {demo_path.name} ...")
     demo = load_demo(demo_path)
     player = find_player(demo.players, player_query)

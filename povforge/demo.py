@@ -10,12 +10,14 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 import gzip
 import bz2
 import hashlib
 from itertools import count
 import json
+import re
 import tempfile
 
 import numpy as np
@@ -155,8 +157,7 @@ def _unpack_archive(path: Path, target: Path) -> None:
 
 
 def prepare_demo(path: str | Path, work_dir: Path | None = None) -> Path:
-    """The .dem to read and record: unpacked if compressed, and the converted
-    copy when an old demo was converted for today's CS2 (see demo_upgrade)."""
+    """Get a demo for playback. Use unpack_demo for original match data."""
     from .demo_upgrade import playable
     return playable(unpack_demo(path, work_dir))
 
@@ -166,8 +167,36 @@ def demo_patch_version(path: Path) -> str:
     return str((_parser(Path(path)).parse_header() or {}).get("patch_version") or "")
 
 
+def use_server_view(path: Path) -> bool:
+    """Avoid TrueView on arena recordings with unreliable client prediction."""
+    # Some 5E downloads have the generic server name "Counter-Strike 2".
+    # Keep the match-id fallback narrow so casual filenames don't opt in.
+    if re.match(r"^(?:5eplay[-_])?g[0-9]+[-_](?:n[-_])?[0-9]{14,}(?![a-z0-9])", path.name, re.I):
+        return True
+    try:
+        stat = path.stat()
+        if stat.st_size < 16:
+            return False
+        return _arena_header(path.resolve(), stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        return False
+
+
+@lru_cache(maxsize=64)
+def _arena_header(path: Path, size: int, mtime_ns: int) -> bool:
+    # The cache also covers repeated clip and donor lookups for the same file.
+    try:
+        name = str((_parser(path).parse_header() or {}).get("server_name") or "")
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException:  # demoparser2 can raise a PyO3 PanicException on bad headers.
+        return False
+    return bool(re.search(r"完美世界|(?<![a-z0-9])(?:perfect[ _.-]*world|wmpvp|5e(?:play|arena)?)(?![a-z0-9])",
+                          name, re.IGNORECASE))
+
+
 def unpack_demo(path: str | Path, work_dir: Path | None = None) -> Path:
-    """Reuse verified old extractions, and unpack new revisions into private cache folders."""
+    """Return the original demo for analysis, even after a playback conversion."""
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix not in (".zst", ".gz", ".bz2"):

@@ -9,6 +9,7 @@ import stat
 from itertools import chain
 from pathlib import Path
 
+from ..fsutil import atomic_write_text
 from .prefs import WORK_DIR_NAME, app_dir
 
 
@@ -191,16 +192,21 @@ def scan_demos(folders: list[str], limit: int | None = None, *, files=(), extrac
 def _known_demos() -> dict:
     f = app_dir() / "demos.json"
     try:
-        return json.loads(f.read_text(encoding="utf-8"))
-    except Exception:
+        data = json.loads(f.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {}
+        return {path: row for path, row in data.items() if isinstance(row, dict)}
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
 def _remember_demo(path: str, map_pretty: str, score: str) -> None:
     known = _known_demos()
     known[path] = {"map": map_pretty, "score": score}
-    app_dir().mkdir(parents=True, exist_ok=True)
-    (app_dir() / "demos.json").write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
+    try:
+        atomic_write_text(app_dir() / "demos.json", json.dumps(known, ensure_ascii=False))
+    except (OSError, UnicodeError):
+        pass  # The library's labels are optional. The match itself was parsed successfully.
 
 
 INSPECT_VERSION = 6       # v6 keeps players missing from the player table and rounds before

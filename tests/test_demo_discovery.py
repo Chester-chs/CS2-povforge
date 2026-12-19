@@ -8,6 +8,23 @@ from povforge.gui import demos, server
 from test_gui_security import http_app, session_token
 
 
+def test_unwritable_history_does_not_fail_inspection(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path))
+    index = tmp_path / 'povforge' / 'demos.json'
+    index.mkdir(parents=True)
+    demos._remember_demo('game.dem', 'Ancient', '16:13')
+    assert index.is_dir() and list(index.parent.iterdir()) == [index]
+
+
+def test_invalid_history_cannot_break_the_library(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_STATE', str(tmp_path))
+    index = tmp_path / 'povforge' / 'demos.json'
+    index.parent.mkdir()
+    index.write_text('[]', encoding='utf-8')
+    demos._remember_demo('game.dem', 'Ancient', '16:13')
+    assert demos._known_demos()['game.dem']['score'] == '16:13'
+
+
 def test_picked_match_pack_orders_its_maps_even_with_a_renamed_loose_copy(tmp_path, monkeypatch):
     monkeypatch.setenv('POVFORGE_STATE', str(tmp_path / 'state'))
     source = tmp_path / 'final-bo3.zip'

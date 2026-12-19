@@ -10,8 +10,8 @@ It is used as a separate program: downloaded from its official GitHub release
 (checked against the release's SHA-256) only when the user converts a demo,
 never bundled with POVForge, and no code of it is copied here. The converted
 copy is kept in a cache folder, never next to the user's demos, and the
-original is left untouched. prepare_demo() then hands out the converted copy
-in its place; tick numbers stay the same.
+original is left untouched. Analysis reads the original events and HLAE
+plays the verified converted copy. Tick numbers stay the same.
 """
 
 from __future__ import annotations

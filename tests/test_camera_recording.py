@@ -252,6 +252,52 @@ def fake_game(tmp_path, monkeypatch, *, fail_setup=False, cancel=False, end_reas
     return state, settings, user, cfg
 
 
+@pytest.mark.parametrize("cancel", [False, True])
+def test_unicode_recording_only_stages_the_director(tmp_path, monkeypatch, cancel):
+    plan = plan_at(tmp_path)
+    state, settings, _, cfg = fake_game(tmp_path, monkeypatch, cancel=cancel)
+    job = tmp_path / "职业选手回放" / "工作文件" / "选手 ♫"
+    seen = []
+    launch = hlae.subprocess.Popen
+
+    def check_script(*args, **kwargs):
+        path = cfg.read_text(encoding="utf-8").split('"')[1]
+        assert path.isascii()
+        staged = Path(path)
+        assert staged.read_bytes() == (job / "director.js").read_bytes()
+        seen.append(staged)
+        return launch(*args, **kwargs)
+
+    monkeypatch.setattr(hlae.subprocess, "Popen", check_script)
+    if cancel:
+        with pytest.raises(KeyboardInterrupt):
+            hlae.record(plan, job, hlae.RecordSettings())
+    else:
+        assert hlae.record(plan, job, hlae.RecordSettings())[0].is_file()
+    assert Path(state["job"]["outDir"]) == (job / "raw").resolve()
+    assert len(seen) == 1 and not seen[0].exists()
+    assert cfg.read_bytes() == b"existing cfg"
+    assert settings.read_bytes() == b"original settings"
+    assert not settings_guard.pending()
+
+
+def test_only_playback_uses_the_converted_copy(tmp_path, monkeypatch):
+    from povforge import demo_upgrade
+
+    plan = plan_at(tmp_path)
+    state, _, _, _ = fake_game(tmp_path, monkeypatch)
+    original = Path(plan.demo_path)
+    converted = tmp_path / "converted.dem"
+    converted.write_bytes(b"playback only")
+    monkeypatch.setattr(demo_upgrade, "converted_copy", lambda path: converted if path == original else None)
+    analysis = []
+    monkeypatch.setattr(pipeline, "victim_rounds",
+                        lambda job, active: analysis.append(Path(active.demo_path)) or {})
+    hlae.record(plan, tmp_path / "capture", hlae.RecordSettings())
+    assert Path(state["job"]["demo"]) == converted
+    assert analysis and all(path == original for path in analysis)
+
+
 @pytest.mark.parametrize("identified_install", [False, True])
 def test_refuse_real_capture_without_a_steam_account_settings_root(tmp_path, monkeypatch, identified_install):
     plan = plan_at(tmp_path)

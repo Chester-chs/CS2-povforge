@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 
 from . import cut_rules, pipeline, effects
-from .demo import load_demo, prepare_demo, round_sides, event_round_end
+from .demo import load_demo, unpack_demo, round_sides, event_round_end
 from .hlae import actual_starts, clip_id
 from .media import probe
 
@@ -89,7 +89,7 @@ def load_sources(cfg, items, *, include_sides=False) -> dict:
     for item in items:
         if item.demo in sources:
             continue
-        path = prepare_demo(item.demo, pipeline.work_root(cfg) / "demos")
+        path = unpack_demo(item.demo, pipeline.work_root(cfg) / "demos")
         data = load_demo(path)
         needs_sides = include_sides or any(i.demo == item.demo and i.mode in ("duel", "coop") for i in items)
         sides = round_sides(path, data.rounds) if needs_sides else {}

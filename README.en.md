@@ -16,6 +16,8 @@ You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built i
 
 POVForge briefly shows its icon and name at startup. Click or press Esc to skip. The animation is skipped when reduced motion is enabled or when restoring the window from the system tray.
 
+For **Perfect World and 5E**, choose **Add demo files** and select the ZIP or the extracted `.dem`. Keep the original 5E filename because some demos can only be identified by their match ID. POVForge disables TrueView prediction when recording recognized matches to reduce camera jumps. Close the platform and its anti-cheat client before recording and keep Steam running.
+
 ## Windows system tray
 
 Click **×** to hide the window in the system tray by default. Active recordings and automatic matchmaking capture, if enabled, keep running. Minimize keeps the window on the taskbar.

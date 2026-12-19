@@ -482,7 +482,7 @@ _inspect_cache: dict[str, dict] = {}
 
 
 def inspect_demo(path: str, work_dir: Path) -> dict:
-    from ..demo import load_demo, load_scoreboard, prepare_demo, event_round_end
+    from ..demo import load_demo, load_scoreboard, unpack_demo, event_round_end
     from ..faceit import match_id
     from ..intro import pretty_map
 
@@ -490,7 +490,7 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     key = f"{src.resolve()}|{src.stat().st_mtime}"
     if key in _inspect_cache:
         return _inspect_cache[key]
-    dem = prepare_demo(src, work_dir / "demos")
+    dem = unpack_demo(src, work_dir / "demos")
     d = load_demo(dem)
     try:
         teams = load_scoreboard(dem, len(d.rounds))
@@ -596,13 +596,61 @@ def demo_upgrade_status(path: str, work: Path) -> dict:
 _inspect_locks = [threading.Lock() for _ in range(32)]
 
 
+def _inspect_cause(output: str, *, allow_plain: bool = True) -> str:
+    """Prefer the final exception over its traceback, notes and PyInstaller footer."""
+    plain = ""
+    # A JSON string (e.g. a player name) may contain Unicode line separators.
+    for raw in reversed(output.split("\n")):
+        line = re.sub(r"^\[PYI-\d+:ERROR\]\s*", "", raw.strip())
+        if not line or line.startswith(("[PYI-", "Failed to execute script ", "{")):
+            continue
+        if re.match(r"(?:\w+\.)*\w*(?:Error|Exception)(?::|$)|\[(?:Errno|WinError) \d+\]", line):
+            return line
+        if allow_plain and not plain and not raw[0].isspace() and not line.startswith(("[", "}", "]", '"', 'File "')):
+            plain = line
+    return "" if "Traceback (" in output else plain
+
+
+def _inspect_message(src: Path, cause: str) -> str:
+    """Keep one short diagnostic. The GUI and assistant both surface this message."""
+    from ..diagnostics import redact
+
+    kind, _, detail = cause.partition(":")
+    code = re.match(r"\s*(\[(?:Errno|WinError) \d+\])", detail)
+    prefix = f"{kind}: " + (code[1] + " " if code else "")
+    if kind == "PermissionError":
+        if "demos.json" in detail:
+            return prefix + "无法写入比赛历史。 Check write access to demos.json."
+        return prefix + "访问被拒绝，请检查 Demo 和工作目录的权限。 Permission denied. Check file and folder access."
+    if kind == "FileNotFoundError":
+        return prefix + "找不到所需文件，请确认 Demo 仍在原位置。 File not found. Check the demo location."
+    if kind == "MemoryError":
+        return prefix + "可用内存不足。 Not enough memory to read the demo."
+    if kind == "KeyError":  # Keys can be match participants.
+        return prefix + "缺少比赛数据。 A required value is missing from the demo."
+
+    message = redact(cause.replace(str(src), "[demo]").replace(src.name, "[demo]"))
+    if message == "[sensitive line removed]" or re.search(
+            r"(?i)\b(?:players?|player_(?:id|name)|steam_?id(?:64)?|steam_\d|cookie|token|credentials?|passwd|pwd)\b"
+            r"|\d{15,}|\[U:\d+:"
+            r"|(?:\d{1,3}\.){3}\d{1,3}|(?<!\w)(?:[\da-f]{1,4}:[\da-f]{0,4}:|::[\da-f])", message):
+        return "解析失败，已隐藏敏感信息。 Demo reader error (sensitive details hidden)."
+    return message if len(message) <= 300 else message[:299] + "…"
+
+
 def inspect_isolated(path: str, work_dir: Path, details: bool = False, *, coop: bool = False) -> dict:
     """inspect_demo in a child process: reading a big demo then can't stall the
     app, and a crash in the demo parser can't take the app down with it."""
     # Concurrent clicks/windows share one parse. Bounded locks avoid accumulating
     # one lock per demo; distinct stripes can still parse independently.
-    with _inspect_locks[hash(_inspection_key(Path(path))) % len(_inspect_locks)]:
-        return _inspect_saved(path, work_dir, details, coop)
+    src = Path(path)
+    try:
+        with _inspect_locks[hash(_inspection_key(src)) % len(_inspect_locks)]:
+            return _inspect_saved(path, work_dir, details, coop)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("读取 Demo 超时。 Reading the demo timed out.") from None
+    except OSError as exc:
+        raise RuntimeError(_inspect_message(src, f"{type(exc).__name__}: {exc}")) from None
 
 
 def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool = False) -> dict:
@@ -631,10 +679,15 @@ def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool 
     r = subprocess.run(cli_command("inspect", str(src), "--json", "--work", str(work_dir)),
                        capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=900, env=env, creationflags=flags)
-    out = [l for l in r.stdout.splitlines() if l.startswith("{")]
+    out = [l for l in r.stdout.split("\n") if l.startswith("{")]
     if r.returncode != 0 or not out:
-        tail = (r.stderr or r.stdout).strip().splitlines()
-        raise RuntimeError(tail[-1] if tail else f"Reading the demo failed (exit code {r.returncode}).")
+        # stdout belongs to --json. Never display arbitrary match data as an error.
+        cause = _inspect_cause(r.stderr) or _inspect_cause(r.stdout, allow_plain=False)
+        if cause:
+            raise RuntimeError(_inspect_message(src, cause))
+        if not r.returncode:
+            raise RuntimeError("Demo 解析器未返回结果。 The demo reader returned no result.")
+        raise RuntimeError(f"Reading the demo failed (exit code {r.returncode}).")
     info = json.loads(out[-1])
     if _inspection_key(src) != key:
         raise RuntimeError("The demo changed while it was being read. Please open it again.")

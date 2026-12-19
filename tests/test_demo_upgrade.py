@@ -36,6 +36,41 @@ def _fake_converter(monkeypatch, patch=14030, calls=None):
     monkeypatch.setattr(demo_upgrade, "_run", run)
 
 
+@pytest.mark.parametrize("route", ["gui", "reel", "trial", "plan", "cli"])
+def test_converted_demos_still_read_events_from_original(tmp_path, monkeypatch, route):
+    from types import SimpleNamespace
+    from povforge import pipeline, reel_events, trial
+    from povforge.config import Config
+    from povforge.gui import server
+
+    source = _demo(tmp_path)
+    _fake_converter(monkeypatch)
+    converted = demo_upgrade.upgrade(source)
+    assert demo_upgrade.check_playable(source) == converted
+
+    class ReachedParser(Exception):
+        pass
+
+    def check(path):
+        assert Path(path) == source
+        raise ReachedParser
+
+    for module in (demo, pipeline, reel_events, trial):
+        monkeypatch.setattr(module, "load_demo", check)
+    cfg = Config(output_dir=tmp_path / "out")
+    with pytest.raises(ReachedParser):
+        if route == "gui":
+            server.inspect_demo(str(source), tmp_path / "work")
+        elif route == "reel":
+            reel_events.load_sources(cfg, [SimpleNamespace(demo=str(source))])
+        elif route == "trial":
+            trial.run_match(cfg, source, "test", {1})
+        elif route == "plan":
+            pipeline.make_plan(cfg, source, "test")
+        else:
+            cli.main(["inspect", str(source)])
+
+
 def test_patch_label_reads_header_digits():
     assert demo_upgrade.patch_label(14030) == "1.40.3.0"
     assert demo_upgrade.patch_label(14155) == "1.41.5.5"

@@ -18,9 +18,9 @@ def _cmd_inspect(args, cfg) -> None:
         from .gui.server import inspect_demo
         print(json.dumps(inspect_demo(args.demo, work), ensure_ascii=False), flush=True)
         return
-    from .demo import load_demo, prepare_demo
+    from .demo import load_demo, unpack_demo
 
-    d = load_demo(prepare_demo(args.demo, work / "demos"))
+    d = load_demo(unpack_demo(args.demo, work / "demos"))
     print(f"Map: {d.map_name}   Rounds: {len(d.rounds)}   Length: {d.last_tick / d.tickrate / 60:.1f} min")
     print("Players:")
     for p in d.players:

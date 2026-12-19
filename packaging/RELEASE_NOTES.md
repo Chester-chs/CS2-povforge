@@ -1,11 +1,11 @@
-## PovForge v1.0.2
+## PovForge v1.0.3
 
-- 高光集锦保留同回合首杀到末杀之间的全部画面，手动加入的双杀也一样。自动推荐仍是三杀及以上或赢下的残局。
-- 「Demo 击杀视角」和「Demo 击杀和死亡视角」逐次比较同回合的相邻事件。相隔 8 秒以内（含 8 秒）就合并，超过 8 秒就分段，三杀及以上也适用。
-- 片段预估、筛选和最终剪辑使用相同规则。对手回放在连续片段播完后再放。
-- 新增可跳过的启动动画，点击或按 Esc 即可跳过。修复部分旧版快捷方式在升级后仍显示旧图标的问题。
+- 修复部分中文保存路径或选手名导致 HLAE 加载录制脚本时 CS2 闪退的问题。无需更改视频保存位置。
+- 录制识别出的完美世界和 5E 比赛时关闭 TrueView 预测，减少开镜后画面跳动或视角卡在墙上的情况。请保留 5E 原始比赛编号文件名。重新录制时不会复用旧的预测画面。
+- 修复部分旧版 5E Demo 转换后读不出回合的问题。软件从原件读取比赛数据，用转换副本播放。
+- 比赛历史写入失败时仍可查看已解析的比赛。读取异常时优先显示具体原因，避免只看到 PyInstaller 的通用报错。
 
-- Highlight reels keep each selected round continuous from first kill to last, including manually added double kills. Automatic selection still picks three or more kills or a won clutch.
-- Kill POV and kills/deaths POV group consecutive events up to 8 seconds apart. A longer gap always starts another clip.
-- Estimates and filters follow the same grouping rule. Victim replays wait until the continuous sequence finishes.
-- Click or press Esc to skip the new startup animation. Upgrades refresh the icon path on standard installer shortcuts.
+- Fixed a CS2 startup crash when HLAE loaded a recording script from certain paths containing Chinese characters or player names. You can keep your video folder.
+- Recordings of recognized Perfect World and 5E matches now use server views to reduce camera jumps or a stuck view when scoped. Keep the original 5E match ID in the filename. New recordings skip old predicted takes.
+- Fixed round parsing for older 5E demos after conversion. Match analysis uses the original file and CS2 plays the converted copy.
+- Parsed matches still open if the history cache cannot be saved. Demo reading errors now show the underlying cause when available.

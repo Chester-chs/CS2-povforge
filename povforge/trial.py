@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import effects, hlae, pipeline, reel_events, video_index
 from .compose import encode_args
-from .demo import event_round_end, find_player, load_demo, prepare_demo, round_sides
+from .demo import event_round_end, find_player, load_demo, unpack_demo, round_sides
 from .media import probe
 from .reel_events import View
 
@@ -204,7 +204,7 @@ def _reuse_match(cfg, source, view, plan):
 
 def run_match(cfg, source, player_query, rounds, placeholder=False):
     cfg = _config(cfg)
-    data = load_demo(prepare_demo(source, pipeline.work_root(cfg) / 'demos'))
+    data = load_demo(unpack_demo(source, pipeline.work_root(cfg) / 'demos'))
     player = find_player(data.players, player_query)
     selected = [r for r in data.rounds if not rounds or r.number in rounds]
     view, reason = match_view(data, player.steamid, rounds, round_sides(data.path, selected))
