@@ -13,6 +13,8 @@
 <link rel="stylesheet" href="/static/order.css">
 <link rel="stylesheet" href="/static/sidebar-glass.css">
 <link rel="stylesheet" href="/static/window-frame.css">
+<link rel="stylesheet" href="/static/launch.css">
+<script defer src="/static/launch.js"></script>
 <script defer src="/static/window-frame.js"></script>
 <script defer src="/static/glass.js"></script>
 <script defer src="/static/editor.js"></script>
@@ -45,6 +47,12 @@
     </button>
   </div>
 </header>
+<div class="launch" hidden aria-hidden="true">
+  <div class="launch-lockup">
+    <span class="launch-mark"><img src="/static/icon.png" alt="" draggable="false"></span>
+    <span class="launch-name">POVForge</span>
+  </div>
+</div>
 <template x-ref="matchOrderControls">
   <button type="button" class="order-grip" :title="t('moveMatch')" :aria-label="t('moveMatch')+' · '+orderPath.split(/[\\/]/).pop()"
           aria-keyshortcuts="ArrowUp ArrowDown" :disabled="batchSubmitting || orderRowsList.length < 2"
@@ -671,7 +679,7 @@
         </template>
       </div>
       <p class="hint" x-show="weaponSelectionEmpty" x-text="lang === 'zh' ? '尚未选择。请选择武器、道具或「全部武器」。' : 'Select a weapon, a utility type, or All weapons.'"></p>
-      <p class="hint" x-show="!weaponSelectionEmpty" x-text="lang === 'zh' ? '道具砸死是投掷物直接命中，道具击杀是爆炸或燃烧致死；混合武器的连杀完整保留。' : 'Grenade impact means a direct hit. Utility damage means an explosion or fire. Mixed-weapon streaks stay together.'"></p>
+      <p class="hint" x-show="!weaponSelectionEmpty" x-text="lang === 'zh' ? '道具砸死是投掷物直接命中，道具击杀是爆炸或燃烧致死。同一片段内的其他武器击杀也会保留。' : 'Grenade impact means a direct hit. Utility damage means an explosion or fire. Kills with other weapons in the same clip are kept too.'"></p>
       <div class="trait-filter">
         <span class="trait-label" x-text="t('killTypes')"></span>
         <div class="weapon-choices">
@@ -848,7 +856,7 @@
             <label class="row">
               <span class="row-main"><b x-text="lang === 'zh' ? '插入位置' : 'Placement'"></b></span>
               <select class="select" x-model="fx.camera.placement" @change="fxChanged()" :aria-label="lang === 'zh' ? '受害者视角插入位置' : 'Victim replay placement'">
-                <option value="after_kill" x-text="lang === 'zh' ? '每个击杀之后' : 'After each kill'"></option>
+                <option value="after_kill" x-text="lang === 'zh' ? '每段击杀之后' : 'After each kill sequence'"></option>
                 <option value="end" x-text="lang === 'zh' ? '统一放在片尾' : 'At the end'"></option>
               </select>
             </label>

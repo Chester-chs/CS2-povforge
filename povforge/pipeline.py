@@ -297,6 +297,8 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     record = _source_record(cfg, source, player_query, rounds, job_suffix, trim_to_kills)
     if uninterrupted:
         record["continuous_match"] = 1
+    if job_suffix == "reel" and trim_to_kills and event_ticks is None:
+        record["full_highlight_span"] = 1  # Older plans could stop before a late kill.
     if event_ticks is not None:
         record["event_ticks"] = sorted(set(event_ticks))
     if cover:
@@ -348,6 +350,10 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
         )
     if rounds:
         segments = [sg for sg in segments if sg.round_number in rounds]
+    if record.get("full_highlight_span"):
+        # Use the same event-round boundaries as the picker, including late
+        # frags after the round decision while the player still has a POV.
+        event_ticks = kills
     if event_ticks is not None:
         from dataclasses import replace
         from .demo import event_round_end

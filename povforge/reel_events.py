@@ -142,33 +142,49 @@ def select_views(items, sources: dict, before: float, after: float, motion=None)
             if friendly_only and item.mode in ("kill_events", "kills_deaths"):
                 continue
             raise ValueError(f"Round {item.round} has no first-person events for the selected content mode.")
-        # Group the selected player's live kills before filtering. Count each victim,
-        # including simultaneous kills. A separate death keeps the usual overlap rule.
+        # Filter complete groups, not individual kills inside the group.
         player_kills = [d for d in ds if d.attacker_steamid == item.steamid and d.victim_steamid != item.steamid]
-        continuous = (item.mode in ("kill_events", "kills_deaths")
-                      and len(player_kills) >= cut_rules.CONTINUOUS_KILLS)
+        event_mode = item.mode in ("kill_events", "kills_deaths")
+        gap_ticks = max(1, int(cut_rules.EVENT_GAP * data.tickrate))
+        # Reserve up to one second for the previous group's final kill, even
+        # when a custom lead alone would fill the entire eight-second budget.
+        reserve = max(1, round(min(1.0, after) * data.tickrate))
+        lead_ticks = min(round(before * data.tickrate), max(0, gap_ticks - reserve))
         solo = []
         for d in ds:
             if item.mode=='duel' and item.filtered and not item.matches(d):
                 continue
             players = [item.steamid, item.opponent] if item.mode == "duel" else [item.steamid]
             for sid in players:
-                a = max(r.freeze_end_tick, int(d.tick - before * data.tickrate))
+                a = max(r.freeze_end_tick, d.tick - lead_ticks if event_mode else int(d.tick - before * data.tickrate))
                 b = min(round_stop, max(d.tick + 1, int(d.tick + after * data.tickrate)))
                 kills = (d.tick,) if d.attacker_steamid == sid and d.victim_steamid != sid else ()
                 view = View(item.demo, sid, item.round, a, b, (d.tick,), kills)
                 if item.mode == "duel":
                     views.append(view)
-                elif solo and (a <= solo[-1].end_tick or (continuous and kills)):
+                elif solo and (item.mode == "kills" or d.tick - solo[-1].event_ticks[-1] <= gap_ticks):
                     prev = solo[-1]
                     solo[-1] = replace(prev, end_tick=max(b, prev.end_tick),
                                        event_ticks=tuple(sorted(set(prev.event_ticks + view.event_ticks))),
                                        kill_ticks=prev.kill_ticks + kills)
                 else:
                     solo.append(view)
+        first_allowed = r.freeze_end_tick
         if item.filtered and solo:
             matching = {d.tick for d in player_kills if item.matches(d)}
+            all_groups = solo
             solo = [v for v in solo if matching.intersection(v.kill_ticks)]
+            if solo and solo[0] != all_groups[0]:
+                # The extended opening must not reintroduce a filtered-out kill.
+                previous = all_groups[all_groups.index(solo[0]) - 1]
+                first_allowed = previous.event_ticks[-1] + reserve
+        if event_mode:
+            # Even if custom padding exceeds eight seconds, leave a cut between
+            # distinct groups. The next shot keeps its lead and never repeats frames.
+            for i, group in enumerate(solo[:-1]):
+                stop = group.event_ticks[-1] + gap_ticks - lead_ticks
+                if group.end_tick > stop:
+                    solo[i] = replace(group, end_tick=stop)
         if item.mode == "kill_events":
             # After the weapon filter: the cuts belong to the shots that reach the video.
             _finish_kill_views(solo, death, round_stop, data.tickrate)
@@ -176,7 +192,7 @@ def select_views(items, sources: dict, before: float, after: float, motion=None)
         views.extend(solo)
         if len(views) > first_of_round:
             opener = views[first_of_round]
-            views[first_of_round] = _open_round(opener, r.freeze_end_tick, data.tickrate, round_deaths,
+            views[first_of_round] = _open_round(opener, first_allowed, data.tickrate, round_deaths,
                                                 motion(item.demo, opener.steamid) if motion else None)
     if views and ordered[0].mode == "kill_events":
         _open_and_close(views, rounds)

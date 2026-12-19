@@ -129,6 +129,7 @@ def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
     h = cfg.highlights
     before, after = pace or (h.before, h.after)
     plan = plan or pipeline.load_plan(job)
+    clips_from_cache = clips is None
     if clips is None:
         clips = [job / "clips" / f"clip_{i:03d}.mp4" for i in range(len(plan.segments))]
     keep = [i for i, seg in enumerate(plan.segments) if seg.round_number in rounds and clips[i].exists()]
@@ -152,7 +153,19 @@ def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
             a = max(0.0, min(a, (opening(seg, first) - t0) / plan.tickrate))
         times = sorted((t - t0) / plan.tickrate - a for t, _ in kills if seg.start_tick <= t <= seg.end_tick)
         out.setdefault(seg.round_number, []).append((sub_clips[i], a, b, [x for x in times if 0 <= x <= b - a]))
+    from .video_index import source_markers
     for seg, clip, dur in zip(sub.segments, sub_clips, durations):
+        # An old whole-match clip may predate the expanded recording bounds.
+        # Accept it only if its continuous span contains all live kills.
+        events = source_markers(job, plan, seg.round_number)
+        death = min((e["tick"] for e in events if e.get("kind") == "death"), default=float("inf"))
+        live = [e["at"] for e in events if e.get("kind") == "kill" and e["tick"] <= death]
+        if live and not any(a <= min(live) and max(live) < b
+                            for _, a, b, _ in out.get(seg.round_number, ())):
+            out.pop(seg.round_number, None)
+            if clips_from_cache:
+                continue
+            raise ValueError(f"Round {seg.round_number}: the recording does not cover all kills. Record it again.")
         # a chosen round without kills (a clutch won on the bomb): its last seconds
         out.setdefault(seg.round_number, [(clip, max(0.0, dur - 8.0), dur, [])])
     return out
@@ -321,8 +334,11 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                     replays.append(replay)
                 else:
                     at = (shot["focus"] - actual) / tickrate + 1 / cfg.record.fps
-                    if items[0].mode == "kill_events" and kills and shot["focus"] == round(actual + (a + kills[-1]) * tickrate):
-                        at = b  # Finish the last frag, including a close death, before replaying it.
+                    # Never split the main highlight or an eight-second event group
+                    # with a victim replay. A single-kill highlight keeps its inline cut.
+                    mode = items[0].mode
+                    if mode in ("kill_events", "kills_deaths") or (mode == "kills" and len(kills) > 1):
+                        at = b
                     insertions.append((at, replay))
         result.extend(camera.interleave_replays(span, insertions, cfg.record.fps))
     return index_order(result+replays,windows,contexts)

@@ -69,6 +69,7 @@ def test_reorder_across_picker_selection_and_submission(workspace_site):
             assert page.evaluate("app.reel.sources.map(s=>s.path)") == paths[::-1]
             page.evaluate("document.querySelector('.library-bottom .primary').click()")
             assert page.wait_for("document.querySelector('.reel-source-row')?.checkVisibility()", 3)
+            assert page.wait_for("!document.querySelector('.launch')", 5)
             drag_selected_match(page, 1, 0, cancel=True)
             assert page.evaluate("app.reel.sources.map(s=>s.path)") == paths[::-1]
             drag_selected_match(page, 1, 0)

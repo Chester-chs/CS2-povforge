@@ -16,14 +16,15 @@ def sample():
                 Death(100, 'b', 'a', 'ak47'), Death(150, 'a', 'c', 'ak47')])
 
 
-def test_solo_events_keep_selected_first_person_merge_overlap_and_sort():
+def test_solo_events_keep_selected_first_person_merge_across_short_padding_and_sort():
     from povforge.reel_events import select_views
     items = [reel.ReelItem('test.dem', 'a', 2, 'kills_deaths'),
              reel.ReelItem('test.dem', 'a', 1, 'kills_deaths')]
     views = select_views(items, {'test.dem': (sample(), {})}, 3, 1)
     # Each round's first shot opens with the round (its start is within 13 s of the first event).
     assert [(v.round, v.steamid, v.start_tick, v.end_tick, v.kill_ticks) for v in views] == [
-        (1, 'a', 0, 110, (80, 100)), (1, 'a', 120, 160, ()), (2, 'a', 210, 310, ())]
+        (1, 'a', 0, 160, (80, 100)), (2, 'a', 210, 310, ())]
+    assert views[0].event_ticks == (80,100,150)
     kills = select_views([reel.ReelItem('test.dem', 'a', 1, 'kill_events')], {'test.dem': (sample(), {})}, 3, 1)
     assert [(v.steamid, v.event_ticks, v.kill_ticks) for v in kills] == [('a', (80, 100, 150), (80, 100))]
 
@@ -156,6 +157,9 @@ def test_event_planning_keeps_exit_event_after_normal_round_tail(tmp_path,monkey
     demo=tmp_path/'match.dem';demo.write_bytes(b'demo')
     plan,_=pipeline.make_plan(Config(output_dir=tmp_path/'out'),demo,'a',{1},'events',(3,1),event_ticks=[240])
     assert plan.segments[0].end_tick == 250
+    data.deaths = [Death(80,'b','a','ak47'), Death(240,'c','a','ak47')]
+    plan,_=pipeline.make_plan(Config(output_dir=tmp_path/'out'),demo,'a',{1},'reel',(3,1))
+    assert plan.segments[0].start_tick <= 80 < 240 < plan.segments[0].end_tick <= 250
 
 
 def test_event_selection_is_part_of_plan_cache_identity(tmp_path, monkeypatch):

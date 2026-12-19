@@ -30,7 +30,7 @@ def kill_windows(plan: Plan, starts: dict[str, float], kills: list[tuple[int, bo
         times = sorted((t - start_tick) / plan.tickrate for t, _ in kills if seg.start_tick <= t <= seg.end_tick)
         spans: list[list[float]] = []
         for t in times:
-            a, b = max(0.0, t - before), min(dur, t + after)
+            a, b = max(0.0, t - before), min(dur, t + max(1 / plan.tickrate, after))
             if b <= a:
                 continue
             if spans and a - spans[-1][1] < gap:
@@ -58,6 +58,33 @@ def _cut(src: Path, a: float, b: float, out: Path, s: ComposeSettings,
         *encode_args(s), str(out)], check=True)
 
 
+def highlight_windows(job, plan, starts, kills, durations, before, after):
+    """One span per round, even when one source clip contains the entire match."""
+    from .lead_in import round_openings
+    opening = round_openings(job, plan)
+    chapters = plan.continuous_rounds
+    windows = []
+    for index, seg in enumerate(chapters or plan.segments):
+        i = 0 if chapters else index
+        take = plan.segments[i]
+        start = starts.get(clip_id(take), float(take.start_tick))
+        first = seg.freeze_end_tick if chapters else seg.start_tick
+        stop = seg.end_tick
+        if chapters:
+            stop = chapters[index + 1].start_tick if index + 1 < len(chapters) else take.end_tick
+            if seg.death_tick is not None:
+                stop = min(stop, seg.death_tick + 1)
+        times = [t for t, _ in kills if first <= t < stop]
+        if not times:
+            continue
+        a = max(first, min(min(times) - before * plan.tickrate, opening(seg, min(times))))
+        b = min(stop, max(times) + max(1, after * plan.tickrate))
+        a, b = max(0., (a - start) / plan.tickrate), min(durations[i], (b - start) / plan.tickrate)
+        if b > a:
+            windows.append((i, a, b))
+    return windows
+
+
 def make_highlight_video(cfg: Config, job: Path, plan: Plan, parts: list[Path],
                          intro: Path | None) -> Path | None:
     kf = job / "kills.json"
@@ -65,22 +92,9 @@ def make_highlight_video(cfg: Config, job: Path, plan: Plan, parts: list[Path],
     s, h = cfg.compose, cfg.highlights
     durations = [probe(p, s.ffmpeg).duration for p in parts]
     starts = actual_starts(job)
-    windows = kill_windows(plan, starts, kills, durations, h.before, h.after, h.merge_gap)
+    windows = highlight_windows(job, plan, starts, kills, durations, h.before, h.after)
     if not windows:
         return None
-    # Each round's first piece opens at least ROUND_LEAD seconds before its first kill, at the
-    # start lead_in picks; the later pieces of a round keep the usual seconds before their kill.
-    from .lead_in import round_openings
-    opening, opened = round_openings(job, plan), set()
-    for n, (i, a, b) in enumerate(windows):
-        if i in opened:
-            continue
-        opened.add(i)
-        seg = plan.segments[i]
-        first = min((t for t, _ in kills if seg.start_tick <= t <= seg.end_tick), default=None)
-        if first is not None:
-            t0 = starts.get(clip_id(seg), float(seg.start_tick))
-            windows[n] = (i, max(0.0, min(a, (opening(seg, first) - t0) / plan.tickrate)), b)
     pieces_dir = job / "highlights"
     pieces_dir.mkdir(exist_ok=True)
     for f in pieces_dir.glob("*.mp4"):

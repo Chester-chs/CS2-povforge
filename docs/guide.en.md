@@ -151,8 +151,8 @@ Choose a player, rounds and recording settings, then use **Try a 10s sample**. P
 | --- | --- |
 | Whole-match POV | The selected player's rounds with waiting time removed. By default each round starts shortly before freeze time ends and stops shortly after the player dies or the round ends. Individual rounds can also be selected. |
 | Highlights · selected rounds | Suggested multi-kill and won-clutch rounds, with manual additions, removals and ordering. Each round stays continuous from at least 10 seconds before its first kill to after its last, preserving the action between kills. |
-| Kills only · event order | Short windows around the selected player's kills, arranged by round and event time. Adjacent or overlapping windows in the same round are merged. |
-| Kills + deaths · round order | The same chronological format, including the selected player's deaths as well as kills. |
+| Kills only · event order | Short windows around the selected player's kills, arranged by round and event time. Consecutive kills in the same round stay together up to and including 8 seconds apart. Longer gaps split the clips regardless of kill count. |
+| Kills + deaths · round order | Apply the same 8-second rule to consecutive events, including the selected player's deaths as well as kills. |
 | Duels · each A → B | Encounters where two confirmed opponents kill each other. Each encounter shows A's first-person view, then B's. Swap the pair to reverse the order. |
 | Clutch teamwork | Follow a solo or two-player clutch, with a lead-in, teammate kill replays and the round result. Each round is followed by its own opponent POVs. |
 
@@ -160,7 +160,7 @@ Choose a player, rounds and recording settings, then use **Try a 10s sample**. P
 
 **How each round opens (every reel mode):** a round's first shot starts at least 10 seconds before that round's first kill (or death), at a start PovForge picks itself. When the round started within 13 seconds, the shot opens with the round; otherwise it looks between 10 and 13 seconds before for a good moment: not right before someone else is killed, preferably just after a death, and not while the player is shooting, reloading or swinging their view. The length estimate counts 10 seconds, and the recording keeps the extra 3. Clutch teamwork keeps its own lead-in.
 
-In **Kill POV**, later shots of a round start 5 seconds before their kill, and overlapping multikills stay continuous. Each shot is cut about 2 seconds after its last kill. If the player dies before that cut, or within about 2 seconds after it, the shot stays until they have fallen and holds for about half a second while their own view lasts. A kill at 40 s would be cut at 42 s; if the player dies at 43 s, the shot runs to about 43.5 s.
+In **Kill POV**, later shots of a round start 5 seconds before their kill, and the gap is measured from one kill to the next. For kills at 20, 28 and 40 seconds, the first two stay together and the third starts a new clip. Highlights keep all three in one uninterrupted shot. Each shot is cut about 2 seconds after its last kill. If the player dies before that cut, or within about 2 seconds after it, the shot stays until they have fallen and holds for about half a second while their own view lasts. A kill at 40 s would be cut at 42 s; if the player dies at 43 s, the shot runs to about 43.5 s.
 
 The whole Kill POV video also gets room at its end, counted once however many matches it is joined from: the last shot stays 8 seconds after the last kill, or to the end of the round's footage; if the player dies in that time, it ends once they have fallen. A video with a single shot gets both. The length estimate, the recorded range and the final cut follow the same rules, and a round whose earlier recording is too short for them is recorded again. **Kills + deaths** keeps 3 seconds after an event by default. Highlights preserve the full time between the first and last kills and offer an adjustable pace.
 
@@ -170,7 +170,7 @@ Enable **Show kill count** in the camera settings of these three modes to displa
 
 Solo event reels always use the selected player's own first-person view. Posthumous grenade or fire kills are excluded because the attacker's living POV is no longer available; their death can still appear in **Kills + deaths**. A round with no supported events is rejected before recording. Across multiple demos, source-list order is preserved, with events ordered within each demo.
 
-In Kill POV, Kills/deaths POV and Highlights, turn on **Victim perspective** to record each kill from the opponent’s point of view. Play each replay immediately after its kill or collect the replays at the end. In **Clutch teamwork**, select individual opponents to replay after that round’s result. Visual style controls are available only in Highlights.
+In Kill POV, Kills/deaths POV and Highlights, turn on **Victim perspective** to record each kill from the opponent’s point of view. Play replays after the corresponding continuous sequence or collect them at the end. In **Clutch teamwork**, select individual opponents to replay after that round’s result. Visual style controls are available only in Highlights.
 
 Opponent replays start **5 seconds before death** and follow the fall for **up to 3 seconds**. When CS2 switches to another player, the next clip starts immediately. Replays near a round or demo boundary may be shorter.
 

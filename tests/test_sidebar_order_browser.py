@@ -46,6 +46,7 @@ def test_modes_reorder_without_switching_pages_and_restore(workspace_site):
         try:
             page.call("Page.navigate", url=url)
             assert page.wait_for(ready, 15)
+            assert page.wait_for("!document.querySelector('.launch')", 5)
             page.evaluate("window.app=Alpine.$data(document.body)")
             assert page.evaluate(order) == defaults
             drag(page, "auto", "match", cancel=True)
@@ -80,6 +81,11 @@ def test_modes_reorder_without_switching_pages_and_restore(workspace_site):
                 page.evaluate(f"app.lang='{lang}'")
                 for width, height in ((1264, 400), (1920, 1080), (360, 800), (390, 844), (780, 730)):
                     page.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+                    # Measure the final text, status dots and handles after a resize.
+                    page.evaluate("""document.fonts.ready.then(() => new Promise(resolve =>
+                        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))""",
+                                  await_promise=True)
+                    assert page.evaluate("[innerWidth, innerHeight]") == [width, height]
                     assert page.evaluate("""[...document.querySelectorAll('.mode-row')].every(row=>{
                         const grip=row.querySelector('.mode-grip').getBoundingClientRect();
                         const last=row.querySelector('i')||row.querySelector('button span');

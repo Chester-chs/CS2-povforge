@@ -14,6 +14,8 @@ Prefer not to install? Use the [portable zip](https://github.com/Chester-chs/CS2
 
 You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built in; HLAE, which drives CS2, is one click away the first time you open the app.
 
+POVForge briefly shows its icon and name at startup. Click or press Esc to skip. The animation is skipped when reduced motion is enabled or when restoring the window from the system tray.
+
 ## Windows system tray
 
 Click **×** to hide the window in the system tray by default. Active recordings and automatic matchmaking capture, if enabled, keep running. Minimize keeps the window on the taskbar.
@@ -22,15 +24,15 @@ Click **×** to hide the window in the system tray by default. Active recordings
 - Right-click to check the recording status, open the video folder or exit after the current task finishes.
 - To exit with **×**, turn off **Close to the system tray** in general settings. The browser fallback and windows without a working tray keep their previous close behavior.
 
-Version 1.0.1 gives the taskbar a stable application ID. Older shortcuts can still show a cached icon after an incremental update. Subsequent builds update the icon path for standard installer shortcuts and preserve custom icons and launch arguments.
+When upgrading from an older version, 1.0.2 updates the icon path for standard installer shortcuts and preserves custom icons and launch arguments.
 
 ## What it does
 
 - **Whole match** records continuously from the first competitive round to the end, including buy time, pauses, kills and deaths. After death the native replay continues until the player returns. Queue several matches for one video each.
 - **Skip waiting** keeps the previous round-by-round cut. You can also select individual rounds. Saved tasks retain their original behavior.
-- **Kills / kills and deaths** merges events up to 8 seconds apart within a round by default. With three or more kills in the same round the whole interval from first to last kill stays together.
+- **Kills / kills and deaths** group consecutive events within one round. Gaps up to and including 8 seconds keep events together. Longer gaps split the clips even on multi-kill rounds. The second mode includes the player's death as an event.
 - **Sidebar order** can be changed by dragging a mode handle or pressing Alt + Up / Down with the mode button focused. The order also applies to library filters, survives a restart and can be reset at the bottom of the sidebar.
-- **Highlight reels**: multi-kills and won clutches picked for you, across up to 20 matches, to add, remove and reorder. Every round opens at least 10 seconds before its first kill, at a start PovForge picks: the round's start, just after a death, or a calm moment.
+- **Highlight reels** automatically select rounds with three or more kills or a won clutch across up to 20 matches. Add, remove and reorder rounds. Every selected round, including a manually added double kill, plays continuously from first to last kill, with at least 10 seconds of lead-in when available.
 - **Weapon and kill-type filters**: only AK kills, say, or only kills through smoke, no-scopes, wallbangs, while flashed, in the air or from long range.
 - **Clutches and duels**: two teammates closing out a round together, or every fight between two opponents.
 - **The player's own look**: their crosshair, resolution and aspect, and viewmodel; your CS2 settings come back afterwards.

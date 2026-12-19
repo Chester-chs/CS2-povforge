@@ -15,13 +15,25 @@ def demo():
 
 
 @pytest.mark.parametrize('mode',['kill_events','kills_deaths'])
-def test_weapon_match_keeps_the_whole_three_kill_group_even_across_gaps(mode):
+def test_weapon_match_keeps_only_the_qualifying_group_in_a_three_kill_round(mode):
     item=ReelItem('x.dem','a',1,mode,weapons=['weapon_awp'])
     result=select_views([item],{'x.dem':(demo(),{})},5,3)
     # The one shot left by the filter opens with the round (10 s before its first kill); a
     # kill-POV video's last shot stays 8 s, kills and deaths ends by the pace.
-    end = 430 if mode == 'kill_events' else 380
-    assert [(v.start_tick,v.end_tick,v.kill_ticks) for v in result] == [(0,end,(100,150,350))]
+    end = 230 if mode == 'kill_events' else 180
+    assert [(v.start_tick,v.end_tick,v.kill_ticks) for v in result] == [(0,end,(100,150))]
+
+
+@pytest.mark.parametrize('mode', ['kill_events', 'kills_deaths'])
+def test_opening_cannot_reveal_a_filtered_group(mode):
+    data = demo()
+    data.tickrate = 64
+    data.rounds = [Round(1, 0, 3600)]
+    data.deaths = [Death(1024,'b','a','ak47'),Death(1537,'c','a','awp'),Death(2050,'d','a','ak47')]
+    item = ReelItem('x.dem', 'a', 1, mode, weapons=['awp'])
+    view, = select_views([item], {'x.dem':(data,{})}, 5, 3)
+    assert view.kill_ticks == (1537,)
+    assert 1024 < view.start_tick < 1537 < view.end_tick < 2050
 
 
 def test_a_suicide_at_the_last_kill_tick_cannot_qualify_the_group():

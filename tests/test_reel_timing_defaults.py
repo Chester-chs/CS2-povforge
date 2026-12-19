@@ -11,7 +11,7 @@ from povforge.reel_events import select_views
 # Kill POV cuts 2 s after the last kill of a shot and its last shot stays 8 s. Every mode opens
 # a round 10 s before its first event (here: with the round); kills and deaths ends by the pace.
 @pytest.mark.parametrize('mode,tail,last_tail', [('kill_events', 20, 80), ('kills_deaths', 30, 30)])
-def test_tail_is_applied_after_grouping_continuous_multikills(mode, tail, last_tail):
+def test_tail_is_applied_to_each_group_even_in_a_three_kill_round(mode, tail, last_tail):
     h = Config().highlights
     data = SimpleNamespace(tickrate=10, players=[Player('a','A'),Player('b','B')],
         rounds=[Round(1,0,500), Round(2,550,1100)], deaths=[Death(100,'b','a','ak47'),
@@ -20,20 +20,48 @@ def test_tail_is_applied_after_grouping_continuous_multikills(mode, tail, last_t
     items = [ReelItem('x.dem','a',n,mode) for n in (1,2)]
     views = select_views(items,{'x.dem':(data,{})},h.before,h.after)
     assert [(v.start_tick,v.end_tick,v.event_ticks) for v in views] == [
-        (0, 300 + tail, (100,175,300)), (650, 1050 + last_tail, (750,900,1050))]
+        (0, 175 + tail, (100,175)), (250, 300 + tail, (300,)),
+        (650, 750 + tail, (750,)), (850, 900 + tail, (900,)), (1000, 1050 + last_tail, (1050,))]
 
 
 @pytest.mark.parametrize('mode', ['kill_events', 'kills_deaths'])
-@pytest.mark.parametrize('before,after,gap,joined', [(5, 3, 80, True), (5, 3, 81, False), (3, 1, 41, False)])
-def test_two_kills_still_follow_the_pace(mode, before, after, gap, joined):
+@pytest.mark.parametrize('before,after,gap,joined', [(5, 3, 80, True), (5, 3, 81, False), (3, 1, 41, True),
+                                                     (2, .8, 80, True), (6, 2.5, 81, False), (10, 5, 81, False)])
+def test_eight_seconds_is_inclusive_regardless_of_padding(mode, before, after, gap, joined):
     data = SimpleNamespace(tickrate=10, players=[Player('a','A')], rounds=[Round(1,0,500)],
         deaths=[Death(150,'b','a','ak47'), Death(150+gap,'c','a','ak47')])
     views = select_views([ReelItem('x','a',1,mode)], {'x':(data,{})}, before, after)
     assert [v.kill_ticks for v in views] == ([(150,150+gap)] if joined else [(150,), (150+gap,)])
+    if not joined:
+        assert 150 < views[0].end_tick < views[1].start_tick <= 150+gap
+
+
+@pytest.mark.parametrize('mode,expected', [
+    ('kills', [(640, 1152, 1938)]),
+    ('kill_events', [(640, 1152), (1938, 2450)]),  # close death anchors the last tail
+    ('kills_deaths', [(640, 1152), (1938, 2450)]),
+])
+def test_same_round_different_modes(mode, expected):
+    data = SimpleNamespace(tickrate=64, players=[Player('a','A')], rounds=[Round(1,0,3600)],
+        deaths=[Death(640,'b','a','ak47'),Death(1152,'c','a','ak47'),
+                Death(1938,'d','a','ak47'),Death(2450,'a','x','awp')])
+    selected = select_views([ReelItem('x','a',1,mode)], {'x':(data,{})}, 5, 3)
+    assert [v.event_ticks for v in selected] == expected
+
+
+@pytest.mark.parametrize('mode', ['kill_events','kills_deaths'])
+def test_chained_events_compare_to_previous_event_not_first(mode):
+    data = SimpleNamespace(tickrate=64, players=[Player('a','A')], rounds=[Round(1,0,3600)],
+        deaths=[Death(640,'b','a','ak47'),Death(1152,'c','a','ak47'),
+                Death(1664,'d','a','ak47'),Death(2177,'a','x','awp')])
+    views = select_views([ReelItem('x','a',1,mode)], {'x':(data,{})}, 2, .8)
+    expected = [(640,1152,1664), (2177,)] if mode == 'kills_deaths' else [(640,1152,1664,2177)]
+    assert [v.event_ticks for v in views] == expected
+    assert views[0].kill_ticks == (640,1152,1664)
 
 
 @pytest.mark.parametrize('mode', ['kill_events', 'kills_deaths'])
-def test_only_the_selected_players_live_enemy_kills_count_towards_continuity(mode):
+def test_team_and_posthumous_kills_do_not_create_events(mode):
     data = SimpleNamespace(tickrate=10, players=[Player('a','A')], rounds=[Round(1,0,1000)],
         deaths=[Death(150,'b','a','ak47'), Death(300,'c','a','ak47',teamkill=True),
                 Death(450,'d','x','ak47'), Death(600,'e','a','ak47'),
@@ -42,8 +70,8 @@ def test_only_the_selected_players_live_enemy_kills_count_towards_continuity(mod
     assert [v.event_ticks for v in views] == [(150,), (600,)] + ([(800,)] if mode == 'kills_deaths' else [])
 
 
-@pytest.mark.parametrize('death,expected', [(530, [(150,350,450,530)]), (531, [(150,350,450), (531,)])])
-def test_a_death_after_three_kills_joins_only_if_its_window_overlaps(death, expected):
+@pytest.mark.parametrize('death,expected', [(530, [(150,), (350,), (450,530)]), (531, [(150,), (350,), (450,), (531,)])])
+def test_a_death_after_three_kills_uses_the_same_eight_second_rule(death, expected):
     data = SimpleNamespace(tickrate=10, players=[Player('a','A')], rounds=[Round(1,0,900)],
         deaths=[Death(150,'b','a','ak47'), Death(350,'c','a','ak47'), Death(450,'d','a','ak47'),
                 Death(death,'a','x','awp')])
@@ -51,12 +79,12 @@ def test_a_death_after_three_kills_joins_only_if_its_window_overlaps(death, expe
     assert [v.event_ticks for v in views] == expected
 
 
-def test_simultaneous_kills_count_separately_for_the_continuous_shot():
+def test_simultaneous_victims_count_twice_but_do_not_bridge_long_gaps():
     data = SimpleNamespace(tickrate=10, players=[Player('a','A')], rounds=[Round(1,0,800)],
         deaths=[Death(150,'b','a','hegrenade'), Death(150,'c','a','hegrenade'), Death(500,'d','a','ak47')])
-    view, = select_views([ReelItem('x','a',1,'kill_events')], {'x':(data,{})}, 2, .8)
-    assert view.kill_ticks == (150,150,500)
-    assert view.event_ticks == (150,500)
+    first, last = select_views([ReelItem('x','a',1,'kill_events')], {'x':(data,{})}, 2, .8)
+    assert first.kill_ticks == (150,150) and first.event_ticks == (150,)
+    assert last.kill_ticks == (500,)
 
 
 def test_highlight_round_preserves_all_time_between_kills(tmp_path, monkeypatch):
@@ -69,6 +97,29 @@ def test_highlight_round_preserves_all_time_between_kills(tmp_path, monkeypatch)
     monkeypatch.setattr(reel,'actual_starts',lambda _: {})
     # Opens 10 s before the first kill (the round's start here), ends 3 s after the last.
     assert _cut_points(cfg,tmp_path,{1},plan,[clip])[1] == [(clip,0.0,33.0,[10.0,30.0])]
+
+
+def test_incomplete_cached_multikill_is_rejected(tmp_path, monkeypatch):
+    from povforge import reel
+    clip = tmp_path/'clips'/'clip_000.mp4'
+    clip.parent.mkdir()
+    clip.touch()
+    (tmp_path/'kills.json').write_text('[[100,false],[300,true]]')
+    (tmp_path/'event-index.json').write_text('[{"round":1,"tick":100,"kind":"kill"},{"round":1,"tick":300,"kind":"kill"}]')
+    plan = Plan('x.dem','de_x',10,Player('a','A'),[Segment(1,0,200,'round_end')])
+    monkeypatch.setattr(reel,'probe',lambda *a:SimpleNamespace(duration=20))
+    assert _cut_points(Config(),tmp_path,{1},plan) == {}
+    with pytest.raises(ValueError, match="does not cover all kills"):
+        _cut_points(Config(),tmp_path,{1},plan,[clip])
+
+
+def test_extra_highlights_join_only_within_the_same_round(tmp_path):
+    from povforge.extras import highlight_windows
+    from povforge.model import MatchRound
+    rounds = [MatchRound(1,0,10,340),MatchRound(2,400,422,700)]
+    plan = Plan('x.dem','de_x',10,Player('a','A'),[Segment(1,0,800,'continuous')], rounds)
+    kills = [(t,False) for t in [100,330,450,600]]
+    assert highlight_windows(tmp_path,plan,{},kills,[80],5,3) == [(0,1.,36.),(0,42.2,63.)]
 
 
 def test_event_padding_clips_at_round_boundaries():

@@ -50,7 +50,7 @@ class HighlightSettings:
     enabled: bool = False   # the old highlights cut; highlight reels are made with `povforge reel`
     before: float = cut_rules.BEFORE
     after: float = cut_rules.AFTER
-    merge_gap: float = 2.5
+    merge_gap: float = 2.5  # Legacy setting accepted for existing TOML files.
 
 
 @dataclass

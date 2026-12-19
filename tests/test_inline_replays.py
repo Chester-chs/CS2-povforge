@@ -76,11 +76,12 @@ def test_switch_off_never_triggers_extra_recording(tmp_path, monkeypatch):
     assert order == [windows[(it.demo,it.steamid,it.round)][0] for it in items]
 
 
-def test_kill_pov_final_inline_replay_waits_for_the_main_ending(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["kills", "kill_events", "kills_deaths"])
+def test_replays_cannot_interrupt_a_continuous_multikill(tmp_path, monkeypatch, mode):
     from dataclasses import replace
     from povforge import hlae
     cfg, items, windows, contexts = _sources(tmp_path)
-    item = replace(items[0], mode='kill_events')
+    item = replace(items[0], mode=mode)
     key = (item.demo, item.steamid, item.round)
     clip = windows[key][0][0]
     windows[key] = [(clip, 1., 8., [1.5, 2.5])]
@@ -90,9 +91,8 @@ def test_kill_pov_final_inline_replay_waits_for_the_main_ending(tmp_path, monkey
     monkeypatch.setattr(hlae,'record',lambda *a,extra_shots,**kw: [job/s['id'] for s in extra_shots])
     monkeypatch.setattr(camera,'render_replay',lambda **kw: (kw['out'],0.,1.,[]))
     order = reel._camera_order(cfg,'Kill POV',[item],windows,contexts,{'camera':{'victim':True}})
-    assert [s[0] == clip for s in order] == [True,False,True,False]
-    assert order[0][2] == order[2][1] == pytest.approx(2.5 + 1/cfg.record.fps,abs=1/cfg.record.fps)
-    assert order[2][2] == 8.
+    assert [s[0] == clip for s in order] == [True,False,False]
+    assert order[0][:4] == (clip, 1., 8., [1.5, 2.5])
 
 
 def test_event_modes_strip_hidden_styles_but_keep_audio_and_victim_choices():
@@ -189,7 +189,7 @@ def test_inline_assembly_uses_full_victim_recording_and_its_own_audio(tmp_path, 
 
     monkeypatch.setattr(hlae, 'record', capture)
     order = reel._camera_order(cfg, 'Inline media', [item], windows, contexts, {'camera': {'victim': True}})
-    assert len(order) == 5
+    assert len(order) == 3
     mains = [s for s in order if s[0] == clip]
     assert sum(s[2]-s[1] for s in mains) == pytest.approx(4)
     final = reel._with_effects(cfg, 'Inline media', order, effects.normalize({'camera': {'victim': True}}))
@@ -199,15 +199,15 @@ def test_inline_assembly_uses_full_victim_recording_and_its_own_audio(tmp_path, 
     assert info.duration == pytest.approx(20.0, abs=.1)
     from povforge.video_index import read
     markers = read(final)
-    assert [m['at'] for m in markers if m['kind'] == 'kill'] == pytest.approx([1.5, 10.5])
-    assert [m['at'] for m in markers if m['kind'] == 'replay'] == pytest.approx([1.55, 10.55])
-    for sec, blue in [(0.4, False), (2.5, True), (10, False), (15, True), (19.5, False)]:
+    assert [m['at'] for m in markers if m['kind'] == 'kill'] == pytest.approx([1.5, 2.5])
+    assert [m['at'] for m in markers if m['kind'] == 'replay'] == pytest.approx([4, 12])
+    for sec, blue in [(0.4, False), (2.5, False), (3.9, False), (10, True), (15, True), (19.5, True)]:
         pixels = subprocess.run([ffmpeg, '-v', 'error', '-ss', str(sec), '-i', str(final),
                                  '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo',
                                  '-pix_fmt', 'rgb24', '-'], check=True, capture_output=True).stdout
         assert (pixels[2] > pixels[0]) == blue
     # Even outside the main clip's time range the replay carries the victim's audio.
-    audio = subprocess.run([ffmpeg, '-v', 'error', '-ss', '2.5', '-i', str(final),
+    audio = subprocess.run([ffmpeg, '-v', 'error', '-ss', '5.0', '-i', str(final),
                             '-t', '0.4', '-f', 'f32le', '-ac', '1', '-ar', '48000', '-'],
                            check=True, capture_output=True).stdout
     samples = np.frombuffer(audio, dtype='<f4')

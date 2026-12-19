@@ -222,6 +222,7 @@ def click(page, element):
     middle of the window first so that the bottom toolbar does not cover it."""
     x, y = page.evaluate(f"""(() => {{ const e = {element}; e.scrollIntoView({{block: 'center'}});
       const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()""")
+    assert page.wait_for("!document.querySelector('.launch')", 5)
     page.call('Input.dispatchMouseEvent', type='mousePressed', x=x, y=y, button='left', buttons=1, clickCount=1)
     page.call('Input.dispatchMouseEvent', type='mouseReleased', x=x, y=y, button='left', buttons=0, clickCount=1)
 

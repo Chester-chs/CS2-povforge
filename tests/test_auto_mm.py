@@ -220,8 +220,11 @@ def test_auto_mode_is_a_sidebar_peer_that_explains_the_flow(workspace_site):
             for phrase in ('你的比赛', '退出 CS2', '不用你打开 CS2', '注意事项'):
                 assert phrase in text, phrase
             assert page.evaluate("document.querySelectorAll('.auto-steps li').length") == 4
+            # Opening the page refreshes the Steam account. An actual user
+            # cannot toggle the disabled switch until that request finishes.
+            assert page.wait_for("!app.autoBusy && !document.querySelector('#auto-mm').disabled", 5)
             page.evaluate("const s=document.querySelector('#auto-mm');s.checked=true;s.dispatchEvent(new Event('change',{bubbles:true}))")
-            assert page.wait_for("app.auto.enabled===true", 3)
+            assert page.wait_for("app.auto.enabled===true && !document.querySelector('#auto-mode').disabled", 5)
             page.evaluate("const m=document.querySelector('#auto-mode');m.value='kill_events';m.dispatchEvent(new Event('change',{bubbles:true}))")
             assert page.wait_for("app.auto.mode==='kill_events'", 3)
             assert [p for p in state['auto_posts'] if not p.get('refresh')] == [{'enabled': True}, {'mode': 'kill_events'}]
