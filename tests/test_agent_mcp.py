@@ -58,6 +58,8 @@ def test_every_tool_has_a_simple_schema_that_function_calling_models_accept():
     reel = next(t["function"]["parameters"] for t in tools if t["function"]["name"] == "add_reel")
     assert reel["required"] == ["demos", "player"]
     assert reel["properties"]["mode"]["enum"] == ["kill_events", "kills_deaths", "duel", "kills"]
+    # Not a boolean: a model that fills in false for it would undo the user's own switch.
+    assert (reel["properties"]["skip_quiet"]["enum"], reel["properties"]["skip_quiet"]["default"]) == (["app", "yes", "no"], "app")
 
 
 def test_tools_say_which_only_read_and_which_stop_work():
@@ -89,7 +91,7 @@ def test_tools_pass_the_arguments_to_the_app_and_its_answer_back():
     assert reel.structured_content is None, 'plain text answers suit every client'
     assert app.calls[0] == ("add_reel", {"demos": ["D:/a.dem", "D:/b.dem"], "player": "NiKo", "mode": "kills",
                                          "rounds": ["2:16"], "opponent": "", "weapons": [], "kill_types": [],
-                                         "title": "", "music": "", "sample": False})
+                                         "title": "", "music": "", "sample": False, "skip_quiet": "app"})
     assert app.calls[1] == ("status", {}) and not status.is_error
     assert "start_queue" in guide.content[0].text and len(app.calls) == 2, 'the guide needs no app'
     assert bad.is_error and len(app.calls) == 2, 'arguments outside the schema never reach the app'

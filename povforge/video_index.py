@@ -181,8 +181,10 @@ class IndexedOrder(list):
     pass
 
 
-def index_order(order,windows,contexts):
-    lookup={}
+def index_order(order,windows,contexts,in_parts=False):
+    """``in_parts``: a round can come in several parts (reel "skip_quiet"). Only the first starts the
+    round in the finished video's events; the later ones just name it at their cut."""
+    lookup={}; started=set()
     for source,spans in windows.items():
         if source not in contexts: continue
         job,plan=contexts[source]
@@ -195,8 +197,10 @@ def index_order(order,windows,contexts):
         if str(clip) not in lookup:
             result.markers.append([{'at':0,'kind':'replay'}]);continue
         events,round_number,plan=lookup[str(clip)]
+        again={'again':True} if in_parts and str(clip) in started else {}
+        started.add(str(clip))
         result.markers.append([{'at':0,'kind':'round','round':round_number,'player':plan.player.name,
-                               'map':plan.map_name,'source':Path(plan.demo_path).name}]+
+                               'map':plan.map_name,'source':Path(plan.demo_path).name,**again}]+
                               [{**e,'at':e['at']-a} for e in events if a<=e['at']<b])
     return result
 
@@ -204,7 +208,7 @@ def index_order(order,windows,contexts):
 def flatten(markers,durations,offset=0):
     rows=[];cursor=offset
     for group,duration in zip(markers,durations):
-        rows.extend({**e,'at':cursor+e['at']} for e in group if 0<=e['at']<duration)
+        rows.extend({**e,'at':cursor+e['at']} for e in group if 0<=e['at']<duration and not e.get('again'))
         cursor+=duration
     return clean(rows)
 
@@ -217,6 +221,7 @@ def effect_events(moments,chosen,fx,sequence,durations,crossings):
         if kind=='moment':
             m=moments[value]
             parts=time_map(m.length,chosen[value],fx['slowmo_speed'] if fx['kill_slowmo'] else None)
-            rows.extend({**e,'at':cursor+mapped(e['at'],parts)} for e in m.events if 0<=e['at']<m.length)
+            rows.extend({**e,'at':cursor+mapped(e['at'],parts)} for e in m.events
+                        if 0<=e['at']<m.length and not e.get('again'))
         cursor+=duration
     return clean(rows)

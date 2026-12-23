@@ -69,6 +69,7 @@ DEFAULTS: dict = {
     "kill_slowmo": False, "slowmo_speed": 0.5, "kill_zoom": False, "kill_flash": False,
     "kill_shake": False, "kill_scope": "all",
     "kill_counter": False,
+    "skip_quiet": False,      # leave out long stretches without a kill (cut_rules.without_quiet)
     "grade": "none", "grade_match": None, "letterbox": False,
     "outro": "none", "outro_text": "", "outro_seconds": 2.0,
     "music": "", "music_volume": 0.8, "music_start": 0.0, "music_sync": False, "game_audio": "keep",
@@ -108,7 +109,8 @@ def normalize(fx: dict | None) -> dict:
                           if str(k).lstrip("-").isdigit() and v in TRANSITIONS}
     for k in ("kill_slowmo", "kill_zoom", "kill_flash", "kill_shake", "letterbox", "music_sync"):
         out[k] = bool(out[k])
-    out["kill_counter"] = out["kill_counter"] is True
+    for k in ("kill_counter", "skip_quiet"):
+        out[k] = out[k] is True
     out["intro_seconds"] = _num(out["intro_seconds"], 1.0, 6.0, 2.5)
     out["outro_seconds"] = _num(out["outro_seconds"], 1.0, 6.0, 2.0)
     out["transition_seconds"] = _num(out["transition_seconds"], 0.1, 1.5, 0.4)
@@ -131,7 +133,8 @@ def for_event_reel(fx: dict | None) -> dict:
     """Event modes expose audio and victim replays, without hidden highlight styles."""
     source = normalize(fx)
     return normalize({k: source[k] for k in (
-        "camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter")})
+        "camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter",
+        "skip_quiet")})
 
 
 class MissingMusic(ValueError, FileNotFoundError):
@@ -155,9 +158,9 @@ def check_music(fx: dict | None) -> None:
 
 
 def is_plain(fx: dict | None) -> bool:
-    """Nothing chosen (the pace aside): the reel is joined the quick way, as before."""
+    """Nothing chosen (what is cut out aside): the reel is joined the quick way, as before."""
     fx = normalize(fx)
-    fx["pace"] = DEFAULTS["pace"]
+    fx["pace"], fx["skip_quiet"] = DEFAULTS["pace"], False
     if not fx["music"]:
         fx["music_sync"] = False
     camera = fx["camera"]

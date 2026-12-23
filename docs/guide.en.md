@@ -91,8 +91,15 @@ Crosshair and viewmodel come from the demo. Older demos may not hold the viewmod
 **Recording yourself:** nothing is looked up and none of your settings are changed. The video looks like your screen:
 
 - 16:9 (such as 1920×1080 or 2560×1440), or the same shape as your monitor (a 16:10 laptop, an ultrawide): the video has exactly that resolution, without scaling. Higher resolutions take longer to record and use more storage.
-- 4:3 and other shapes: recorded at your resolution, then stretched to fill the screen's shape (1280×960 on a 16:9 monitor becomes 1920×1080). If you play with black bars, set Recording & saving → **How your game looks** to **Black bars**.
+- 4:3 and other shapes (such as 1280×960): recorded at your resolution, then made to look as it does on your screen; see “Stretched or black bars” below.
 - The resolution is read from your CS2 video settings, which are never changed. If it is larger than the desktop or 4K, it is scaled down; if it can't be read, 1920×1080 is used.
+
+**Stretched or black bars (only if you play 4:3 or a similar shape on a wide screen):** a 4:3 picture is narrower than a 16:9 screen, so there are two ways it can look:
+
+- **Stretched** (the default): the picture is pulled wide to fill the whole screen, so players look a little wider.
+- **Black bars**: nothing is distorted, and the left and right of the screen are black.
+
+Which one you see while playing is usually a graphics driver setting, and PovForge can't read it. If your own screen shows black bars, set Recording & saving → **How your game looks** to **Black bars**; the choice is remembered. Either way the video has the shape of your screen: 1280×960 on a 16:9 monitor becomes a 1920×1080 video. If you play in 16:9 you won't see this option, and the video has your own resolution.
 
 **Recording a pro:** resolution, aspect, bob and HUD are read from prosettings.net. FalleN plays 1280×960 4:3 stretched, so the game is recorded in 4:3 (at 1440×1080 for sharpness) and stretched to the 1920×1080 video; black-bar setups keep their bars. Lookups are kept on this PC for a week and the last copy is used offline.
 
@@ -170,9 +177,9 @@ Choose a player, rounds and recording settings, then use **Try a 10s sample**. P
 | Output | What the video contains |
 | --- | --- |
 | Whole-match POV | The selected player's rounds with waiting time removed. By default each round starts shortly before freeze time ends and stops shortly after the player dies or the round ends. Individual rounds can also be selected. |
-| Highlights · selected rounds | Suggested multi-kill and won-clutch rounds, with manual additions, removals and ordering. Each round stays continuous from at least 10 seconds before its first kill to after its last, preserving the action between kills. |
-| Kills only · event order | The selected player's kills in round order. Each round plays uncut from its first kill to its last. |
-| Kills + deaths · round order | Kills and the selected player's deaths in order. Each round plays uncut from its first event to its last. |
+| Highlights · selected rounds | Suggested multi-kill and won-clutch rounds, with manual additions, removals and ordering. By default each round stays continuous from at least 10 seconds before its first kill to after its last, preserving the action between kills. |
+| Kills only · event order | The selected player's kills in round order. By default each round plays uncut from its first kill to its last. |
+| Kills + deaths · round order | Kills and the selected player's deaths in order. By default each round plays uncut from its first event to its last. |
 | Duels · each A → B | Encounters where two confirmed opponents kill each other. Each encounter shows A's first-person view, then B's. Swap the pair to reverse the order. |
 | Clutch teamwork | Follow a solo or two-player clutch, with a lead-in, teammate kill replays and the round result. Each round is followed by its own opponent POVs. |
 
@@ -182,9 +189,13 @@ Choose a player, rounds and recording settings, then use **Try a 10s sample**. P
 
 **How each round opens (every reel mode):** a round starts at least 10 seconds before its first kill (or death), at a start PovForge picks itself. When the round started within 13 seconds, the shot opens with the round; otherwise it looks between 10 and 13 seconds before for a good moment: not right before someone else is killed, preferably just after a death, and not while the player is shooting, reloading or swinging their view. The length estimate counts 10 seconds, and the recording keeps the extra 3. Clutch teamwork keeps its own lead-in.
 
-In **Kill POV**, **Kills + deaths** and **Highlights**, a round is one shot. With kills at 20, 28 and 70 seconds, it plays from before the first to after the third with nothing cut. In **Kill POV** each shot is cut about 2 seconds after its last kill. If the player dies before that cut, or within about 2 seconds after it, the shot stays until they have fallen and holds for about half a second while their own view lasts. A kill at 40 s would be cut at 42 s; if the player dies at 43 s, the shot runs to about 43.5 s.
+In **Kill POV**, **Kills + deaths** and **Highlights**, a round is one shot by default. With kills at 20, 28 and 70 seconds, it plays from before the first to after the third with nothing cut. In **Kill POV** each shot is cut about 2 seconds after its last kill. If the player dies before that cut, or within about 2 seconds after it, the shot stays until they have fallen and holds for about half a second while their own view lasts. A kill at 40 s would be cut at 42 s; if the player dies at 43 s, the shot runs to about 43.5 s.
 
-The whole Kill POV video also gets room at its end, counted once however many matches it is joined from: the last shot stays 8 seconds after the last kill, or to the end of the round's footage; if the player dies in that time, it ends once they have fallen. A video with a single shot gets both. The length estimate, the recorded range and the final cut follow the same rules, and a round whose earlier recording is too short for them is recorded again. **Kills + deaths** keeps 3 seconds after an event by default. Highlights preserve the full time between the first and last kills and offer an adjustable pace.
+The whole Kill POV video also gets room at its end, counted once however many matches it is joined from: the last shot stays 8 seconds after the last kill, or to the end of the round's footage; if the player dies in that time, it ends once they have fallen. A video with a single shot gets both. The length estimate, the recorded range and the final cut follow the same rules, and a round whose earlier recording is too short for them is recorded again. **Kills + deaths** keeps 3 seconds after an event by default. Highlights preserve the full time between the first and last kills by default and offer an adjustable pace.
+
+**Skip 10 s without a kill (optional, off by default):** to leave out waiting and angle-holding, turn on this switch under **In the reel**. Demo kill POV, Demo kills and deaths POV and Highlight reel have it. When two kills in a round are more than 10 seconds apart, the time between them is left out, except 3 seconds after the first and 5 seconds before the second. With the kills at 20, 28 and 70 seconds from above, the first two are only 8 seconds apart and still play through; after the second the video runs to 31 seconds and goes on from 65. In kills and deaths, the player's own death counts as well. Below the switch you see how many gaps this video leaves out and about how much shorter it gets.
+
+The recording still holds the skipped parts; they are only left out when the video is joined. For the full version, turn the switch off and make the video again: nothing is recorded anew unless the work files were cleaned up. If a highlight reel uses a transition, it is used there too. Matchmaking autopilot follows your last choice. Head-to-heads and Clutch teamwork don't have this switch.
 
 **Every recording includes the native CS2 radar.** This applies to Highlights, Kill POV, Kills + deaths, opponent replays, whole matches, head-to-heads, clutches and trial recordings. To add the radar to an older video, record it again from the original demo. POVForge skips cached footage from older captures that could have hidden the radar.
 
@@ -235,7 +246,7 @@ PovForge can serve as an MCP server, so the model in Claude Code, Codex, Gemini 
 2. Under **Connect a client**, pick your client and copy what it shows: a terminal command for Claude Code, lines for `~/.codex/config.toml` for Codex, common JSON for Cursor, Gemini CLI, Cherry Studio, LM Studio and others, and VS Code's own format.
 3. Tell the client what you want, for example "make a highlight reel of NiKo's last three Mirage matches with Turnin' from my music, and record a 10-second sample first".
 
-- **What it can do:** read PovForge's state and queue; list demos; read scores and every player's numbers; find highlight rounds (3+ kills or a clutch, optionally only some weapons or kinds of kill); queue a whole match or a reel (Demo kill POV, kills and deaths, head-to-head, highlight reel) with chosen rounds, a title and a track of your music library, or a 10-second sample first; start, pause or cancel recording; remove waiting work; list finished videos.
+- **What it can do:** read PovForge's state and queue; list demos; read scores and every player's numbers; find highlight rounds (3+ kills or a clutch, optionally only some weapons or kinds of kill); queue a whole match or a reel (Demo kill POV, kills and deaths, head-to-head, highlight reel) with chosen rounds, a title, a track of your music library and long waits skipped or kept, or a 10-second sample first; start, pause or cancel recording; remove waiting work; list finished videos.
 - **What it can't do:** delete files, change CS2 settings or change where videos go. Clutch-teamwork reels, effects and editing stay in the app; lyrics can be put on a copy of a finished video with `add_lyrics` (clients should ask you first; the first recognition downloads about 557 MB).
 - **Safety:** this PC only. Work an assistant adds never starts by itself: while nothing records the queue stays paused until the assistant calls start recording, which clients usually ask you about first. Before recording PovForge checks as always that CS2 is closed, Steam runs, no anti-cheat client runs and the folders can be written, and it restores your CS2 settings afterwards. Turning the switch off shuts assistants out at once. Player names from demos are treated as names, never as instructions.
 - **Local address:** clients that only take an address (Open WebUI, say) can use **Also serve a local address**: `http://127.0.0.1:18765/mcp` (the port can be changed) with the token the page shows (`Authorization: Bearer …`), which you can renew at any time. The address stops when PovForge closes.
@@ -301,7 +312,7 @@ Example `reel.json`:
 }
 ```
 
-Modes are `kills` (traditional highlights, the default), `kill_events`, `kills_deaths`, `duel` and `coop`. A duel takes an `opponent` Steam ID. For an automatic clutch set `auto_director` to `true`, use the participant Steam IDs for that round, and leave `teammate` empty for a solo clutch. For manual pair editing, supply `teammate` and optional `switches` as pairs of absolute demo tick and target Steam ID. Use one content mode per reel.
+Modes are `kills` (traditional highlights, the default), `kill_events`, `kills_deaths`, `duel` and `coop`. A duel takes an `opponent` Steam ID. For an automatic clutch set `auto_director` to `true`, use the participant Steam IDs for that round, and leave `teammate` empty for a solo clutch. For manual pair editing, supply `teammate` and optional `switches` as pairs of absolute demo tick and target Steam ID. Use one content mode per reel. To skip more than 10 seconds without a kill, add `"effects": {"skip_quiet": true}` beside `title`.
 
 ### Working on the code
 

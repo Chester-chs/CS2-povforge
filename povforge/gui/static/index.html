@@ -729,6 +729,16 @@
       <span class="hint num" x-show="reel.items.length" x-text="t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) })"></span>
     </div>
     <p class="hint below" x-show="reel.content !== 'coop'" x-text="reelContentHelp"></p>
+    <template x-if="fx && canSkipQuiet">
+      <div class="group quiet-option">
+        <label class="row">
+          <span class="row-main"><b x-text="t('skipQuiet', {s: cutRules.quiet_gap})"></b>
+            <small x-text="t(reel.content === 'kills_deaths' ? 'skipQuietDeathsHelp' : 'skipQuietHelp', {gap: cutRules.quiet_gap, after: cutRules.quiet_after, before: cutRules.quiet_before})"></small>
+            <small class="num" x-show="quietNote" x-text="quietNote"></small></span>
+          <span class="liquid-track"><input class="switch" type="checkbox" x-model="fx.skip_quiet" @change="fxChanged()" :aria-label="t('skipQuiet', {s: cutRules.quiet_gap})"></span>
+        </label>
+      </div>
+    </template>
     <div class="selection-totals reel-totals" x-show="reel.content !== 'coop'" aria-live="polite">
       <template x-for="row in reelTotals" :key="row.steamid"><p x-text="t(reel.content === 'duel' ? 'duelTotals' : 'selectionTotals', { name: row.name, k: row.kills, d: row.deaths })"></p></template>
     </div>

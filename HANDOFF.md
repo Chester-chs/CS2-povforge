@@ -1,8 +1,27 @@
 # POVForge handoff
 
-Last updated 2026-12-23, for v1.0.6; v1.0.0 to v1.0.5 have no entry here (see `git log`). "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-23, for v1.0.7; v1.0.0 to v1.0.5 have no entry here (see `git log`). "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v1.0.7 (2026-12-23)
+
+An optional switch leaves out more than 10 s without a kill ("10s没杀人，不管是啥情况，跳过，可以自己选择加或者不加").
+Off by default; for `kills`, `kill_events` and `kills_deaths`, never for `duel` and `coop`.
+
+- The rule is `cut_rules.without_quiet` (`QUIET_GAP`, `QUIET_AFTER`, `QUIET_BEFORE`); `withoutQuiet` in app.js repeats it
+  for the estimate, and tests/test_skip_quiet.py holds both to the same plan. The setting is `skip_quiet` in the reel
+  effects (`reel_fx`), so queue, CLI specs and matchmaking autopilot carry it. It is no look: presets leave it alone.
+- Only the join changes. The plan, the recording and its cache cover a round's whole shot, so switching it off again needs no
+  new recording. `select_views` (event reels) and `reel.run` (highlights) split a round's span as the last step.
+- Parts of one round: only the first starts the round in the finished video's markers (`video_index.index_order`,
+  `in_parts`; the later ones carry `again`), the kill counter runs on, and an after-kill replay goes behind its part.
+- The page now ends a highlight round no later than the player's death plus `post_death`, as `pipeline.make_plan` records
+  it: kills by a fire they left counted before, in the length and in the music plan. A kill on the very tick a recording
+  ends at counts nowhere (`kill_windows`).
+- AI tools: `add_reel` takes `skip_quiet` = app, yes or no. No boolean, because models fill in false for those.
+- 4:3 is explained in the app, both guides and both READMEs: stretched and black bars, and why it has to be asked.
+- Not checked with a real CS2 recording; the joins were made from test clips with FFmpeg.
 
 ## New in v1.0.6 (2026-12-23)
 

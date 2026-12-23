@@ -2,7 +2,9 @@
 players, joined in the order the user picked.
 
 Each chosen round becomes one continuous piece, from at least ten seconds before
-its first kill (where lead_in picks a good start) to just after its last. The game HUD is captured with the video.
+its first kill (where lead_in picks a good start) to just after its last. The user can have
+long stretches without a kill left out of it (``skip_quiet``): the recording stays whole, the
+round is then joined from several parts. The game HUD is captured with the video.
 Each demo/player pair is planned and recorded on its own
 (one CS2 session per demo), only around the kills of the chosen rounds; the
 kill moments are then cut out and joined, with the effects chosen for the reel
@@ -22,7 +24,7 @@ import tempfile
 import re
 from contextlib import contextmanager
 
-from . import effects, camera, hlae
+from . import cut_rules, effects, camera, hlae
 from .compose import concat_line, free_name, safe_filename
 from .config import Config
 from .extras import _cut, kill_windows
@@ -148,10 +150,10 @@ def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
     for i, a, b in found:
         seg = sub.segments[i]
         t0 = starts.get(clip_id(seg), float(seg.start_tick))
-        first = min((t for t, _ in kills if seg.start_tick <= t <= seg.end_tick), default=None)
+        first = min((t for t, _ in kills if seg.start_tick <= t < seg.end_tick), default=None)
         if first is not None:       # one piece per round (no gap splits it): it opens the round
             a = max(0.0, min(a, (opening(seg, first) - t0) / plan.tickrate))
-        times = sorted((t - t0) / plan.tickrate - a for t, _ in kills if seg.start_tick <= t <= seg.end_tick)
+        times = sorted((t - t0) / plan.tickrate - a for t, _ in kills if seg.start_tick <= t < seg.end_tick)
         out.setdefault(seg.round_number, []).append((sub_clips[i], a, b, [x for x in times if 0 <= x <= b - a]))
     from .video_index import source_markers
     for seg, clip, dur in zip(sub.segments, sub_clips, durations):
@@ -169,6 +171,19 @@ def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
         # a chosen round without kills (a clutch won on the bomb): its last seconds
         out.setdefault(seg.round_number, [(clip, max(0.0, dur - 8.0), dur, [])])
     return out
+
+
+def _without_quiet(span: tuple) -> list[tuple]:
+    """A round's (clip, start, end, kills) in the parts that stay when its quiet stretches are skipped."""
+    clip, a, b, kills = span
+    return [(clip, start, end, [a + k - start for k in kills if start <= a + k < end])
+            for start, end in cut_rules.without_quiet(a, b, [a + k for k in kills])]
+
+
+def log_skipped(stretches: int) -> None:
+    if stretches:
+        _log(f"Skipping {stretches} stretch{'es' if stretches > 1 else ''} of more than "
+             f"{cut_rules.QUIET_GAP:g} s without a kill.")
 
 
 def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = False,
@@ -202,8 +217,7 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
     pace = effects.pace_seconds(fx, h.before, h.after)
     # record with at least the usual room around the kills, so earlier recordings still fit,
     # and enough before the first kill for where lead_in may open the round
-    from .cut_rules import LEAD_SEARCH, ROUND_LEAD
-    room = (max(pace[0], h.before, ROUND_LEAD + LEAD_SEARCH), max(pace[1], h.after))
+    room = (max(pace[0], h.before, cut_rules.ROUND_LEAD + cut_rules.LEAD_SEARCH), max(pace[1], h.after))
     # one source per demo + player, in the order they first appear
     sources: dict[tuple[str, str], set[int]] = {}
     for it in items:
@@ -237,6 +251,10 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
         _log(f"Note: round {it.round} of {Path(it.demo).name} was skipped (the player wasn't in it).")
     if not windows:
         raise RuntimeError("None of the chosen rounds could be used.")
+    if fx["skip_quiet"]:
+        whole = sum(map(len, windows.values()))
+        windows = {source: [part for span in spans for part in _without_quiet(span)] for source, spans in windows.items()}
+        log_skipped(sum(map(len, windows.values())) - whole)
     camera_work = pipeline.work_root(cfg) / "camera pieces" / safe_filename(title)
     try:
         order = _camera_order(cfg, title, items, windows, contexts, fx, placeholder)
@@ -260,12 +278,13 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                [((it.demo, it.steamid, it.round), w) for it in items
                 for w in windows.get((it.demo, it.steamid, it.round), [])])
     order = [span for _, span in sources]
+    in_parts = fx.get("skip_quiet") is True and items[0].mode != "duel"
     choice = camera.normalize_camera(fx.get("camera"))
     if not choice["victim"]:
-        return index_order(order,windows,contexts)
+        return index_order(order, windows, contexts, in_parts)
     if placeholder:
         _log("Camera shots skipped in placeholder mode (no CS2).")
-        return index_order(order,windows,contexts)
+        return index_order(order, windows, contexts, in_parts)
 
     requests, groups = [], {}
     context_cache = {}
@@ -295,7 +314,8 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                 camera=choice, key=f"{demo_key}:{steamid}:{round_number}", index=len(requests))
             if trial_replay_tick is not None:
                 shots = [s for s in shots if s["focus"] == trial_replay_tick][:1]
-        requests.append((span, shots, demo_key, plan.tickrate, actual))
+        round_kills = sum(len(part[3]) for part in windows.get(source, ()))
+        requests.append((span, shots, demo_key, plan.tickrate, actual, round_kills))
         if shots:
             group = groups.setdefault(demo_key, {"job": job, "plan": plan, "shots": {}})
             for shot in shots:
@@ -313,7 +333,7 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
 
     work = pipeline.work_root(cfg) / "camera pieces" / safe_filename(title)
     result, replays = [], []
-    for i, (span, shots, demo_key, tickrate, actual) in enumerate(requests):
+    for i, (span, shots, demo_key, tickrate, actual, round_kills) in enumerate(requests):
         if not shots:
             result.append(span)
             continue
@@ -334,14 +354,14 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                     replays.append(replay)
                 else:
                     at = (shot["focus"] - actual) / tickrate + 1 / cfg.record.fps
-                    # Never split a round's uncut shot with a victim replay.
+                    # Never split a round's shot, or a part of it, with a victim replay.
                     # A single-kill highlight keeps its inline cut.
                     mode = items[0].mode
-                    if mode in ("kill_events", "kills_deaths") or (mode == "kills" and len(kills) > 1):
+                    if mode in ("kill_events", "kills_deaths") or (mode == "kills" and round_kills > 1):
                         at = b
                     insertions.append((at, replay))
         result.extend(camera.interleave_replays(span, insertions, cfg.record.fps))
-    return index_order(result+replays,windows,contexts)
+    return index_order(result + replays, windows, contexts, in_parts)
 
 
 @contextmanager

@@ -23,11 +23,12 @@ FADE = 0.12
 
 def kill_windows(plan: Plan, starts: dict[str, float], kills: list[tuple[int, bool]],
                  durations: list[float], before: float, after: float, gap: float) -> list[tuple[int, float, float]]:
-    """(part index, start s, end s) around every kill, close kills merged."""
+    """(part index, start s, end s) around every kill, close kills merged. A kill on the tick
+    a part ends at has no frame of its own any more."""
     out = []
     for i, (seg, dur) in enumerate(zip(plan.segments, durations)):
         start_tick = starts.get(clip_id(seg), float(seg.start_tick))
-        times = sorted((t - start_tick) / plan.tickrate for t, _ in kills if seg.start_tick <= t <= seg.end_tick)
+        times = sorted((t - start_tick) / plan.tickrate for t, _ in kills if seg.start_tick <= t < seg.end_tick)
         spans: list[list[float]] = []
         for t in times:
             a, b = max(0.0, t - before), min(dur, t + max(1 / plan.tickrate, after))

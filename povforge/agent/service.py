@@ -86,6 +86,18 @@ def _flag(value, name: str) -> bool:
     return value
 
 
+_SWITCH = {"app": None, "yes": True, "no": False}
+
+
+def _switch(value, name: str) -> bool | None:
+    """yes or no, or None for what the user has set in the app. Not a boolean: models fill in
+    false for booleans nobody mentioned, which would silently undo the user's own setting."""
+    choice = _text(value, name, 20) or "app"
+    if choice not in _SWITCH:
+        raise AgentError(f"参数 {name} 只能是 yes、no 或 app / {name} must be yes, no or app")
+    return _SWITCH[choice]
+
+
 def _zh(app) -> bool:
     return app.prefs.get("lang") != "en"
 
@@ -442,8 +454,9 @@ def _picks(rounds: list[str], count: int) -> list[tuple[int, int]] | None:
 
 def add_reel(app, demos: list[str], player: str, mode: str = "kills", rounds: list[str] = (), opponent: str = "",
              weapons: list[str] = (), kill_types: list[str] = (), title: str = "", music: str = "",
-             sample: bool = False) -> dict:
-    """Clips of one player from one or more demos, joined into one video (see MODES)."""
+             sample: bool = False, skip_quiet: bool | None = None) -> dict:
+    """Clips of one player from one or more demos, joined into one video (see MODES).
+    ``skip_quiet``: leave out long stretches without a kill; None = as the app's switch is set."""
     from .. import effects
     if mode not in REEL_MODES:
         raise AgentError(f"模式只能是 {list(REEL_MODES)} / mode must be one of {list(REEL_MODES)}")
@@ -488,9 +501,11 @@ def add_reel(app, demos: list[str], player: str, mode: str = "kills", rounds: li
     saved = app.prefs.get("reel_fx") or {}
     fx = effects.normalize(saved) if mode == "kills" else effects.for_event_reel(saved)
     fx = _music(app, fx, music)
+    if skip_quiet is not None:
+        fx["skip_quiet"] = skip_quiet
     if mode == "duel":
         fx["camera"]["victim"] = False
-        fx["kill_counter"] = False
+        fx["kill_counter"] = fx["skip_quiet"] = False
     zh = _zh(app)
     if fx.get("intro") == "title" and not fx.get("intro_sub"):
         fx["intro_sub"] = name
@@ -503,7 +518,7 @@ def add_reel(app, demos: list[str], player: str, mode: str = "kills", rounds: li
     item = app.queue.add_reel(title, items, summary, fx, trial=sample, hold=True)
     return _queued(app, item, mode=mode, clips=len(items),
                    rounds=[f"{paths.index(c['demo']) + 1}:{c['round']}" for c in clips][:60],
-                   music=Path(fx["music"]).stem if fx.get("music") else "")
+                   music=Path(fx["music"]).stem if fx.get("music") else "", skip_quiet=fx["skip_quiet"])
 
 
 # --- the queue ---------------------------------------------------------------------------
@@ -588,7 +603,8 @@ def call(app, name: str, args: dict, *, library) -> dict:
                         _text(a.get("mode"), "mode", 20) or "kills", _texts(a.get("rounds"), "rounds", 1000),
                         _text(a.get("opponent"), "opponent", 160), _texts(a.get("weapons"), "weapons"),
                         _texts(a.get("kill_types"), "kill_types"), _text(a.get("title"), "title", 160),
-                        _text(a.get("music"), "music"), _flag(a.get("sample"), "sample"))
+                        _text(a.get("music"), "music"), _flag(a.get("sample"), "sample"),
+                        _switch(a.get("skip_quiet"), "skip_quiet"))
     if name == "add_lyrics":
         translate = a.get("translate")
         return add_lyrics(app, _text(a.get("video"), "video"), _text(a.get("song"), "song"),

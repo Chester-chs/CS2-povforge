@@ -21,7 +21,7 @@ document.addEventListener("alpine:init", () => {
     libraryRefreshing: false, libraryIssues: [], demoAliases: {}, matchSelectionLimit: 20,
     // What a cut contains. /api/state sends the values the recording side uses (povforge/cut_rules.py);
     // this copy only serves until that answer arrives, and a test keeps it equal to them.
-    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "round_lead": 10, "lead_search": 3, "last_tail": 8, "highlight_kills": 3},
+    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "round_lead": 10, "lead_search": 3, "last_tail": 8, "post_death": 2, "quiet_gap": 10, "quiet_after": 3, "quiet_before": 5, "highlight_kills": 3},
     demoOrder: [], orderSave: Promise.resolve(), prefsWrite: Promise.resolve(), prefsSaves: 0, prefsSaving: 0, orderDrag: null, orderScrollFrame: 0, orderLanding: null,
     modeOrder: [], savedModeOrder: [], modeSave: Promise.resolve(), modeAnnouncement: '',
     settingsOpen: false, settingsTab: 'appearance', trayAvailable: false, appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
@@ -227,6 +227,7 @@ document.addEventListener("alpine:init", () => {
           ['选手的公开设置', '例如 4:3 拉伸和 HUD 大小。可以在「录制与保存」里填写选手的 ProSettings 页面链接。'],
           ['持枪视角可能有误差', '由于 CS2 demo 本身的问题，持枪视角可能和选手实际看到的略有不同。'],
           ['分辨率', '录你自己用你的 CS2 分辨率，职业选手用公开设置。其他人的分辨率 demo 里没有，默认 16:9，可以在「录制与保存」里改。'],
+          ['4:3 有两种样子', '拉伸铺满：画面左右拉宽、占满屏幕，人物看着胖一点。两侧黑边：画面不变形，左右两边是黑的。你在 16:9 屏幕上玩 4:3，默认按拉伸铺满录；如果你的屏幕上是黑边，在「录制与保存 › 你平时的画面」改成“两侧黑边”。'],
           ['残局录制', '优先用本场持枪视角和已知的选手分辨率、画质，分辨率未知时用成片尺寸；Demo 里没有显示器校色和刷新率。'],
         ]},
         {title: '官匹自动录制', notes: [
@@ -254,6 +255,7 @@ document.addEventListener("alpine:init", () => {
           ['Published player settings', 'These can include 4:3 stretched and HUD size. You can supply the player’s ProSettings link under Recording & saving.'],
           ['Viewmodel may differ slightly', 'Because of how CS2 demos work, the viewmodel can differ a little from what the player saw.'],
           ['Resolution', 'You are recorded at your CS2 resolution, pros with their published settings. A demo does not hold anyone else’s resolution: they get 16:9 unless you change it in Recording & saving.'],
+          ['4:3 comes in two looks', 'Stretched: the picture is pulled wide to fill the screen, so players look a little wider. Black bars: nothing is distorted and the left and right are black. If you play 4:3 on a 16:9 screen, your videos are stretched unless you choose “Black bars” under Recording & saving › How your game looks.'],
           ['Clutch recording', 'Uses the demo viewmodel and available player resolution and graphics settings. Unknown resolutions use the output size. Physical display calibration and refresh rate are unavailable in demos.'],
         ]},
         {title: 'Auto matchmaking', notes: [
@@ -605,7 +607,7 @@ document.addEventListener("alpine:init", () => {
     // Changes whenever the planned video does, so scores made for another plan are dropped.
     get musicPlanKey() {
       const r = this.reel;
-      return JSON.stringify([r.content, r.weapons || [], r.traits || [], this.fx?.pace || "", r.items.map(i => i.key || [i.demo, i.steamid, i.round])]);
+      return JSON.stringify([r.content, r.weapons || [], r.traits || [], this.fx?.pace || "", this.skipsQuiet, r.items.map(i => i.key || [i.demo, i.steamid, i.round])]);
     },
     // Estimated from the plan before anything is recorded: the kills of the chosen
     // player, counted from the start of the main footage. Effects such as slow motion
@@ -1990,11 +1992,11 @@ document.addEventListener("alpine:init", () => {
       const rules = this.cutRules;
       return Math.min(roundEnd, death != null && death >= kill && death <= cut + rules.death_after_cut ? death + rules.death_tail : cut);
     },
-    // Every shot of the reel in the order it is cut together, as reel_events.select_views
+    // Every round of the reel in the order it is cut together, as reel_events.select_views
     // plans it: matches in the order they were added, their rounds in order. Every round
     // opens round_lead before its first event (eventWindows); a kill-POV video plays out
     // after its last kill, counted once. null while a match has no timing index.
-    get reelShots() {
+    get wholeShots() {
       const mode = this.reel.content, rules = this.cutRules, seen = new Set(), added = new Map(), items = [];
       for (const item of this.reel.items) {
         const key = item.key || JSON.stringify(item);
@@ -2009,6 +2011,14 @@ document.addEventListener("alpine:init", () => {
         const info = this.itemInfo(item), details = info?.recording_details;
         if (!details) return null;
         let windows = this.eventWindows(item, info, mode);
+        if (mode === 'kills') {
+          // A highlight round's footage stops post_death seconds after the player dies (pipeline.make_plan):
+          // a kill their fire makes later than that is not in the video.
+          const death = this.itemDeath(item, info), stop = death == null ? Infinity : death + rules.post_death;
+          const after = (rules.paces[this.fx?.pace] || rules.paces.normal)[1];
+          windows = windows.map(w => ({...w, events: w.events.filter(e => e.time < stop)})).filter(w => w.events.length)
+            .map(w => ({...w, end: Math.min(w.end, stop, w.events.at(-1).time + after)}));
+        }
         if (mode === 'kills' && !windows.length && !this.killFiltered) {
           const duration = details.seconds[item.steamid]?.[item.round - 1] || 0;
           windows = [{ start: Math.max(0, duration - 8), end: duration, events: [] }];
@@ -2022,6 +2032,34 @@ document.addEventListener("alpine:init", () => {
         last.end = this.killShotEnd(kill, kill + rules.last_tail, this.itemDeath(last.item, last.info), roundEnd);
       }
       return shots;
+    },
+    // "Skip 10 s without a kill", the user's choice and off by default. Duels and clutches have no such option.
+    get canSkipQuiet() { return ['kills','kill_events','kills_deaths'].includes(this.reel.content); },
+    get skipsQuiet() { return this.canSkipQuiet && this.fx?.skip_quiet === true; },
+    // The parts of a round's shot that stay then, each with its own events (cut_rules.without_quiet).
+    withoutQuiet(shot) {
+      const {quiet_gap: gap, quiet_after: after, quiet_before: before} = this.cutRules, parts = [];
+      const times = shot.events.map(e => e.time).sort((a, b) => a - b);
+      let start = shot.start;
+      times.forEach((time, i) => {
+        if (!i || time - times[i - 1] <= gap + 1e-6) return;
+        parts.push({start, end: times[i - 1] + after});
+        start = time - before;
+      });
+      return [...parts, {start, end: shot.end}].map(p => ({...shot, ...p, events: shot.events.filter(e => e.time >= p.start && e.time < p.end)}));
+    },
+    // The shots of the finished video.
+    get reelShots() {
+      const shots = this.wholeShots;
+      return shots && this.skipsQuiet ? shots.flatMap(s => this.withoutQuiet(s)) : shots;
+    },
+    // What the switch leaves out of this video, shown before anything is recorded.
+    get quietNote() {
+      const whole = this.skipsQuiet && this.reel.items.length ? this.wholeShots : null;
+      if (!whole) return '';
+      const kept = this.reelShots, n = kept.length - whole.length;
+      const length = shots => shots.reduce((sum, s) => sum + Math.max(0, s.end - s.start), 0);
+      return n ? this.t('skipQuietSaves', {n, s: this.clock(length(whole) - length(kept))}) : this.t('skipQuietNone');
     },
     itemEvents(item, info = this.itemInfo(item), mode = this.reel.content) {
       if (mode === 'match' || (this.allWeaponsSelected && !this.reel.traits?.length)) return this.rawItemEvents(item,info,mode);
@@ -2101,10 +2139,11 @@ document.addEventListener("alpine:init", () => {
       if (this.weaponSelectionEmpty || this.reel.sources.some(s => s.loading || s.error)) return;
       const wasRunning = this.job.state === "running";
       const effects = this.chronologicalReel ? { ...this.fxDefaults(),
-        ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter"]
+        ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter", "skip_quiet"]
           .filter(k => this.fx?.[k] !== undefined).map(k => [k, this.fx[k]])) } : { ...this.fx };
       effects.camera = this.cameraSettings(effects.camera);
       effects.kill_counter = ['kills','kill_events','kills_deaths'].includes(this.reel.content) && effects.kill_counter === true;
+      effects.skip_quiet = this.skipsQuiet;
       if (this.reel.content === "duel") effects.camera.victim = false;
       if (this.reel.content === 'coop') {
         effects.camera.placement = 'end';
@@ -2136,7 +2175,7 @@ document.addEventListener("alpine:init", () => {
     // the parts of the effects that make a look (not the music file or the texts); the vertical
     // format's keys are left by versions before 0.35 in saved settings and presets
     fxLook(fx) {
-      const skip = new Set(["music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "intro_text", "intro_sub", "outro_text", "grade_match", "camera", "kill_counter",
+      const skip = new Set(["music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "intro_text", "intro_sub", "outro_text", "grade_match", "camera", "kill_counter", "skip_quiet",
         "aspect", "vertical_title", "vertical_sub", "vertical_layout"]);
       const full = { ...this.fxDefaults(), ...fx };
       return JSON.stringify(Object.keys(full).filter(k => !skip.has(k)).sort().map(k => [k, full[k]]));
@@ -2151,7 +2190,7 @@ document.addEventListener("alpine:init", () => {
     keepOwn() {
       const f = this.fx || {};
       return { music: f.music || "", music_volume: f.music_volume ?? 0.8, music_start: f.music_start || 0, music_sync: f.music_sync === true, game_audio: f.game_audio || "keep", kill_counter: f.kill_counter === true,
-               lyrics: f.lyrics || "",
+               skip_quiet: f.skip_quiet === true, lyrics: f.lyrics || "",
                intro_text: f.intro_text || "", intro_sub: f.intro_sub || "", outro_text: f.outro_text || "" };
     },
     applyPreset(key) {
@@ -2159,7 +2198,7 @@ document.addEventListener("alpine:init", () => {
       const mine = (this.prefs.fx_presets || []).find(p => "my:" + p.name === key);
       const own = this.keepOwn();
       const texts = { intro_text: own.intro_text, intro_sub: own.intro_sub, outro_text: own.outro_text,
-                      music: own.music, music_volume: own.music_volume, music_start: own.music_start, music_sync: own.music_sync, lyrics: own.lyrics, game_audio: own.game_audio, kill_counter: own.kill_counter };
+                      music: own.music, music_volume: own.music_volume, music_start: own.music_start, music_sync: own.music_sync, lyrics: own.lyrics, game_audio: own.game_audio, kill_counter: own.kill_counter, skip_quiet: own.skip_quiet };
       this.fx = mine ? { ...this.fxDefaults(), ...mine.fx, ...texts } : { ...this.fxDefaults(), ...texts };
       this.fx.camera = camera;
       this.fxPreset = mine ? key : "plain"; this.saveFx();
@@ -2487,6 +2526,7 @@ document.addEventListener("alpine:init", () => {
       if (s.effects) this.fxMeta = s.effects;
       if (!this.fx && s.effects) {             // once: the effects used last time
         this.fx = { ...this.fxDefaults(), ...(this.prefs.reel_fx || {}) };
+        this.fx.skip_quiet = this.fx.skip_quiet === true;      // a switch shows any other value as on
         this.fx.camera = this.cameraSettings(this.fx.camera);
         // Targeted reference proposals are valid saved effects even without a named preset.
         this.fxPreset = this.presetOf(this.fx);

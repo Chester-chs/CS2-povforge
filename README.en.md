@@ -32,12 +32,13 @@ When upgrading from an older version, 1.0.2 updates the icon path for standard i
 
 - **Whole match** records continuously from the first competitive round to the end, including buy time, pauses, kills and deaths. After death the native replay continues until the player returns. Queue several matches for one video each.
 - **Skip waiting** keeps the previous round-by-round cut. You can also select individual rounds. Saved tasks retain their original behavior.
-- **Kills / kills and deaths** play each round uncut. The first runs from the round's first kill to its last, and the second includes the player's death as well.
+- **Kills / kills and deaths** play each round uncut by default. The first runs from the round's first kill to its last, and the second includes the player's death as well.
 - **Sidebar order** can be changed by dragging a mode handle or pressing Alt + Up / Down with the mode button focused. The order also applies to library filters, survives a restart and can be reset at the bottom of the sidebar.
-- **Highlight reels** automatically select rounds with three or more kills or a won clutch across up to 20 matches. Add, remove and reorder rounds. Every selected round, including a manually added double kill, plays continuously from first to last kill, with at least 10 seconds of lead-in when available.
+- **Highlight reels** automatically select rounds with three or more kills or a won clutch across up to 20 matches. Add, remove and reorder rounds. By default every selected round, including a manually added double kill, plays continuously from first to last kill, with at least 10 seconds of lead-in when available.
+- **Skip 10 s without a kill** (optional, off by default): in Kills, Kills and deaths and Highlight reels, when two kills in a round are more than 10 seconds apart, the waiting and angle-holding between them is left out, except 3 seconds after the first and 5 seconds before the second.
 - **Weapon and kill-type filters**: only AK kills, say, or only kills through smoke, no-scopes, wallbangs, while flashed, in the air or from long range.
 - **Clutches and duels**: two teammates closing out a round together, or every fight between two opponents.
-- **The player's own look**: everyone is recorded with their own crosshair and viewmodel, you at your CS2 resolution and pros with their published settings; your CS2 settings come back afterwards.
+- **The player's own look**: everyone is recorded with their own crosshair and viewmodel, you at your CS2 resolution and pros with their published settings; your CS2 settings come back afterwards. If you play 4:3 on a 16:9 screen, your video is pulled wide to fill the picture, as you see it when you play stretched; if your own screen shows black bars, choose “Black bars”.
 - **Music**: music synced to the kills, the best fit from your own tracks, free music for commercial use found online, and lyrics on screen; when no lyrics can be found online, an AI on your PC listens to the song and writes them down.
 - **Matchmaking autopilot**: download a matchmaking replay in CS2, quit the game, and your video gets recorded.
 - **Video library**: every video in one place, playable by round and kill, to edit again or give an intro and music.

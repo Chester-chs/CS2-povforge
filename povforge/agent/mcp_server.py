@@ -45,7 +45,9 @@ and deaths), duel (every fight between player and opponent), kills (highlight re
 3+ kills or a clutch, best last, with the user's saved effects and music).
 In every reel each round opens at least 10 seconds before its first kill or death, at a start
 PovForge picks itself (the round's start, just after a death, or a calm moment, never mid-spray);
-there is no start time to pass.
+there is no start time to pass. From there to its last kill a round is not cut, unless the user
+wants long waits left out: skip_quiet="yes" skips what lies between two kills more than 10 seconds
+apart, but for 3 seconds after the one and 5 before the next (never in a duel).
 add_lyrics puts timed lyrics on a copy of a finished video (list_videos gives the path): from the
 internet when the song is given, otherwise the AI on this PC listens and writes them down; its
 answers never contain the lyrics. povforge_status follows it under "lyrics".
@@ -158,14 +160,20 @@ def build(client=None):
                  title: Annotated[str, Field(description="The video's name; empty = player and mode")] = "",
                  music: Annotated[str, Field(description="A track of the user's music library by name; 'none' "
                                                          "= no music; empty = the app's current choice")] = "",
-                 sample: Annotated[bool, Field(description="true = only a 10-second sample first")] = False) -> str:
+                 sample: Annotated[bool, Field(description="true = only a 10-second sample first")] = False,
+                 skip_quiet: Annotated[Literal["app", "yes", "no"],
+                                       Field(description="Leave out the time between two kills of a round that are "
+                                                         "more than 10 s apart: yes, no, or app = as the user has "
+                                                         "it switched in PovForge (keep app unless they ask)")] = "app",
+                 ) -> str:
         """Queue clips of one player from one or more demos, joined into one video (up to 20 demos).
         Rounds are picked like in the app unless `rounds` names them. Each round opens at least
         10 s before its first kill, at a start PovForge chooses (round start, just after a death,
         or a calm moment). Nothing records until start_queue, unless a recording is already
         running: then it follows that one."""
         return ask("add_reel", demos=demos, player=player, mode=mode, rounds=rounds, opponent=opponent,
-                   weapons=weapons, kill_types=kill_types, title=title, music=music, sample=sample)
+                   weapons=weapons, kill_types=kill_types, title=title, music=music, sample=sample,
+                   skip_quiet=skip_quiet)
 
     @server.tool(annotations=adds, structured_output=False)
     def add_lyrics(video: Annotated[str, Field(description="Full path of a finished video, as list_videos gives it")],

@@ -60,6 +60,22 @@ def _open_and_close(views, rounds) -> None:
     views[-1] = _close_kill_view(last, cut, death, stop, rate)
 
 
+def _without_quiet(view, rate, mode) -> list[View]:
+    """The shot in the parts that stay when its quiet stretches are skipped. A death that only
+    ends a kill shot is no event of its own; in kills and deaths it is one."""
+    parts = cut_rules.without_quiet(view.start_tick, view.end_tick,
+                                    view.kill_ticks if mode == "kill_events" else view.event_ticks, rate)
+    if len(parts) == 1:
+        return [view]
+    out = []
+    for start, end in parts:
+        start, end = round(start), round(end)
+        out.append(replace(view, start_tick=start, end_tick=end,
+                           event_ticks=tuple(t for t in view.event_ticks if start <= t < end),
+                           kill_ticks=tuple(t for t in view.kill_ticks if start <= t < end)))
+    return out
+
+
 def duel_events(demo, sides: dict) -> list[dict]:
     """Only opposing-team kills; halftime CT/T changes are resolved per round."""
     out = []
@@ -89,10 +105,12 @@ def load_sources(cfg, items, *, include_sides=False) -> dict:
     return sources
 
 
-def select_views(items, sources: dict, before: float, after: float, motion=None) -> list[View]:
+def select_views(items, sources: dict, before: float, after: float, motion=None,
+                 skip_quiet: bool = False) -> list[View]:
     """The shots of an event reel in their final order. ``motion(demo, steamid)`` gives the
     player's lead_in.Motion (or None) to choose where each round opens; without it only the
-    round's start and the deaths are used."""
+    round's start and the deaths are used. With ``skip_quiet`` a round's shot comes in parts,
+    without its long stretches between two events (a duel's shots have one event each)."""
     if not items or len({i.mode for i in items}) != 1:
         raise ValueError("Use one content mode per reel.")
     demo_order = {name: i for i, name in enumerate(dict.fromkeys(it.demo for it in items))}
@@ -165,6 +183,8 @@ def select_views(items, sources: dict, before: float, after: float, motion=None)
                                                 motion(item.demo, opener.steamid) if motion else None)
     if views and ordered[0].mode == "kill_events":
         _open_and_close(views, rounds)
+    if skip_quiet and ordered[0].mode != "duel":
+        views = [part for v in views for part in _without_quiet(v, sources[v.demo][0].tickrate, ordered[0].mode)]
     return views
 
 
@@ -219,7 +239,9 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
     if trial_views is None:
         sources = load_sources(cfg, items)
         # Validate every source before launching CS2.
-        views = select_views(items, sources, *pace, motion=_motion_loader(sources))
+        views = select_views(items, sources, *pace, motion=_motion_loader(sources), skip_quiet=fx["skip_quiet"])
+        if fx["skip_quiet"] and items[0].mode != "duel":
+            reel.log_skipped(len(views) - len({(v.demo, v.steamid, v.round) for v in views}))
     else:
         sources, views = trial_views
     if not views:

@@ -327,6 +327,7 @@ def test_the_address_option_serves_mcp_only_with_its_token(agent, tmp_path):
     finally:
         child.terminate()
         child.wait(10)
+        child.stdout.close()
 
 
 def test_an_assistant_cannot_flood_the_queue_or_repeat_a_clip(agent, monkeypatch):
