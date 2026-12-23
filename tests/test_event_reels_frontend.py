@@ -62,7 +62,7 @@ test().catch(e=>{console.error(e);process.exitCode=1});
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='Node required')
-def test_page_groups_adjacent_events_at_eight_seconds_and_keeps_highlights_whole():
+def test_page_keeps_every_round_in_one_shot():
     script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert'), path = require('path');
 let factory;
@@ -83,15 +83,14 @@ app.reel.items=[item];
 const {tight,normal,long}=app.cutRules.paces;
 for (const mode of ['kill_events','kills_deaths']) {
   app.reel.content=mode;
-  for (const [pace,firstEnd,nextStart] of [[tight,26.8,32.1],[normal,mode==='kill_events'?28:29,29.1],
-                                          [long,28,28.1],[[10,5],27,27.1]]) {
+  // Kill POV stays until half a second after the death; kills and deaths ends by the pace.
+  for (const [pace,end] of [[tight,42.9],[normal,45.1],[long,44.6],[[10,5],47.1]]) {
     app.cutRules.paces.normal=pace;
     const shots=app.reelShots;
-    assert.deepStrictEqual(Array.from(shots,s=>Array.from(s.events,e=>e.tick)),
-      [[100,180,260],mode==='kill_events'?[341]:[341,421]]);
-    assert.ok(Math.abs(shots[0].end-firstEnd)<1e-9);
-    assert.ok(Math.abs(shots[1].start-nextStart)<1e-9);
-    assert.ok(shots[0].end<shots[1].start,'even a one-tick excess is cut');
+    assert.strictEqual(shots.length,1,'gaps of more than 8 s are not cut');
+    assert.deepStrictEqual(Array.from(shots[0].events,e=>e.tick),mode==='kill_events'?[100,180,260,341]:[100,180,260,341,421]);
+    assert.strictEqual(shots[0].start,0);
+    assert.ok(Math.abs(shots[0].end-(mode==='kill_events'?42.6:end))<1e-9);
   }
 }
 // At 64 ticks/s a tight 0.8s tail ends 51 ticks after the event.
@@ -99,7 +98,7 @@ app.reel.content='kills_deaths';app.cutRules.paces.normal=tight;
 info.tickrate=64;
 const original=info.recording_details.events;
 info.recording_details.events=[kill(1,640,'b'),kill(1,1152,'c'),kill(1,1665,'d')].map(e=>({...e,time:e.tick/64}));
-assert.deepStrictEqual(Array.from(app.reelShots,s=>[s.start*64,s.end*64]),[[0,1203],[1537,1716]]);
+assert.deepStrictEqual(Array.from(app.reelShots,s=>[s.start*64,s.end*64]),[[0,1716]]);
 info.tickrate=10;info.recording_details.events=original;
 app.cutRules.paces.normal=normal;
 app.reel.content='kills';app.recompute();

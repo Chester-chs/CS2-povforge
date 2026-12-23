@@ -32,7 +32,7 @@ When upgrading from an older version, 1.0.2 updates the icon path for standard i
 
 - **Whole match** records continuously from the first competitive round to the end, including buy time, pauses, kills and deaths. After death the native replay continues until the player returns. Queue several matches for one video each.
 - **Skip waiting** keeps the previous round-by-round cut. You can also select individual rounds. Saved tasks retain their original behavior.
-- **Kills / kills and deaths** group consecutive events within one round. Gaps up to and including 8 seconds keep events together. Longer gaps split the clips even on multi-kill rounds. The second mode includes the player's death as an event.
+- **Kills / kills and deaths** play each round uncut. The first runs from the round's first kill to its last, and the second includes the player's death as well.
 - **Sidebar order** can be changed by dragging a mode handle or pressing Alt + Up / Down with the mode button focused. The order also applies to library filters, survives a restart and can be reset at the bottom of the sidebar.
 - **Highlight reels** automatically select rounds with three or more kills or a won clutch across up to 20 matches. Add, remove and reorder rounds. Every selected round, including a manually added double kill, plays continuously from first to last kill, with at least 10 seconds of lead-in when available.
 - **Weapon and kill-type filters**: only AK kills, say, or only kills through smoke, no-scopes, wallbangs, while flashed, in the air or from long range.

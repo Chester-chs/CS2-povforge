@@ -1,6 +1,6 @@
 """Kill POV: how the whole video opens, closes and cuts between its shots.
 
-Every round's first shot opens 10 s before its first kill (lead_in: here, with no movement
+Every round is one shot. It opens 10 s before its first kill (lead_in: here, with no movement
 data and no death nearby, exactly 10 s, or the round's start when that is within 13 s), the
 video's last shot stays 8 s after its last kill, and a shot whose player dies before its cut
 or within 2 s after it stays until they have fallen. The recording side (reel_events.select_views) and the page's estimate
@@ -35,13 +35,13 @@ def shots(views):
 
 # name -> (matches, the rounds picked in order, weapon filter, the shots expected)
 CASES = {
-    # Joined from two matches: each round opens early, a later shot in a round keeps the pace,
+    # Joined from two matches: each round opens early and plays through 20 s without a kill,
     # and only the very last shot stays long.
     'across matches': (
         {'one.dem': match([(1, 0, 600)], [(200, 'b', 'a', 'ak47'), (400, 'c', 'a', 'ak47')], 700),
          'two.dem': match([(1, 0, 600)], [(300, 'b', 'a', 'ak47'), (500, 'c', 'a', 'ak47')], 700)},
         [('one.dem', 1), ('two.dem', 1)], (),
-        [('one.dem', 1, 100, 220), ('one.dem', 1, 350, 420), ('two.dem', 1, 200, 320), ('two.dem', 1, 450, 580)]),
+        [('one.dem', 1, 100, 420), ('two.dem', 1, 200, 580)]),
     # The matches play in the order they were added, not by name.
     'across matches, second added first': (
         {'one.dem': match([(1, 0, 600)], [(200, 'b', 'a', 'ak47')], 700),
@@ -90,20 +90,24 @@ CASES = {
         {'one.dem': match([(1, 0, 600)], [(120, 'b', 'a', 'ak47')], 700)},
         [('one.dem', 1)], (),
         [('one.dem', 1, 0, 200)]),
-    # The cuts belong to the shots that reach the video: the AK kill at 30 s is filtered out,
-    # so the AWP shot is the last one, and the death right after the AK kill is not its business.
+    # A filter picks rounds and never cuts inside one: the AWP kill at 10 s keeps the AK kill at
+    # 30 s, and the death right after it ends the video.
     'weapon filter': (
         {'one.dem': match([(1, 0, 500)],
                           [(100, 'b', 'a', 'awp'), (300, 'c', 'a', 'ak47'), (310, 'a', 'd', 'ak47')], 600)},
         [('one.dem', 1)], ('awp',),
-        [('one.dem', 1, 0, 180)]),
-    # Filtering keeps the qualifying group only, regardless of the round's kill count.
+        [('one.dem', 1, 0, 315)]),
+    # The round without an AWP kill is left out, so the one before it closes the video.
+    'weapon filter leaves out the last round': (
+        {'one.dem': match([(1, 0, 500), (2, 520, 1000)], [(200, 'b', 'a', 'awp'), (700, 'c', 'a', 'ak47')], 1100)},
+        [('one.dem', 1), ('one.dem', 2)], ('awp',),
+        [('one.dem', 1, 100, 280)]),
     'filtered three kills followed by two': (
         {'one.dem': match([(1, 0, 700), (2, 740, 1300)],
                           [(200, 'b', 'a', 'ak47'), (400, 'c', 'a', 'awp'), (600, 'd', 'a', 'ak47'),
                            (900, 'b', 'a', 'awp'), (1100, 'c', 'a', 'ak47')], 1400)},
         [('one.dem', 1), ('one.dem', 2)], ('awp',),
-        [('one.dem', 1, 300, 420), ('one.dem', 2, 800, 980)]),
+        [('one.dem', 1, 100, 620), ('one.dem', 2, 800, 1180)]),
     # Three rounds: each opens 10 s early; the middle one ends with the usual cut.
     'every round opens early': (
         {'one.dem': match([(1, 0, 400), (2, 420, 800), (3, 820, 1200)],
@@ -208,6 +212,34 @@ def test_a_new_recording_reaches_as_far_as_the_first_and_last_shot(tmp_path, mon
     # Never beyond what the round has.
     edge, _ = pipeline.make_plan(cfg, demo, 'a', {1}, 'events', (5, 3), event_ticks=[150], cover={1: (-40, 400)})
     assert (edge.segments[0].start_tick, edge.segments[0].end_tick) == (0, 250)
+
+
+def test_a_minute_without_a_kill_stays_in_the_recording_and_in_the_video(tmp_path, monkeypatch):
+    from povforge import reel_events
+    from test_audit_plan_identity import fake_parser
+    fake_parser(monkeypatch)
+    data = match([(1, 0, 1000)], [(200, 'b', 'a', 'ak47'), (800, 'c', 'a', 'awp')], 1100)
+    data.round_starts, data.map_name = [0], 'de_test'
+    monkeypatch.setattr(pipeline, 'load_demo', lambda _: data)
+    monkeypatch.setattr(pipeline, 'plan_segments', lambda *a, **kw: [Segment(1, 0, 1000, 'round_end')])
+    monkeypatch.setattr(reel_events, 'load_sources', lambda *a: {str(demo): (data, {})})
+    monkeypatch.setattr(reel_events, 'probe', lambda *a: SimpleNamespace(duration=100, frames=6000, fps=60))
+    monkeypatch.setattr(reel, '_plain_join', lambda cfg, title, order: order)
+    demo = tmp_path / 'match.dem'
+    demo.write_bytes(b'demo')
+    recorded = []
+
+    def record(cfg_, job, *a):
+        recorded.extend((s.start_tick, s.end_tick) for s in pipeline.load_plan(job).segments)
+        clip = job / 'clips' / 'clip_000.mp4'
+        clip.parent.mkdir(exist_ok=True)
+        clip.write_bytes(b'fixture')
+        return [clip]
+    monkeypatch.setattr(pipeline, 'make_recording', record)
+    (_, start, end, kills), = reel.run(Config(output_dir=tmp_path / 'out'), 'Whole round',
+                                       [reel.ReelItem(str(demo), 'a', 1, 'kill_events', weapons=['awp'])])
+    assert len(recorded) == 1 and recorded[0][0] <= 100 and recorded[0][1] >= 880, 'one clip holds the whole shot'
+    assert end - start == pytest.approx(78) and kills == pytest.approx([10, 70])
 
 
 @pytest.mark.parametrize('recorded_until, recorded_again', [(200, True), (240, False)])

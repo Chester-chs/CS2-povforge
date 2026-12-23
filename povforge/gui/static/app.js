@@ -21,7 +21,7 @@ document.addEventListener("alpine:init", () => {
     libraryRefreshing: false, libraryIssues: [], demoAliases: {}, matchSelectionLimit: 20,
     // What a cut contains. /api/state sends the values the recording side uses (povforge/cut_rules.py);
     // this copy only serves until that answer arrives, and a test keeps it equal to them.
-    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "event_gap": 8.0, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "round_lead": 10, "lead_search": 3, "last_tail": 8, "highlight_kills": 3},
+    cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "round_lead": 10, "lead_search": 3, "last_tail": 8, "highlight_kills": 3},
     demoOrder: [], orderSave: Promise.resolve(), prefsWrite: Promise.resolve(), prefsSaves: 0, prefsSaving: 0, orderDrag: null, orderScrollFrame: 0, orderLanding: null,
     modeOrder: [], savedModeOrder: [], modeSave: Promise.resolve(), modeAnnouncement: '',
     settingsOpen: false, settingsTab: 'appearance', trayAvailable: false, appearanceDraft: {}, reelOpen: false, reelRequest: 0, dragFrom: null, work: { bytes: null, path: "", confirm: false, cleaning: false },
@@ -1916,23 +1916,16 @@ document.addEventListener("alpine:init", () => {
       const end = info?.recording_details?.rounds.find(r => r.number === item.round)?.end || 0;
       const rules = this.cutRules;
       const [before,after] = (mode === 'kills' && rules.paces[this.fx?.pace]) || rules.paces.normal;
-      // Compare adjacent events before applying filters. Pace only controls the edges of a shot.
+      // A round is one uncut shot from its first event to its last. The pace only sets the edges.
       const solo = mode === 'kill_events' || mode === 'kills_deaths';
-      // Match select_views' tick boundaries. Older indexes without a tickrate still
-      // group by seconds and use demo.DEFAULT_TICKRATE for the padding.
+      // End on select_views' tick; older indexes without a tickrate use demo.DEFAULT_TICKRATE.
       const rate = info?.tickrate || 64;
-      const gapTicks = Math.max(1, Math.floor(rules.event_gap * rate));
-      const reserve = Math.max(1, Math.round(Math.min(1, after) * rate));
-      const leadIn = solo ? Math.min(Math.round(before * rate), Math.max(0, gapTicks - reserve)) / rate : before;
       const tail = solo ? Math.max(1, Math.floor(after * rate)) / rate : after;
       const windows = [];
-      if (mode === 'kills' && events.length) windows.push({start:Math.max(0,events[0].time-before),end:Math.min(end,events.at(-1).time+after),events});
+      if ((solo || mode === 'kills') && events.length) windows.push({start:Math.max(0,events[0].time-before),end:Math.min(end,events.at(-1).time+tail),events});
       else for (const e of events) {
-        const a=Math.max(0,e.time-leadIn),b=Math.min(end,e.time+tail),prev=windows.at(-1);
-        const last = prev?.events.at(-1);
-        const together = solo && last && (info?.tickrate && e.tick != null && last.tick != null
-          ? e.tick - last.tick <= gapTicks : e.time <= last.time + rules.event_gap);
-        if (together || (mode === 'match' && prev && a <= prev.end)) {
+        const a=Math.max(0,e.time-before),b=Math.min(end,e.time+after),prev=windows.at(-1);
+        if (mode === 'match' && prev && a <= prev.end) {
           prev.end = Math.max(b, prev.end);
           prev.events.push(e);
         }
@@ -1940,19 +1933,9 @@ document.addEventListener("alpine:init", () => {
       }
       const shown = !this.killFiltered ? windows : windows.filter(w => w.events.some(e =>
         (mode === 'duel' || e.attacker === item.steamid) && e.attacker !== e.victim && e.pov && this.killPasses(e)));
-      // Leave the next shot its lead-in and cut the entire excess over event_gap, even at a long pace.
-      if (solo && shown.length > 1) {
-        const maxTail = gapTicks / rate - leadIn;
-        for (const w of shown.slice(0,-1)) w.end = Math.min(w.end, w.events.at(-1).time + maxTail);
-      }
-      if (mode === 'kill_events') {
-        // After the weapon filter, as in reel_events.select_views: the cuts belong to the shots
-        // that reach the video, and only the last shot of a round can run into the player's death.
-        const death = this.itemDeath(item, info);
-        for (const w of shown) {
-          const kill = w.events.at(-1).time;
-          w.end = this.killShotEnd(kill, Math.min(w.end, kill + rules.kill_tail), w === shown.at(-1) ? death : null, end);
-        }
+      if (mode === 'kill_events' && shown.length) {
+        const [w] = shown, kill = w.events.at(-1).time;
+        w.end = this.killShotEnd(kill, Math.min(w.end, kill + rules.kill_tail), this.itemDeath(item, info), end);
       }
       // Each round opens at least round_lead seconds before its first event, with the round's
       // start when that is within lead_search more (lead_in.py; it may also pick a moment up to
@@ -1962,9 +1945,7 @@ document.addEventListener("alpine:init", () => {
       if (mode !== 'match' && shown.length && shown[0].events.length) {
         const lead = shown[0].events[0].time - rules.round_lead;
         shown[0].paced = shown[0].start;
-        const previous = solo && windows[windows.indexOf(shown[0]) - 1];
-        const earliest = previous ? previous.events.at(-1).time + reserve / rate : 0;
-        shown[0].start = Math.max(earliest, Math.min(shown[0].start, lead - rules.lead_search <= earliest ? earliest : lead));
+        shown[0].start = lead - rules.lead_search <= 0 ? 0 : Math.min(shown[0].start, lead);
       }
       return shown;
     },

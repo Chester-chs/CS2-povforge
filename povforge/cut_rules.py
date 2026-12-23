@@ -10,9 +10,8 @@ from __future__ import annotations
 BEFORE, AFTER = 5.0, 3.0      # seconds kept before and after a kill, unless a pace says otherwise
 PACES = {"tight": (2.0, 0.8), "normal": None, "long": (6.0, 2.5)}   # None = BEFORE and AFTER (or the settings file)
 
-# Compare adjacent events inside one round, independently of the chosen padding.
-# A highlight uses the entire first-to-last interval instead.
-EVENT_GAP = 8.0
+# A round is one shot: it is never cut between its first and last event, however far apart they
+# are (owner, 2026-12-23). Only a duel, which changes between two players, has a shot per fight.
 
 # Kill POV (kill_events). The shots are put in their final order first; then:
 KILL_TAIL = 2.0               # a shot is cut this long after its last kill ...
@@ -37,7 +36,6 @@ def is_highlight(kills: int, clutch: int) -> bool:
 def for_page() -> dict:
     """The same numbers for the app's page (cutRules in app.js starts from a copy of them)."""
     return {"paces": {name: list(pace or (BEFORE, AFTER)) for name, pace in PACES.items()},
-            "event_gap": EVENT_GAP,
             "kill_tail": KILL_TAIL, "death_after_cut": DEATH_AFTER_CUT, "death_tail": DEATH_TAIL,
             "round_lead": ROUND_LEAD, "lead_search": LEAD_SEARCH, "last_tail": LAST_TAIL,
             "highlight_kills": HIGHLIGHT_KILLS}

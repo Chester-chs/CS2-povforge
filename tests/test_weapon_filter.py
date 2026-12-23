@@ -15,28 +15,28 @@ def demo():
 
 
 @pytest.mark.parametrize('mode',['kill_events','kills_deaths'])
-def test_weapon_match_keeps_only_the_qualifying_group_in_a_three_kill_round(mode):
-    item=ReelItem('x.dem','a',1,mode,weapons=['weapon_awp'])
-    result=select_views([item],{'x.dem':(demo(),{})},5,3)
-    # The one shot left by the filter opens with the round (10 s before its first kill); a
-    # kill-POV video's last shot stays 8 s, kills and deaths ends by the pace.
-    end = 230 if mode == 'kill_events' else 180
-    assert [(v.start_tick,v.end_tick,v.kill_ticks) for v in result] == [(0,end,(100,150))]
+def test_one_matching_kill_keeps_its_whole_round_and_leaves_out_the_others(mode):
+    data=demo()
+    data.rounds.append(Round(2,600,900))
+    data.deaths.append(Death(750,'b','a','ak47'))
+    items=[ReelItem('x.dem','a',n,mode,weapons=['weapon_awp']) for n in (1,2)]
+    result=select_views(items,{'x.dem':(data,{})},5,3)
+    # The round opens at its start (10 s before its first kill); a kill-POV video's last
+    # shot stays 8 s, kills and deaths ends by the pace.
+    end = 430 if mode == 'kill_events' else 380
+    assert [(v.round,v.start_tick,v.end_tick,v.kill_ticks) for v in result] == [(1,0,end,(100,150,350))]
 
 
-@pytest.mark.parametrize('mode', ['kill_events', 'kills_deaths'])
-def test_opening_cannot_reveal_a_filtered_group(mode):
-    data = demo()
-    data.tickrate = 64
-    data.rounds = [Round(1, 0, 3600)]
-    data.deaths = [Death(1024,'b','a','ak47'),Death(1537,'c','a','awp'),Death(2050,'d','a','ak47')]
-    item = ReelItem('x.dem', 'a', 1, mode, weapons=['awp'])
-    view, = select_views([item], {'x.dem':(data,{})}, 5, 3)
-    assert view.kill_ticks == (1537,)
-    assert 1024 < view.start_tick < 1537 < view.end_tick < 2050
+@pytest.mark.parametrize('mode',['kill_events','kills_deaths'])
+def test_a_round_listed_with_two_filters_is_shown_once(mode):
+    def kills(*weapons):
+        items=[ReelItem('x.dem','a',1,mode,weapons=[w]) for w in weapons]
+        return [v.kill_ticks for v in select_views(items,{'x.dem':(demo(),{})},5,3)]
+    assert kills('ak47','awp') == [(100,150,350)]
+    assert kills('deagle','awp') == [(100,150,350)]      # the first filter matches nothing
 
 
-def test_a_suicide_at_the_last_kill_tick_cannot_qualify_the_group():
+def test_a_suicide_at_the_last_kill_tick_cannot_qualify_the_round():
     data = demo()
     data.deaths.append(Death(350, 'a', 'a', 'hegrenade'))
     item = ReelItem('x.dem', 'a', 1, 'kills_deaths', weapons=['hegrenade'])

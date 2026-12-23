@@ -137,9 +137,9 @@ def test_a_state_poll_without_changes_does_not_plan_the_page_again():
  const before=app.cutRules;
  await app.refresh();
  assert.strictEqual(app.cutRules,before,'the same values keep the same object');
- rules={...rules,event_gap:6};
+ rules={...rules,last_tail:6};
  await app.refresh();
- assert.strictEqual(app.cutRules.event_gap,6);
+ assert.strictEqual(app.cutRules.last_tail,6);
 ''')
 
 

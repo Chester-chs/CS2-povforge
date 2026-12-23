@@ -334,8 +334,8 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                     replays.append(replay)
                 else:
                     at = (shot["focus"] - actual) / tickrate + 1 / cfg.record.fps
-                    # Never split the main highlight or an eight-second event group
-                    # with a victim replay. A single-kill highlight keeps its inline cut.
+                    # Never split a round's uncut shot with a victim replay.
+                    # A single-kill highlight keeps its inline cut.
                     mode = items[0].mode
                     if mode in ("kill_events", "kills_deaths") or (mode == "kills" and len(kills) > 1):
                         at = b

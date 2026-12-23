@@ -1,9 +1,7 @@
-## PovForge v1.0.4
+## PovForge v1.0.5
 
-- Demo击杀视角、Demo击杀和死亡视角、双人对位数据和高光集锦现在可以选择要录的回合。每场比赛列出全部回合，点「清空」再点一个回合，这场就只录这一个；多场比赛要逐场选。高光集锦可以随时恢复自动挑选。
-- 手选的回合会一直保留：改武器或击杀类型筛选、切换选手或模式再切回来，都不会重新变成全部回合。
-- 多场比赛各选选手时，清空其中一场后，保存文件夹不再把那场的选手算进去。
+- Demo击杀视角、Demo击杀和死亡视角去掉了“间隔超过 8 秒就分段”的规则。现在每个回合都从第一个事件连续播到最后一个，中间不剪，间隔多久都一样。成片会比以前长，预计时长已按新规则计算。
+- 用武器或击杀类型筛选时，回合里有一次击杀符合，就完整保留整个回合。双人对位仍按每次交手筛选。
 
-- Demo kill POV, kills and deaths, head-to-head and highlight reels now let you choose which rounds to record. Each match lists all its rounds: press None, then click one round to record only that round of the match. Choose separately for every match. Highlight reels can return to the automatic choice at any time.
-- Rounds you picked stay picked. Changing the weapon or kill type filters, or switching to another player or mode and back, no longer brings every round back.
-- With a different player per match, the save folder shown no longer counts the player of a match you cleared.
+- Demo kill POV and kills and deaths no longer split a round when events are more than 8 seconds apart. Each round now plays uncut from its first event to its last, however long the gap. Videos get longer than before, and the length estimate follows the new rule.
+- With a weapon or kill type filter, one matching kill keeps the whole round. Head-to-head still filters each fight.
