@@ -81,12 +81,14 @@ def test_apply_swaps_files_in(release, tmp_path, monkeypatch):
     old, new, url, _ = release
     work = tmp_path / "work"
     plan = su.prepare(old, url, "1.0", work)
-    assert su.apply(old, work, plan, tmp_path / "update.log", relaunch=False, wait=True) == 0
+    here = write(tmp_path / "here", {"logs/keep.txt": b""})
+    monkeypatch.chdir(here)                                           # self-update --log logs/update.log
+    assert su.apply(old, work, plan, Path("logs/update.log"), relaunch=False, wait=True) == 0
     assert su.make_manifest(old, "2.0")["files"] == json.loads((new / "manifest.json").read_text())["files"]
     assert (old / "unins000.exe").exists() and not (old / "_internal/gone.txt").exists()
     assert json.loads((old / "manifest.json").read_text())["version"] == "2.0"
     assert not work.exists()                                          # cleaned up
-    assert "updated to 2.0" in (tmp_path / "update.log").read_text(encoding="utf-8")
+    assert "updated to 2.0" in (here / "logs/update.log").read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="needs PowerShell")
@@ -100,6 +102,23 @@ def test_a_failed_swap_puts_the_old_files_back(release, tmp_path, monkeypatch):
     assert su.apply(old, work, plan, tmp_path / "update.log", relaunch=False, wait=True) == 1
     assert su.make_manifest(old, "1.0")["files"] == before["files"]   # exactly as before
     assert "putting the old files back" in (tmp_path / "update.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(POWERSHELL is None or os.name != "nt", reason="needs Windows")
+def test_files_of_the_last_update_still_in_use_do_not_stop_this_one(release, tmp_path, monkeypatch):
+    """An AI client keeps the povforge-cli.exe it started running, also once an update has moved it
+    aside. Windows lets nobody replace or delete it there, and the next update used to give up."""
+    monkeypatch.setenv("POVFORGE_POWERSHELL", POWERSHELL)
+    old, new, url, _ = release
+    work = tmp_path / "work"
+    write(work / "backup", {"PovForge.exe": b"exe v0", "_internal/gone.txt": b"v0", "_internal/other.txt": b"v0"})
+    plan = su.prepare(old, url, "1.0", work)
+    with open(work / "backup/PovForge.exe", "rb"):
+        assert su.apply(old, work, plan, tmp_path / "update.log", relaunch=False, wait=True) == 0
+        assert su.make_manifest(old, "2.0")["files"] == json.loads((new / "manifest.json").read_text())["files"]
+        left = [p.relative_to(work).as_posix() for p in work.rglob("*") if p.is_file()]
+        assert left == ["backup/PovForge.exe"]                        # all that is not in use is gone
+        assert su.unused_backup(work) == work / "backup-2"
 
 
 def test_many_changed_files_come_down_in_few_requests(tmp_path):

@@ -21,6 +21,11 @@ Off by default; for `kills`, `kill_events` and `kills_deaths`, never for `duel` 
   ends at counts nowhere (`kill_windows`).
 - AI tools: `add_reel` takes `skip_quiet` = app, yes or no. No boolean, because models fill in false for those.
 - 4:3 is explained in the app, both guides and both READMEs: stretched and black bars, and why it has to be asked.
+- The in-app update gave up when an AI client had stayed open over two updates (the owner twice on 2026-12-23): its
+  `povforge-cli.exe` still ran from `update\backup`, and nothing can take a running file's place. Each update now has a
+  backup folder of its own (`selfupdate.unused_backup`), and the step starts beside the work folder: PowerShell never
+  removes the folder it is in, so every update's files had stayed there. The updater that runs is the installed version's:
+  the way from 1.0.6 to 1.0.7 can still fail like that; closing the AI client helps.
 - Not checked with a real CS2 recording; the joins were made from test clips with FFmpeg.
 
 ## New in v1.0.6 (2026-12-23)

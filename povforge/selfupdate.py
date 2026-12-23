@@ -357,40 +357,52 @@ try {
   }
 }
 if ($c.relaunch) { Start-Process -FilePath (Join-Path $c.app 'PovForge.exe') -WorkingDirectory $c.app }
-if ($ok) { try { Remove-Item -LiteralPath $c.work -Recurse -Force } catch {} ; exit 0 }
+# files still in use stay behind, the rest goes
+if ($ok) { try { Remove-Item -LiteralPath $c.work -Recurse -Force -ErrorAction SilentlyContinue } catch {} ; exit 0 }
 exit 1
 """
+
+
+def unused_backup(work: Path) -> Path:
+    """A folder of its own for the files an update replaces. What an earlier update moved aside can
+    still be in use (an AI client keeps the povforge-cli.exe it started running): such a file can be
+    moved, but nothing can take its place."""
+    folder, n = work / "backup", 1
+    while folder.exists():
+        n += 1
+        folder = work / f"backup-{n}"
+    return folder
 
 
 def apply(app_dir: Path, work: Path, plan: dict, log: Path, wait_pid: int = 0,
           relaunch: bool = True, wait: bool = False) -> int | None:
     """Swap the staged files in (after ``wait_pid`` has exited). With ``wait``,
     runs in the foreground and returns the exit code (for tests)."""
+    backup = unused_backup(work)
     _safe_target(work, "stage")
-    _safe_target(work, "backup")
+    _safe_target(work, backup.name)
     _safe_target(app_dir, MANIFEST)
     _safe_target(work / "stage", MANIFEST)
     for rel in (*plan["changed"], *plan["removed"]):
         _safe_relative(rel)
         _safe_target(app_dir, rel)
         _safe_target(work / "stage", rel)
-        _safe_target(work / "backup", rel)
+        _safe_target(backup, rel)
     if {p.casefold() for p in plan["changed"]} & {p.casefold() for p in plan["removed"]}:
         raise ValueError("Unsafe overlapping update changes and removals")
     script = work / "apply.ps1"
     script.write_text(APPLY_PS1, encoding="utf-8-sig")       # BOM: Windows PowerShell reads it as UTF-8
-    cfg = {"app": str(app_dir), "stage": str(work / "stage"), "backup": str(work / "backup"), "work": str(work),
+    cfg = {"app": str(app_dir), "stage": str(work / "stage"), "backup": str(backup), "work": str(work),
            "changed": plan["changed"], "removed": plan["removed"], "version": plan["version"],
-           "log": str(log), "wait_pid": wait_pid, "relaunch": relaunch, "uninstall_key": UNINSTALL_KEY}
+           "log": str(log.absolute()), "wait_pid": wait_pid, "relaunch": relaunch, "uninstall_key": UNINSTALL_KEY}
     (work / "apply.json").write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
     cmd = [os.environ.get("POVFORGE_POWERSHELL", "powershell.exe"), "-NoProfile", "-NonInteractive",
            "-ExecutionPolicy", "Bypass", *(["-WindowStyle", "Hidden"] if sys.platform == "win32" else []),
            "-File", str(script), "-Config", str(work / "apply.json")]
     flags = (0x08000000 | 0x00000200) if sys.platform == "win32" else 0   # no window, own process group
-    if wait:
-        return subprocess.run(cmd, creationflags=flags).returncode
-    subprocess.Popen(cmd, creationflags=flags, close_fds=True, cwd=str(work))
-    return None
+    # Started beside the work folder: PowerShell never removes the folder it is in.
+    step = subprocess.Popen(cmd, creationflags=flags, close_fds=True, cwd=str(work.parent))
+    return step.wait() if wait else None
 
 
 def app_dir() -> Path:
