@@ -73,7 +73,7 @@ Good to know:
 - Only matches downloaded after you turn this on are handled; older ones can be picked manually in the match list.
 - Official replays are kept only for a limited time, so download the matches you want soon.
 - Nothing is recorded while PovForge is closed; matches downloaded meanwhile are picked up next time it opens.
-- Highlights use rounds with 3+ kills or a won clutch, otherwise rounds with kills. Matches without the chosen account are skipped.
+- Highlights use rounds with 3+ kills or a won clutch, otherwise rounds with kills. Matches without the chosen account are skipped. Automatic recording cannot be told which rounds to use; to choose them, select the demo on a page such as **Highlight reel** and pick its rounds there.
 - Automatic tasks appear in the queue like any other and can be cancelled or removed.
 
 ## Each player's own look
@@ -157,6 +157,8 @@ Choose a player, rounds and recording settings, then use **Try a 10s sample**. P
 | Kills + deaths · round order | Apply the same 8-second rule to consecutive events, including the selected player's deaths as well as kills. |
 | Duels · each A → B | Encounters where two confirmed opponents kill each other. Each encounter shows A's first-person view, then B's. Swap the pair to reverse the order. |
 | Clutch teamwork | Follow a solo or two-player clutch, with a lead-in, teammate kill replays and the round result. Each round is followed by its own opponent POVs. |
+
+**Choosing the rounds:** in **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data** and **Highlight reel**, pick the demos and the player, and **Rounds to record** lists every round of each match. For a single round, press **None**, then click that round. With several matches, choose for each one and press **None** on those you do not want. Dots are kills, a red line means the player died, and a dashed round has nothing to record. Weapon and kill type filters then only narrow the rounds you picked. In a highlight reel, **Pick for me** returns to the automatic choice.
 
 **Clutch teamwork** accepts rounds from multiple matches. Choose the demos and click **Continue**. Leave **Camera direction** on **Automatic** and pick clutches by filename and round number. Each row previews the main POV, lead-in and result hold. A solo recording starts when freeze time ends. A pair starts up to ten seconds before the two players are left alone. Teammate kills replay after they happen, then coverage returns to the main action. Choose which victims to include after the round result. To save separate MP4s, queue one round per job. **Manual cuts** lets you choose the POV player and teammate for each match.
 

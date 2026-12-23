@@ -691,6 +691,39 @@
         <p class="hint" x-text="t('killTypesHelp')"></p>
       </div>
     </fieldset>
+    <template x-if="reelGrids.length">
+      <div class="reel-rounds">
+        <h3 class="group-title" x-text="t('roundsTitle')"></h3>
+        <p class="hint below" x-text="t(reel.content === 'kills' ? 'reelRoundsBest' : 'reelRoundsAll')"></p>
+        <div class="group pad">
+          <template x-for="grid in reelGrids" :key="grid.path">
+            <div class="reel-grid" :data-path="grid.path">
+              <div class="rounds-top">
+                <p><b x-text="sourceLabel(grid.source)"></b> <span class="muted" x-text="grid.detail"></span></p>
+                <span class="muted num" x-text="grid.count + ' / ' + grid.rounds.length"></span>
+                <button type="button" class="link small" data-pick="auto" x-show="reel.content === 'kills' && grid.byHand" @click="pickReelRounds(grid, 'auto')" x-text="t('pickAuto')"></button>
+                <button type="button" class="link small" data-pick="all" @click="pickReelRounds(grid, 'all')" x-text="t('all')"></button>
+                <button type="button" class="link small" data-pick="none" @click="pickReelRounds(grid, 'none')" x-text="t('none')"></button>
+              </div>
+              <div class="rounds" role="group" :aria-label="[t('roundsTitle'), sourceLabel(grid.source), grid.detail].join(' · ')">
+                <template x-for="r in grid.rounds" :key="r.round">
+                  <button type="button" class="round" :class="{ died: r.died }" :aria-pressed="r.on" :disabled="!r.usable"
+                          @click="toggleReelRound(r.c)" :title="reelRoundTitle(r)">
+                    <span x-text="r.round"></span>
+                    <i class="kills"><template x-for="k in Math.min(r.k, 5)"><i></i></template></i>
+                  </button>
+                </template>
+              </div>
+            </div>
+          </template>
+          <p class="legend">
+            <span><i class="kills"><i></i></i><span x-text="t('legendKill')"></span></span>
+            <span><i class="died-mark"></i><span x-text="t('legendDied')"></span></span>
+            <span><i class="empty-mark"></i><span x-text="t('legendEmpty')"></span></span>
+          </p>
+        </div>
+      </div>
+    </template>
     <div class="group-title with-control" x-show="reel.content !== 'coop'">
       <h3 x-text="t('reelItems')"></h3>
       <span class="hint num" x-show="reel.items.length" x-text="t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) })"></span>
@@ -1327,7 +1360,7 @@
         </select>
       </li>
       <li class="row">
-        <label class="row-main" for="auto-mode"><b x-text="lang==='zh'?'做成什么视频':'What to make'"></b><small x-text="lang==='zh'?'高光集锦挑三杀以上或赢下残局的回合，没有就用有击杀的回合；帧率等设置沿用「录制与保存」。':'Highlights pick rounds with 3+ kills or a won clutch, otherwise rounds with kills. FPS and other options follow Recording & saving.'"></small></label>
+        <label class="row-main" for="auto-mode"><b x-text="lang==='zh'?'做成什么视频':'What to make'"></b><small x-text="lang==='zh'?'高光集锦挑三杀以上或赢下残局的回合，没有就用有击杀的回合；帧率等设置沿用「录制与保存」。想自己选回合，请到左侧「高光集锦」等页面选这场 demo。':'Highlights pick rounds with 3+ kills or a won clutch, otherwise rounds with kills. FPS and other options follow Recording & saving. To choose rounds yourself, pick the demo on a page such as Highlight reel on the left.'"></small></label>
         <select id="auto-mode" class="select" :value="auto?.mode || 'kills'" :disabled="autoBusy" @change="setAuto({mode: $event.target.value})">
           <template x-for="m in ['kills','kill_events','kills_deaths','match']" :key="m"><option :value="m" :selected="m === (auto?.mode || 'kills')" x-text="autoModeLabel(m)"></option></template>
         </select>

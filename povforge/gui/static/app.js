@@ -820,6 +820,11 @@ document.addEventListener("alpine:init", () => {
       this.saveFx();
     },
     // --- a folder per player ---
+    // A match the user took every round out of has no part in the video.
+    get reelSourcesInUse() {
+      const used = new Set(this.reel.items.map(i => i.path));
+      return this.reel.sources.filter(x => !used.size || used.has(x.path) || !this.pickedRounds(x));
+    },
     // Players whose folder receives the current task's video. The backend files a
     // reel under its A players only (a duel's opponent B is not the owner).
     get destinationPlayers() {
@@ -830,7 +835,7 @@ document.addEventListener("alpine:init", () => {
             if (!out.some(p => p.steamid === item.steamid)) out.push({steamid:item.steamid,name:item.name});
           return out;
         }
-        for (const source of this.reel.sources) {
+        for (const source of this.reelSourcesInUse) {
           const p = this.playerIn(source.info, this.srcPlayerId(source));
           if (p && !out.some(x => x.steamid === p.steamid)) out.push(p);
         }
@@ -862,7 +867,7 @@ document.addEventListener("alpine:init", () => {
             if (item.teammate && !out.some(p => p.steamid === item.teammate))
               out.push({steamid:item.teammate,name:item.teammate_name});
       if (this.reelOpen && this.reel.content === 'duel')
-        for (const source of this.reel.sources) {
+        for (const source of this.reelSourcesInUse) {
           const p = this.playerIn(source.info, source.opponent);
           if (p && !out.some(x => x.steamid === p.steamid)) out.push(p);
         }
@@ -1476,8 +1481,8 @@ document.addEventListener("alpine:init", () => {
       }
       return items;
     },
-    // every round of the chosen player(s) in the chosen demos
-    get reelCandidates() {
+    // every round of the chosen player(s) in the chosen demos, whatever the filters
+    get allCandidates() {
       const out = [];
       for (const x of this.reel.sources) {
         if (this.reel.content === 'coop' && this.reel.autoDirector) {
@@ -1524,15 +1529,19 @@ document.addEventListener("alpine:init", () => {
           const hs = p.rounds_hs?.[i] || 0, c = p.rounds_clutch?.[i] || 0;
           out.push({ key: x.path + "|" + p.steamid + "|" + (i + 1), path: x.path, map: x.info.map_pretty, steamid: p.steamid,
                      name: p.name, round: i + 1, k, hs, died: !!p.rounds_died?.[i], mode: this.reel.content,
+                     seen: p.rounds_event_k?.length ? p.rounds_event_k[i] > 0 : k > 0,   // a kill in the player's own view
                      clutch: c, score: k * 10 + hs + (c ? 25 * c : 0) });
         });
       }
-      if (this.reel.content === 'coop' || !this.killFiltered) return out;
-      return out.map(item => {
-        const events=this.itemEvents(item), kills=events.filter(e=>e.attacker===item.steamid && e.victim!==item.steamid);
-        return {...item,k:item.mode==='duel'?events.length:kills.length,hs:kills.filter(e=>e.headshot).length,
-          died:events.some(e=>e.victim===item.steamid)};
-      });
+      return out;
+    },
+    get reelCandidates() { return this.allCandidates.map(c => this.filteredCandidate(c)); },
+    // The same round with only the kills the filters keep.
+    filteredCandidate(item) {
+      if (item.mode === 'coop' || !this.killFiltered) return item;
+      const events=this.itemEvents(item), kills=events.filter(e=>e.attacker===item.steamid && e.victim!==item.steamid);
+      return {...item,k:item.mode==='duel'?events.length:kills.length,hs:kills.filter(e=>e.headshot).length,
+        died:events.some(e=>e.victim===item.steamid)};
     },
     roundTotals(player, rounds) {
       return [...new Set(rounds)].reduce((sum, round) => ({
@@ -1577,16 +1586,17 @@ document.addEventListener("alpine:init", () => {
         // A new or removed source must not reset hand-picked rounds in other matches.
         const changed = changedPaths && new Set(changedPaths);
         const kept = changed ? this.reel.items.filter(c => !changed.has(c.path)) : [];
-        const candidates = this.reelCandidates.filter(c => (!changed || changed.has(c.path)) && this.weaponMatch(c));
-        if (this.chronologicalReel) {
-          const events = candidates.filter(c => c.mode === "duel" || c.k > 0 || (c.mode === "kills_deaths" && c.died));
-          this.reel.items = this.sortReelItems(kept.concat(events));
-        } else {
-          const suggested = candidates.filter(c => this.killFiltered || c.k >= this.cutRules.highlight_kills || c.clutch >= 1);
-          this.reel.items = this.addHighlights(kept, suggested, changed && this.reel.reordered);
-        }
+        const picks = new Map(this.reel.sources.map(x => [x.path, this.pickedRounds(x)]));
+        const chosen = this.reelCandidates.filter(c => (!changed || changed.has(c.path)) && this.canRecord(c) &&
+          (picks.get(c.path)?.includes(c.round) ?? (this.killFiltered || this.suggested(c))));
+        this.reel.items = this.chronologicalReel ? this.sortReelItems(kept.concat(chosen))
+          : this.addHighlights(kept, chosen, changed && this.reel.reordered);
       }
       if (!changedPaths) this.reel.reordered = false;
+      this.nameReel();
+    },
+    // The title follows the player and the mode until the user writes one.
+    nameReel() {
       if (!this.reel.titleEdited) {
         const names = [...new Set(this.reel.items.map(i => i.name))];
         const one = names.length === 1 ? names[0] : (this.reel.mode === "same" ? this.reelPlayers.find(p => p.steamid === this.reel.steamid)?.name : "");
@@ -1609,16 +1619,94 @@ document.addEventListener("alpine:init", () => {
     get reelOthers() {
       if (this.reel.content === 'coop') return [];
       const inReel = new Set(this.reel.items.map(i => i.key));
-      return this.reelCandidates.filter(c => !inReel.has(c.key) && this.weaponMatch(c) && (this.chronologicalReel
-        ? c.mode === "duel" || c.k > 0 || (c.mode === "kills_deaths" && c.died)
-        : c.k > 0 || c.clutch > 0));
+      return this.reelCandidates.filter(c => !inReel.has(c.key) && this.canRecord(c));
+    },
+    // A round without the events this mode shows has nothing to record.
+    hasEvents(c) {
+      return this.chronologicalReel ? c.mode === "duel" || c.k > 0 || (c.mode === "kills_deaths" && !!c.died)
+        : c.seen || c.clutch > 0;
+    },
+    canRecord(c) { return this.weaponMatch(c) && this.hasEvents(c); },
+    // The rounds PovForge puts in by itself: every one with events, or the best for highlights.
+    suggested(c) {
+      return this.hasEvents(c) && (this.chronologicalReel || c.k >= this.cutRules.highlight_kills || c.clutch >= 1);
+    },
+    // --- rounds picked by hand ---
+    // Kept with the match for one mode and player (a duel: both players, in either order).
+    // The filters only hide picked rounds; another mode or player starts from its own choice.
+    pickKey(x) {
+      const players = this.reel.content === 'duel' ? [this.srcPlayerId(x), x.opponent].sort() : [this.srcPlayerId(x)];
+      return [this.reel.content, ...players].join('|');
+    },
+    pickedRounds(x) { return x.picks?.[this.pickKey(x)] || null; },   // null: PovForge chooses
+    setPickedRounds(x, rounds) { x.picks = {...x.picks, [this.pickKey(x)]: rounds && [...new Set(rounds)]}; },
+    // What is chosen in a match, with the rounds the filters hide at the moment.
+    chosenIn(x) {
+      return this.pickedRounds(x) || this.allCandidates.filter(c => c.path === x.path && this.suggested(c))
+        .concat(this.reel.items.filter(i => i.path === x.path)).map(c => c.round);
+    },
+    notePick(c, on) {
+      const x = this.reel.content !== 'coop' && this.reel.sources.find(s => s.path === c.path);
+      if (x) this.setPickedRounds(x, on ? [...this.chosenIn(x), c.round] : this.chosenIn(x).filter(r => r !== c.round));
+    },
+    toggleReelRound(c) {
+      const i = this.reel.items.findIndex(item => item.key === c.key);
+      if (i >= 0) this.removeReelItem(i); else this.addReelItem(c);
+    },
+    pickReelRounds(grid, which) {
+      const x = grid.source;
+      if (which === 'all' && !this.chronologicalReel) {
+        // The clips already there keep the order the user gave them.
+        const added = grid.rounds.filter(r => r.usable && !r.on).map(r => r.c);
+        this.setPickedRounds(x, [...this.chosenIn(x), ...added.map(c => c.round)]);
+        this.reel.items = this.addHighlights(this.reel.items, added, this.reel.reordered);
+        this.nameReel();
+        return;
+      }
+      // In the other modes PovForge's own choice is every round with events.
+      this.setPickedRounds(x, which === 'none' ? [] : null);
+      this.recompute([x.path]);
+    },
+    // One grid of rounds per match, like the whole-match page.
+    get reelGrids() {
+      if (this.reel.content === 'coop') return [];
+      const inReel = new Set(this.reel.items.map(i => i.key)), byPath = new Map();
+      for (const c of this.allCandidates) {
+        if (!byPath.has(c.path)) byPath.set(c.path, new Map());
+        byPath.get(c.path).set(c.round, c);
+      }
+      return this.reel.sources.filter(x => byPath.has(x.path)).map(x => {
+        const found = byPath.get(x.path), player = this.playerIn(x.info, this.srcPlayerId(x));
+        const rounds = Array.from({length: Math.max(x.info?.rounds || 0, ...found.keys())}, (_, i) => {
+          const all = found.get(i + 1), c = all && this.filteredCandidate(all);
+          // The marks are the player's own kills and death, whatever the filters keep.
+          const k = !all ? 0 : all.mode !== 'duel' ? all.k : x.info.duels.filter(e =>
+            e.round === i + 1 && e.attacker === all.steamid && e.victim === all.opponent).length;
+          return {round: i + 1, c, k, died: !!player.rounds_died?.[i], usable: !!c && this.canRecord(c), on: !!c && inReel.has(c.key)};
+        });
+        // Two matches can share the map and the player: the file name and score tell them apart.
+        const detail = [player.name, this.reel.sources.length > 1 && this.sourceSub(x)].filter(Boolean).join(' · ');
+        return {path: x.path, source: x, detail, rounds, byHand: !!this.pickedRounds(x),
+          usable: rounds.filter(r => r.usable).map(r => r.round), count: rounds.filter(r => r.on).length};
+      });
+    },
+    reelRoundTitle(r) {
+      if (!r.usable) return this.t(this.weaponSelectionEmpty || (r.c && this.killFiltered) ? 'roundFiltered' : 'roundNoEvents', {r: r.round});
+      if (r.c.mode === 'duel') return this.t('roundN', {r: r.round}) + ' · ' + this.tagOf(r.c);
+      return this.t('roundTip', {r: r.round, k: r.k, d: r.died ? this.t('roundTipDied') : ''});
     },
     addReelItem(c) {
+      this.notePick(c, true);
       const items = this.reel.items;
-      if (this.chronologicalReel) { items.push(c); this.sortReelItems(items); return; }
-      this.reel.items = this.addHighlights(items, [c], this.reel.reordered);
+      if (this.chronologicalReel) { items.push(c); this.sortReelItems(items); }
+      else this.reel.items = this.addHighlights(items, [c], this.reel.reordered);
+      this.nameReel();
     },
-    removeReelItem(i) { this.reel.items.splice(i, 1); },
+    removeReelItem(i) {
+      if (this.reel.items[i]) this.notePick(this.reel.items[i], false);
+      this.reel.items.splice(i, 1);
+      this.nameReel();
+    },
     moveReelItem(i, d) {
       if (this.chronologicalReel) return;
       const j = i + d, items = this.reel.items;
