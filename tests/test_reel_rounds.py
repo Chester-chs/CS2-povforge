@@ -130,6 +130,20 @@ def test_a_kill_after_the_players_death_is_not_offered_as_a_highlight():
 
 
 @needs_node
+def test_a_state_poll_without_changes_does_not_plan_the_page_again():
+    run_node(r'''
+ let rules=list(app.cutRules);
+ app.get=async()=>({prefs:{},setup:{},job:{state:'idle'},queue:{items:[]},cut_rules:rules});
+ const before=app.cutRules;
+ await app.refresh();
+ assert.strictEqual(app.cutRules,before,'the same values keep the same object');
+ rules={...rules,event_gap:6};
+ await app.refresh();
+ assert.strictEqual(app.cutRules.event_gap,6);
+''')
+
+
+@needs_node
 def test_highlights_go_back_to_the_automatic_choice_and_keep_a_manual_order():
     run_node(r'''
  open('x.dem');app.setReelContent('kills');

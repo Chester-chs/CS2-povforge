@@ -2456,7 +2456,8 @@ document.addEventListener("alpine:init", () => {
       this.version = s.version; this.setup = s.setup; this.job = s.job;
       this.trayAvailable = s.tray_available === true;
       if (s.match_selection_limit) this.matchSelectionLimit = s.match_selection_limit;
-      if (s.cut_rules) this.cutRules = s.cut_rules;
+      // A new object with the same values would plan every clip on the page again.
+      if (s.cut_rules && JSON.stringify(s.cut_rules) !== JSON.stringify(this.cutRules)) this.cutRules = s.cut_rules;
       this.queue = s.queue; this.prefsNotice = s.prefs_notice || null; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
       const autoSeen = JSON.stringify((s.auto?.recent || []).map(r => [r.name, r.state, r.at]));
       if (this.auto && this.booted && autoSeen !== this.autoSeen) this.loadDemos();   // a download just arrived
