@@ -883,9 +883,9 @@ document.addEventListener("alpine:init", () => {
         new Set(this.reel.items.flatMap(i => [i.steamid, i.opponent, i.teammate]));
       const players = this.lookPlayers.map(p => p.steamid).filter(sid => !recorded || recorded.has(sid));
       const matching = this.prefs.player_look !== false;
-      const mine = Object.keys(this.ownDisplays).filter(sid => sid && players.includes(sid));
+      const mine = Object.keys(this.ownDisplays).filter(sid => players.includes(sid));
       const pros = matching ? players.filter(sid => !mine.includes(sid) && this.looks[sid]?.state === 'found') : [];
-      const display = mine.length || !matching ? this.ownDisplays[mine[0] || ''] : null;
+      const display = mine.length || !matching ? this.ownDisplays[mine[0] || 'pc'] : null;
       const own = display && {...display, fit: display.fit === 'native' ? 'native' : this.prefs.own_fit === 'pad' ? 'pad' : 'stretch'};
       const wide = own && Math.abs(own.frame[0] * 9 / (own.frame[1] * 16) - 1) < 0.01;
       const same = !!own && !pros.length && (!matching || mine.length === players.length || wide);

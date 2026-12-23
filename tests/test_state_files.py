@@ -190,6 +190,32 @@ def test_app_state_reports_reset_settings_and_the_page_shows_it(http_app, tmp_pa
 
 # --- automatic matchmaking ------------------------------------------------------
 
+def test_other_programs_can_read_the_app_state(http_app, tmp_path, monkeypatch):
+    # PowerShell, which also tries out every release, can't read an answer that contains an
+    # empty name or two names that differ only in upper and lower case.
+    monkeypatch.setenv("POVFORGE_STATE", str(tmp_path / "state"))
+    app, _, _, request = http_app
+    app.update = app.screen = None
+    app.prefs, app.job, app.setup = server.load_prefs(), server.Job(), server.Setup()
+    app.queue = server.Queue(app.job, app.prefs)
+    app.auto = SimpleNamespace(status=dict)
+
+    def names(pairs):
+        keys = [key for key, _ in pairs]
+        assert all(keys), keys
+        assert len({key.lower() for key in keys}) == len(keys), keys
+        return dict(pairs)
+
+    def unreadable():
+        raise OSError("Steam's files can't be read")
+    for accounts, known in ((lambda: ["76561198000000001"], ["76561198000000001", "pc"]), (unreadable, ["pc"])):
+        monkeypatch.setattr(server, "own_accounts", accounts)
+        status, body = request("/api/state")
+        assert status == 200
+        state = json.loads(body, object_pairs_hook=names)
+        assert state["version"] and list(state["own_displays"]) == known
+
+
 def test_failed_matchmaking_state_save_leaves_no_temporary_file(tmp_path, monkeypatch):
     store = tmp_path / "state"
     watcher = auto_mm.Watcher({"lang": "zh"}, store, inspect=lambda path: {}, queue=None,

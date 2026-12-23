@@ -23,6 +23,8 @@ Everyone is recorded with their own settings ("每个人都用自己的设置去
 - The kill counter and the scoreboard intro follow the game picture in videos that are not 16:9.
 - Crosshair codes in the format CS2 uses since 30 September 2026 (`CS` and 38 characters) are not read.
   The recording doesn't need them.
+- No empty names in `/api/state`: PowerShell then hands over the whole answer as text, which stopped the
+  first v1.0.6 release run in its smoke test. `own_displays` says "pc" for the PC itself.
 - Not checked with a real CS2 recording: any window other than the 1080p and 4:3 ones used before.
 
 ## New in v0.41.0 (2026-12-11)

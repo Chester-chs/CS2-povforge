@@ -215,7 +215,7 @@ def test_a_video_with_other_people_is_always_16_9(pc, tmp_path, monkeypatch):
 
 def test_unreadable_settings_keep_1080p(pc, tmp_path, monkeypatch):
     monkeypatch.setattr(hlae, '_steam_dir', lambda: None)
-    assert server.own_displays({}) == {ME: None, ALT: None, '': None}
+    assert server.own_displays({}) == {ME: None, ALT: None, 'pc': None}
     for look in (True, False):
         record = job(prefs_in(tmp_path, player_look=look), ME)
         assert (record.width, record.height) == recorded(record, ME)[0] == (1920, 1080)
@@ -333,7 +333,7 @@ def test_the_panel_says_what_will_be_recorded(workspace_site):  # noqa: F811
     def display(size, frame, fit='native', window=None):
         return {'size': size, 'window': window or size, 'frame': frame, 'fit': fit}
     mine = display([1280, 960], [1920, 1080], 'stretch')
-    state['own_displays'] = {'a': mine, '': mine}
+    state['own_displays'] = {'a': mine, 'pc': mine}
     state['looks'] = {'a': {'state': 'own'}}
     row = "document.querySelector('.fixed-resolution').closest('li').textContent"
     size = "document.querySelector('.fixed-resolution').textContent"

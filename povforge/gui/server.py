@@ -192,17 +192,18 @@ def own_accounts() -> list[str]:
 
 def own_displays(prefs: dict) -> dict:
     """How the user's own play is recorded: {steamid: own_video.layout plus their resolution as
-    "size"}, for every account on this PC (the last one first) and as "" for the PC itself.
-    None where CS2's settings can't be read."""
+    "size"}, for every account on this PC (the last one first) and as "pc" for the PC itself.
+    None where CS2's settings can't be read. This is also in the page's state, where an empty
+    name would keep PowerShell and others from reading any of it."""
     from .. import hlae, own_video
     try:
         accounts = own_accounts()
         steam, desktop = hlae._steam_dir(), screen_size()
         shape = own_video.screen_shape(desktop, panel_size())
     except Exception:
-        return {"": None}
+        return {"pc": None}
     out = {}
-    for sid in (*accounts, ""):
+    for sid in (*accounts, "pc"):
         size = own_video.played_size(steam, accounts, sid)
         out[sid] = {"size": size, **own_video.layout(size, shape, desktop, prefs.get("own_fit"))} if size else None
     return out
@@ -516,7 +517,7 @@ def task_sizes(prefs: dict, item: dict, looks: dict) -> dict:
     players = [sid for sid, _ in task_players(item) if sid not in looks]
     mine = [sid for sid in displays if sid in players]          # whatever their order in the task
     matching = prefs.get("player_look", True)
-    own = displays[mine[0] if mine else ""] if mine or not matching else None
+    own = displays[mine[0] if mine else "pc"] if mine or not matching else None
     frame = record_size(prefs)
     if own and not looks and (not matching or len(mine) == len(players)
                               or own_video.same_shape(own["frame"], own_video.WIDE)):
@@ -526,7 +527,7 @@ def task_sizes(prefs: dict, item: dict, looks: dict) -> dict:
     chosen = own_video.pictures(prefs.get("player_pictures"))
     # Also those who are not in the task's list: a clutch reel replays opponents in their own picture.
     windows = {sid: own_video.window_in(display, frame) for sid, display in displays.items()
-               if sid and display and sid not in looks}
+               if sid != "pc" and display and sid not in looks}
     windows |= {sid: own_video.picture_window(choice, frame) for sid, choice in chosen.items() if sid not in displays}
     return {"frame": frame, "everyone": None, "players": {sid: size for sid, size in windows.items() if size}}
 
@@ -2026,7 +2027,7 @@ def make_handler(app: App):
                     rows = item.get('reel') or [item] if item else []
                     job['players'] = [name for row in rows for key in ('name','teammate_name')
                                       for name in str(row.get(key) or '').split(' → ')]
-                    report = diagnostics.build(__version__,app.prefs,app.setup.status(),job,own_displays(app.prefs)[''])
+                    report = diagnostics.build(__version__,app.prefs,app.setup.status(),job,own_displays(app.prefs)['pc'])
                     path = diagnostics.write(folder,report)
                     return self._json({'path':str(path)})
                 if url.path == '/api/library/check':
