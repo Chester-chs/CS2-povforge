@@ -109,8 +109,8 @@ def test_restored_settings_do_not_replace_current_app_preferences(tmp_path,monke
     snapshot['items'][0]['settings'].update(minimap=False, show_enemies=True)
     store.write_text(json.dumps(snapshot), encoding='utf-8')
     captured={};original=server.write_job_config
-    def config(settings,videos,looks=None):
-        captured.update(settings);return original(settings,videos,looks)
+    def config(settings,videos,looks=None,sizes=None):
+        captured.update(settings);return original(settings,videos,looks,sizes)
     monkeypatch.setattr(server,'write_job_config',config)
     def fail(*a,**kw):raise OSError('isolated test: no game process')
     monkeypatch.setattr(server.subprocess,'Popen',fail)

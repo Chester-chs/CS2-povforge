@@ -79,6 +79,21 @@ def test_steam_accounts_and_replays_folder(tmp_path):
     assert auto_mm.replays_folder(exe) == Path('D:/SteamLibrary/steamapps/common/Counter-Strike Global Offensive/game/csgo/replays')
 
 
+def test_steam_accounts_unescapes_names_without_losing_later_users(tmp_path):
+    (tmp_path / 'config').mkdir()
+    (tmp_path / 'config' / 'loginusers.vdf').write_text(r'''"users"
+{
+  "76561198000000009" { "PersonaName" "Z \"Ace\" \\ // {队}\\\"" "Timestamp" "100" }
+  "76561198000000001" { "PersonaName" "Me\\" "MostRecent" "1" }
+  "76561198000000002" { "AccountName" "a\\b" }
+}''', encoding='utf-8')
+    assert auto_mm.steam_accounts(tmp_path) == [
+        {'steamid': ME, 'name': 'Me\\', 'recent': True},
+        {'steamid': '76561198000000009', 'name': 'Z "Ace" \\ // {队}\\"', 'recent': False},
+        {'steamid': '76561198000000002', 'name': 'a\\b', 'recent': False},
+    ]
+
+
 def test_round_choice_matches_the_editor():
     player = info('x')['teams'][0]['players'][0]
     assert auto_mm.plan_rounds(player, 'kills') == [2, 1, 4], 'clutch and 3k+ rounds, best last'

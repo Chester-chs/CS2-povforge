@@ -217,6 +217,26 @@ def test_the_folder_shown_follows_the_matches_that_still_have_rounds():
 ''')
 
 
+@needs_node
+def test_the_size_shown_counts_only_players_with_a_round():
+    run_node(r'''
+ open('x.dem','y.dem');app.reel.mode='each';app.reel.sources[1].steamid='b';app.reelOpen=true;app.libraryOpen=false;
+ app.ownDisplays={a:{size:[2560,1440],window:[2560,1440],frame:[2560,1440],fit:'native'}};
+ app.looks={a:{state:'own'},b:{state:'found'}};
+ app.setReelContent('kill_events');
+ assert.deepStrictEqual(rounds('y.dem'),[2]);
+ assert.deepStrictEqual([list(app.videoPlan.frame),app.outputSize],[[1920,1080],'1080P'],'a pro is in the video');
+ // Nothing of the pro's match is chosen, so the video is only the user's.
+ app.reel.sources[1].info={...match(),teams:[{players:[a]},{players:[{...b,rounds_k:[0,0,0,0,0],rounds_event_k:[0,0,0,0,0]}]}]};
+ app.recompute(['y.dem']);
+ assert.deepStrictEqual(rounds('y.dem'),[]);
+ assert.deepStrictEqual([list(app.videoPlan.frame),app.outputSize],[[2560,1440],'2560×1440']);
+ // A duel records both sides.
+ app.reel.sources=app.reel.sources.slice(0,1);app.reel.sources[0].opponent='b';app.setReelContent('duel');
+ assert.deepStrictEqual(list(app.videoPlan.frame),[1920,1080]);
+''')
+
+
 @pytest.mark.skipif(cdp.find_browser() is None, reason='Chromium required')
 def test_the_reel_page_records_only_the_round_clicked(workspace_site):
     url, state = workspace_site
@@ -247,7 +267,9 @@ def test_the_reel_page_records_only_the_round_clicked(workspace_site):
             page.evaluate("document.querySelectorAll('.reel-grid .round')[3].click()")
             assert page.wait_for(pressed + "==='false,false,false,true'", 4)
             assert page.evaluate("document.querySelectorAll('.reel-list .idx').length") == 1
-            # Keyboard focus stays on the round through clicks and the page's state polls.
+            # Keyboard focus stays on the round through clicks and the page's state polls. On a
+            # busy PC the page that was just opened doesn't take focus right away.
+            assert page.wait_for("(b=>{b.focus();return document.activeElement===b})(document.querySelectorAll('.reel-grid .round')[3])", 8)
             assert page.evaluate("""(async()=>{const b=document.querySelectorAll('.reel-grid .round')[3];b.focus();
                 app.cutRules={...app.cutRules};await app.refresh();b.click();await Alpine.nextTick();b.click();await Alpine.nextTick();
                 return document.activeElement===b && b.isConnected})()""", await_promise=True)

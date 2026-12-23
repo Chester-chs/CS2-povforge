@@ -60,6 +60,20 @@ def pending() -> bool:
     return _manifest().exists()
 
 
+def original(path: Path) -> Path:
+    """Where the player's own version of a settings file is right now: its copy while a
+    recording has the game's files, otherwise the file itself."""
+    if pending():
+        try:
+            for entry in _read_manifest()["files"]:
+                copy = guard_dir() / "files" / entry["backup"]
+                if Path(entry["path"]) == Path(path) and copy.is_file():
+                    return copy
+        except RuntimeError:
+            pass
+    return Path(path)
+
+
 def owned_by(pid: int) -> bool:
     """Only a matching recording child may force-close CS2 for this backup."""
     if type(pid) is not int or pid <= 0:

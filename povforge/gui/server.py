@@ -69,8 +69,10 @@ def _toml_str(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)  # a JSON string is a valid TOML basic string
 
 
-def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None = None) -> Path:
-    """povforge.toml for one run, from the app's switches; ``videos`` = folder for the finished video."""
+def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None = None,
+                     sizes: dict | None = None) -> Path:
+    """povforge.toml for one run, from the app's switches; ``videos`` = folder for the finished video.
+    ``sizes`` (see ``task_sizes``) = the video's size and the CS2 windows of players not in ``looks``."""
     lines = ["[output]", f"dir = {_toml_str(prefs['output'])}"]
     if videos is not None:
         videos.mkdir(parents=True, exist_ok=True)
@@ -80,10 +82,13 @@ def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None
              "[intro]", f"enabled = {str(bool(prefs['intro'])).lower()}", "",
              "[highlights]", "enabled = false", "",      # highlights are made as a reel now
              "[upload]", f"enabled = {str(bool(prefs.get('upload', True))).lower()}"]
-    w, h = record_size(prefs)
+    w, h = sizes["frame"] if sizes else record_size(prefs)
     lines += ["", "[record]", f"width = {w}", f"height = {h}", f"fps = {record_fps(prefs)}",
               'video_options = "-c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 12"',
               f"player_look = {str(bool(prefs.get('player_look', True))).lower()}"]
+    window = lambda size: [f"game_width = {size[0]}", f"game_height = {size[1]}", f"fit = {_toml_str(size[2])}"]  # noqa: E731
+    if sizes and sizes["everyone"]:
+        lines += window(sizes["everyone"])
     from .. import pro_settings
     lines += ["", "[record.look_urls]"]
     for sid, url in (prefs.get("player_look_urls") or {}).items():
@@ -99,6 +104,9 @@ def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None
                   f"game_width = {int(game[0]) if game else 0}", f"game_height = {int(game[1]) if game else 0}",
                   f"fit = {_toml_str(look.get('fit') if look.get('fit') in ('stretch', 'pad') else 'stretch')}",
                   "commands = [" + ", ".join(_toml_str(str(c)) for c in look.get("commands", [])[:80]) + "]"]
+    for sid, size in (sizes or {}).get("players", {}).items():
+        if re.fullmatch(r"\d{1,20}", sid) and sid not in (looks or {}):
+            lines += ["", f'[record.looks."{sid}"]', "picture_only = true", *window(size), "commands = []"]
     lines += ["", "[compose]", "crf = 15", 'preset = "medium"', ""]
     f = app_dir() / "last-run.toml"
     app_dir().mkdir(parents=True, exist_ok=True)
@@ -150,8 +158,54 @@ def fitting_sizes(screen: tuple[int, int] | None) -> list[str]:
 
 
 def record_size(prefs: dict, screen: tuple[int, int] | None = None) -> tuple[int, int]:
-    """The app always outputs 1080p, including after loading older preferences."""
+    """1080p, including after loading older preferences. Videos of the user's own play
+    follow their CS2 resolution instead (``task_sizes``)."""
     return SIZES["1080"]
+
+
+def panel_size() -> tuple[int, int] | None:
+    """The main screen's physical width and height in millimetres, or None if unknown."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user, gdi = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+        user.GetDC.argtypes, user.GetDC.restype = [wintypes.HWND], wintypes.HDC
+        user.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+        gdi.GetDeviceCaps.argtypes = [wintypes.HDC, ctypes.c_int]
+        dc = user.GetDC(None)
+        try:
+            size = gdi.GetDeviceCaps(dc, 4), gdi.GetDeviceCaps(dc, 6)       # HORZSIZE, VERTSIZE
+        finally:
+            user.ReleaseDC(None, dc)
+        return size if min(size) > 0 else None
+    except Exception:
+        return None
+
+
+def own_accounts() -> list[str]:
+    """The Steam accounts used on this PC, the last one first."""
+    from .. import auto_mm
+    return [a["steamid"] for a in auto_mm.detect_accounts()]
+
+
+def own_displays(prefs: dict) -> dict:
+    """How the user's own play is recorded: {steamid: own_video.layout plus their resolution as
+    "size"}, for every account on this PC (the last one first) and as "" for the PC itself.
+    None where CS2's settings can't be read."""
+    from .. import hlae, own_video
+    try:
+        accounts = own_accounts()
+        steam, desktop = hlae._steam_dir(), screen_size()
+        shape = own_video.screen_shape(desktop, panel_size())
+    except Exception:
+        return {"": None}
+    out = {}
+    for sid in (*accounts, ""):
+        size = own_video.played_size(steam, accounts, sid)
+        out[sid] = {"size": size, **own_video.layout(size, shape, desktop, prefs.get("own_fit"))} if size else None
+    return out
 
 
 # --- a folder per player ----------------------------------------------------------
@@ -377,14 +431,21 @@ def _write_looks(data: dict) -> None:
 
 
 def player_look(prefs: dict, steamid: str, name: str, *, refresh: bool = False, lookup=None) -> dict:
-    """A player's recording look: found on prosettings.net, missing, or turned off.
-    Cached for a week (failures for half a day) so recording rarely waits on the network."""
+    """Whose settings record this player: "own" (the user), "found" (a pro's, from prosettings.net),
+    or the player's own as far as the demo has them: "off" (the user said they are not this pro),
+    "missing" or "error". Cached for a week (failures for half a day) so recording rarely waits
+    on the network."""
     from .. import pro_settings
     sid = str(steamid)
-    choice = (prefs.get("player_look_urls") or {}).get(sid, "")
     base = {"steamid": sid, "name": name}
+    if sid in own_accounts():
+        return {**base, "state": "own"}            # the user: never looked up, whatever was entered before
+    choice = (prefs.get("player_look_urls") or {}).get(sid, "")
     if choice == "off":
         return {**base, "state": "off"}
+    if not pro_settings.valid_url(choice):
+        # A SteamID survives nickname changes; anyone else is found by the name in the demo.
+        choice = pro_settings.known_players().get(sid, {}).get("source", "")
     url = choice if pro_settings.valid_url(choice) else pro_settings.page_url(name)
     if not url:
         return {**base, "state": "missing", "url": ""}
@@ -440,6 +501,34 @@ def task_looks(prefs: dict, item: dict, lookup=None) -> dict:
         if entry.get("state") == "found":
             looks[sid] = entry
     return looks
+
+
+def task_sizes(prefs: dict, item: dict, looks: dict) -> dict:
+    """The size of a task's video and the CS2 window of everyone without published settings:
+    {"frame", "everyone", "players": {steamid: window}}; a window is (width, height, fit),
+    None or absent when it is simply the frame.
+
+    The user is recorded at their own resolution, which also decides the video's size when
+    no pro is in it. A demo doesn't say what other players use, so they get 16:9 or what the
+    user chose for them, and a video with several people is always 16:9."""
+    from .. import own_video
+    displays = own_displays(prefs)
+    players = [sid for sid, _ in task_players(item) if sid not in looks]
+    mine = [sid for sid in displays if sid in players]          # whatever their order in the task
+    matching = prefs.get("player_look", True)
+    own = displays[mine[0] if mine else ""] if mine or not matching else None
+    frame = record_size(prefs)
+    if own and not looks and (not matching or len(mine) == len(players)
+                              or own_video.same_shape(own["frame"], own_video.WIDE)):
+        frame = own["frame"]
+    if not matching:                    # everyone is recorded with this PC's settings
+        return {"frame": frame, "everyone": own_video.window_in(own, frame) if own else None, "players": {}}
+    chosen = own_video.pictures(prefs.get("player_pictures"))
+    # Also those who are not in the task's list: a clutch reel replays opponents in their own picture.
+    windows = {sid: own_video.window_in(display, frame) for sid, display in displays.items()
+               if sid and display and sid not in looks}
+    windows |= {sid: own_video.picture_window(choice, frame) for sid, choice in chosen.items() if sid not in displays}
+    return {"frame": frame, "everyone": None, "players": {sid: size for sid, size in windows.items() if size}}
 
 
 def folder_size(path: Path, *, exclude: str | None = None) -> int:
@@ -874,6 +963,7 @@ class Job:
         self.kind = "match"          # match | reel
         self.continuous_match = False
         self.trial = False
+        self.frame: tuple[int, int] | None = None      # the finished video's size
         self.sample = {}
         self.source = (0, 0)         # reel: which demo of how many
         self.started = 0.0
@@ -899,7 +989,7 @@ class Job:
                     "description": self.description, "title": self.title, "error": self.error,
                     "player": self.player, "demo": self.demo, "item": self.item, "kind": self.kind,
                     "trial": self.trial, "sample": self.sample, "continuous_match": self.continuous_match,
-                    "source": list(self.source),
+                    "source": list(self.source), "frame": list(self.frame) if self.frame else None,
                     "elapsed": time.time() - self.started if self.started else 0}
 
     def start(self, item: dict, prefs: dict) -> None:
@@ -935,7 +1025,10 @@ class Job:
         looks = task_looks(prefs, item)
         for sid, look in looks.items():
             self._take(f"Using {look.get('name') or sid}'s own settings from {look.get('url')}")
-        cfg = write_job_config(prefs, videos, looks)
+        sizes = task_sizes(prefs, item, looks)
+        self.frame = sizes["frame"]
+        self._take("Video size {}x{}".format(*self.frame))
+        cfg = write_job_config(prefs, videos, looks, sizes)
         if kind == "reel":
             spec = app_dir() / "reels" / f"reel-{item.get('id', 0)}.json"
             spec.parent.mkdir(parents=True, exist_ok=True)
@@ -1311,6 +1404,8 @@ class Queue:
             if snap["state"] == "cancelled":
                 self.paused = True       # stopping one recording pauses the rest
             completed = dict(item) if item is not None and not item.get('trial') and snap['state'] == 'done' else None
+            if completed and completed.get('_record_profile') and snap.get('frame'):
+                completed['_record_profile'] = {**completed['_record_profile'], 'frame': snap['frame']}
             self._save()
             if (completed and completed.get('result') and self.checker is not None
                     and completed.get('settings', {}).get('check_video', True)):
@@ -1705,6 +1800,7 @@ def make_handler(app: App):
                                        "setup": app.setup.status(), "job": app.job.snapshot(),
                                        "queue": app.queue.snapshot(), "auto": app.auto.status(),
                                        "screen": app.screen, "sizes": fitting_sizes(app.screen),
+                                       "own_displays": own_displays(app.prefs),
                                        "effects": {"defaults": effects.DEFAULTS, "presets": effects.PRESETS,
                                                    "transitions": list(effects.TRANSITIONS),
                                                    "grades": [g for g in effects.GRADES if g != "match"]}})
@@ -1920,12 +2016,17 @@ def make_handler(app: App):
                     job = app.job.snapshot()
                     # A selected historical task contributes only its bounded error,
                     # never the currently running task's unrelated log or identity.
-                    if type(b.get('id')) is int and b['id'] != job.get('item'):
-                        item = next((i for i in app.queue.snapshot()['items'] if i['id']==b['id']),None)
-                        if item is not None:
-                            job = {k:item.get(k,'') for k in ('state','kind','error')}
-                            job.update(player=item.get('name',''),lines=[])
-                    report = diagnostics.build(__version__,app.prefs,app.setup.status(),job)
+                    items = {i['id']: i for i in app.queue.snapshot()['items']}
+                    item = items.get(job.get('item'))
+                    if type(b.get('id')) is int and b['id'] != job.get('item') and b['id'] in items:
+                        item = items[b['id']]
+                        job = {k:item.get(k,'') for k in ('state','kind','error')}
+                        job.update(player=item.get('name',''),lines=[])
+                    # Everyone the task names is hidden, under every name they had in its demos.
+                    rows = item.get('reel') or [item] if item else []
+                    job['players'] = [name for row in rows for key in ('name','teammate_name')
+                                      for name in str(row.get(key) or '').split(' → ')]
+                    report = diagnostics.build(__version__,app.prefs,app.setup.status(),job,own_displays(app.prefs)[''])
                     path = diagnostics.write(folder,report)
                     return self._json({'path':str(path)})
                 if url.path == '/api/library/check':
@@ -1954,19 +2055,26 @@ def make_handler(app: App):
                     from . import window_chrome
                     return self._json({"applied": window_chrome.apply(getattr(app, "window", None), b["dark"])})
                 if url.path == "/api/player-look":
-                    from .. import pro_settings
+                    from .. import own_video, pro_settings
                     sid, name = str(b.get("steamid") or ""), str(b.get("name") or "")[:64]
                     if not re.fullmatch(r"\d{1,20}|[A-Za-z0-9_-]{1,64}", sid):
                         return self._json({"error": "invalid player"}, 400)
+                    choice, picture = str(b.get("url") or "").strip(), str(b.get("picture", ""))
+                    if choice not in ("", "auto", "off") and not pro_settings.valid_url(choice):
+                        return self._json({"error": "invalid url"}, 400)
+                    if picture not in ("", "16:9", *own_video.PICTURES):
+                        return self._json({"error": "invalid picture"}, 400)
                     urls = app.prefs.setdefault("player_look_urls", {})
+                    pictures = app.prefs.setdefault("player_pictures", {})
                     if "url" in b:
-                        choice = str(b.get("url") or "").strip()
-                        if choice in ("", "auto"):
-                            urls.pop(sid, None)
-                        elif choice == "off" or pro_settings.valid_url(choice):
+                        urls.pop(sid, None)
+                        if choice not in ("", "auto"):
                             urls[sid] = choice
-                        else:
-                            return self._json({"error": "invalid url"}, 400)
+                    if "picture" in b:
+                        pictures.pop(sid, None)
+                        if picture in own_video.PICTURES:
+                            pictures[sid] = picture
+                    if "url" in b or "picture" in b:
                         save_prefs(app.prefs)
                     return self._json({"look": player_look(app.prefs, sid, name, refresh=bool(b.get("refresh"))),
                                        "prefs": app.prefs})
@@ -2139,6 +2247,8 @@ def make_handler(app: App):
                         app.prefs["by_player"] = bool(b["by_player"])
                     if type(b.get("player_look")) is bool:
                         app.prefs["player_look"] = b["player_look"]
+                    if b.get("own_fit") in ("stretch", "pad"):
+                        app.prefs["own_fit"] = b["own_fit"]
                     if b.get("notes_seen") is True:       # can be acknowledged, not un-read
                         app.prefs["notes_seen"] = True
                     if type(b.get('check_video')) is bool:

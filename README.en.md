@@ -37,7 +37,7 @@ When upgrading from an older version, 1.0.2 updates the icon path for standard i
 - **Highlight reels** automatically select rounds with three or more kills or a won clutch across up to 20 matches. Add, remove and reorder rounds. Every selected round, including a manually added double kill, plays continuously from first to last kill, with at least 10 seconds of lead-in when available.
 - **Weapon and kill-type filters**: only AK kills, say, or only kills through smoke, no-scopes, wallbangs, while flashed, in the air or from long range.
 - **Clutches and duels**: two teammates closing out a round together, or every fight between two opponents.
-- **The player's own look**: their crosshair, resolution and aspect, and viewmodel; your CS2 settings come back afterwards.
+- **The player's own look**: everyone is recorded with their own crosshair and viewmodel, you at your CS2 resolution and pros with their published settings; your CS2 settings come back afterwards.
 - **Music**: music synced to the kills, the best fit from your own tracks, free music for commercial use found online, and lyrics on screen; when no lyrics can be found online, an AI on your PC listens to the song and writes them down.
 - **Matchmaking autopilot**: download a matchmaking replay in CS2, quit the game, and your video gets recorded.
 - **Video library**: every video in one place, playable by round and kill, to edit again or give an intro and music.

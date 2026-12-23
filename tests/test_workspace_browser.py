@@ -120,6 +120,8 @@ def workspace_site():
                 look = state.get('looks', {}).get(body['steamid']) or {'state': 'missing', 'url': ''}
                 if body.get('url') == 'off':
                     look = {'state': 'off'}
+                if 'picture' in body:
+                    state['prefs'].setdefault('player_pictures', {})[body['steamid']] = body['picture']
                 return self.respond({'look': {**look, 'steamid': body['steamid'], 'name': body.get('name', '')}, 'prefs': state['prefs']})
             if self.path == '/api/auto-mm':
                 state.setdefault('auto_posts', []).append(body)

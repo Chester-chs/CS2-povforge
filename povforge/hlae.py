@@ -59,7 +59,9 @@ class RecordSettings:
     # are then stretched or letterboxed to the video size.
     player_look: bool = False     # also use the player's own crosshair from the demo
     look_urls: dict = field(default_factory=dict)  # player-specific source override or "off"
-    looks: dict = field(default_factory=dict)   # steamid -> {game_width, game_height, fit, commands}
+    # steamid -> {game_width, game_height, fit, commands}; with "picture_only" no published
+    # settings were found, only the window is known.
+    looks: dict = field(default_factory=dict)
     game_width: int = 0           # 0 = same as width
     game_height: int = 0
     fit: str = "stretch"          # stretch | pad
@@ -687,6 +689,13 @@ def check_match_clip(job: Path, plan: Plan, path: Path, ffmpeg: str, fps: float)
     check_match_length(plan, probe(path, ffmpeg), start, fps)
 
 
+def time_limit(seconds: float, s: RecordSettings) -> float:
+    """After how long a recording counts as stuck. CS2 renders frame by frame, so a larger
+    picture or a higher frame rate needs longer than 1080p at 60 FPS."""
+    width, height = game_size(s)
+    return seconds * s.timeout_factor * max(1, width * height * s.fps / (1920 * 1080 * 60)) + 600
+
+
 def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
            *, extra_shots: list[dict] | None = None, shots_only: bool = False,
            movie: MovieSession | None = None) -> list[Path]:
@@ -924,7 +933,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             seconds = (sum(sg.duration_seconds(plan.tickrate) for sg in todo)
                        + sum((item["end"] - item["start"]) / plan.tickrate for item in shot_todo))
             count = len(todo) + len(shot_todo)
-            limit = seconds * s.timeout_factor + 600
+            limit = time_limit(seconds, s)
             if movie:
                 # Natural playback from the start of a long demo and real-time
                 # equipment pickups can take much longer than the recorded clip.

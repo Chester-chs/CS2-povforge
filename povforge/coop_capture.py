@@ -5,7 +5,7 @@ import hashlib
 import json
 import math
 import re
-from dataclasses import replace
+from dataclasses import asdict, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -15,31 +15,39 @@ from .model import Player
 from .movie_profile import private_video, video_values
 
 
-@lru_cache(maxsize=1)
-def _catalog() -> dict:
-    return json.loads(Path(__file__).with_name("player_profiles.json").read_text(encoding="utf-8"))
-
-
 def _lookup(settings, sid, name):
     # Share the app's source override, negative cache and last-good offline copy.
     from .gui.server import player_look
-    urls = dict(settings.look_urls)
-    if sid in _catalog():
-        urls.setdefault(sid, _catalog()[sid]["source"])  # A SteamID survives in-match nickname changes.
-    return player_look({"player_look_urls": urls}, sid, name)
+    return player_look({"player_look_urls": settings.look_urls}, sid, name)
+
+
+def _scaling(settings, size, fit):
+    """How a window of this size is brought to the size of the video."""
+    if size[0] * settings.height == size[1] * settings.width:
+        return "native"
+    return "stretched" if fit == "stretch" else "black_bars"
 
 
 def player_profile(settings, sid, name):
+    saved = settings.looks.get(sid, {})
+    # Without published settings: the window chosen for this player, else the one for everybody.
+    window = saved if saved.get("picture_only") else asdict(settings)
     default = (settings.width, settings.height, "native")
-    if not settings.player_look or settings.look_urls.get(sid) == "off":
+    if window["game_width"] and window["game_height"]:
+        size = bounded_size(int(window["game_width"]), int(window["game_height"]))
+        default = (*size, _scaling(settings, size, window["fit"]))
+    if not settings.player_look:
         return (*default, [], {})
-    reference = _catalog().get(sid, {})
-    custom = settings.look_urls.get(sid)
+    reference = pro_settings.known_players().get(sid, {})
+    custom = settings.look_urls.get(sid)        # their page, or "off": not this pro, so nothing published
     if custom and custom.rstrip("/") != reference.get("source", "").rstrip("/"):
         reference = {}
     reference_look = pro_settings.look(reference) if reference else {}
     live = _lookup(settings, sid, name)
-    saved = settings.looks.get(sid, {})
+    if live.get("state") == "own":
+        return (*default, ["cl_show_observer_crosshair 2"], {})     # the user, even when a known pro
+    if saved.get("picture_only") or custom == "off":
+        saved = {}
     found = live if live.get("state") == "found" else {}
     exact = saved.get("resolution") or found.get("resolution") or ""
     # Profiles saved with older app versions store the effective window instead.
@@ -51,9 +59,8 @@ def player_profile(settings, sid, name):
         w, h = map(int, match.groups())
         if 320 <= w <= 7680 and 240 <= h <= 4320:
             width, height = bounded_size(w, h)
-            fit = saved.get("fit") or found.get("fit") or reference_look.get("fit")
-            if width * settings.height != height * settings.width:
-                scale = "stretched" if fit == "stretch" else "black_bars"
+            scale = _scaling(settings, (width, height),
+                             saved.get("fit") or found.get("fit") or reference_look.get("fit"))
     elif not found and not saved and not reference:
         hlae._log(f"No published video settings for {name}; using {width}×{height} and the demo's observer view.")
     fields = {**reference.get("fields", {}), **found.get("not_applied", {}), **found.get("capture_fields", {})}
@@ -219,8 +226,7 @@ def record_shots(plan, job, settings, ffmpeg, shots):
         if sid not in profiles:
             profiles[sid] = player_profile(settings, sid, name)
         width, height, fit, commands, video = profiles[sid]
-        own = settings.player_look and settings.look_urls.get(sid) != "off"
-        look = commands + (views.get((sid, shot["start"]), []) if own else [])
+        look = commands + views.get((sid, shot["start"]), [])       # no views with matching off
         native = replace(settings, width=width, height=height, game_width=0, game_height=0,
                          window_mode="windowed", looks={}, look_urls={}, look_commands=look)
         # Each interval starts with a fresh playdemo. Rewinding after a round

@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 SETTINGS = ('output','record_res','record_fps','keyboard',
-            'intro','upload','by_player','player_folders','check_video','player_look','player_look_urls')
+            'intro','upload','by_player','player_folders','check_video','player_look','player_look_urls','player_pictures','own_fit')
 MAX_BYTES = 8*1024*1024
 MAX_ITEMS = 2000
 

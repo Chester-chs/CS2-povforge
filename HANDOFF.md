@@ -1,8 +1,29 @@
 # POVForge handoff
 
-Last updated 2026-12-11, for v0.41.0. "Start here" is current. "v0.27.0" below it
+Last updated 2026-12-23, for v1.0.6; v1.0.0 to v1.0.5 have no entry here (see `git log`). "Start here" is current. "v0.27.0" below it
 describes that version; v0.28.0 and v0.29.0 are the short lists just above "Not verified". Everything under "History" is older, newest first, and
 some of it has been superseded by later entries.
+
+## New in v1.0.6 (2026-12-23)
+
+Everyone is recorded with their own settings ("每个人都用自己的设置去录制集锦啥的，职业选手就用职业选手的，
+我的就用我的，其他人就用其他人自己的"). For the user's own videos this replaces the fixed 1080P of v0.15.7.
+
+- `server.player_look` says who somebody is and `server.task_sizes` how big the video and each CS2 window
+  are. `videoPlan` in app.js repeats `task_sizes` for the page: change both together.
+  - The user ("own": a Steam account that signed in on this PC): `own_video.py` reads the resolution from that
+    account's cs2_video.txt and never writes it. No lookup.
+  - Pros ("found"): prosettings.net and 1920x1080 as before. Footage made by v1.0.5 is still reused.
+  - Anyone else: CS2 itself draws the watched player's crosshair and viewmodel from the demo. Demos have no
+    resolution or aspect field (984 fields of a patch 14202 demo checked), so it is 16:9 unless the user
+    picks another shape (`player_pictures`).
+- `own_video.layout`: 16:9, or the shape of the screen itself, is the finished video 1:1. Anything else is
+  stretched to the screen's shape or gets bars (`own_fit`). The panel's millimetres count too, because the
+  desktop may be set to 4:3. A video with other people in it is always 16:9.
+- The kill counter and the scoreboard intro follow the game picture in videos that are not 16:9.
+- Crosshair codes in the format CS2 uses since 30 September 2026 (`CS` and 38 characters) are not read.
+  The recording doesn't need them.
+- Not checked with a real CS2 recording: any window other than the 1080p and 4:3 ones used before.
 
 ## New in v0.41.0 (2026-12-11)
 

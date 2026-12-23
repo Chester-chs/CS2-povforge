@@ -223,6 +223,21 @@ class Misc(unittest.TestCase):
         self.assertEqual(im.size, (1280, 720))
         self.assertEqual(pretty_map("de_cache"), "Cache")
 
+    def test_intro_card_keeps_narrow_scoreboards_and_long_headings_inside_frame(self):
+        from povforge.demo import PlayerStats, TeamStats
+        from povforge.intro import IntroInfo, render_card
+        player = PlayerStats("1", "Test", 36, 14, 10, 151.8, 55.6, 6)
+        info = IntroInfo("W" * 22 + " POV", "Mirage " * 14 + "\nMatch", "1",
+                         [TeamStats("Alpha", 13, [player]), TeamStats("Beta", 10, [])])
+        for height in (960, 1024):
+            with self.subTest(height=height):
+                pixels = np.asarray(render_card(info, (1280, height)))
+                ink = (pixels != pixels[0, 0]).any(axis=2)
+                self.assertFalse(ink[:, :8].any() or ink[:, -8:].any())
+                self.assertTrue(ink[:height // 4].any())
+                self.assertTrue(ink[height // 4:height * 3 // 8].any())
+                self.assertTrue(ink[height // 2, 30] and ink[height // 2, -30])
+
     def test_config_file(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "c.toml"

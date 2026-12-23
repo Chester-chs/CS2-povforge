@@ -29,7 +29,7 @@ Recording starts CS2 through HLAE with `-insecure`. Use this session only for de
 
 1. **Set up once, then open a demo.** Confirm your demo and output folders on first launch. Once configured and ready, the app opens the **Whole match** page directly. Search its match list or click **Add demo files** to choose local files. You can revisit preparation through **Settings → General & storage → Environment check**.
 2. **Choose a player.** Click their name in the scoreboard. Keep all rounds selected for a whole-match POV, or select one or two rounds for a short first try.
-3. **Choose the output.** Use **Record** for a POV video, or **Make a reel** for the modes below. Output is fixed at 1080P; choose the frame rate and optional overlays as needed.
+3. **Choose the output.** Use **Record** for a POV video, or **Make a reel** for the modes below. Videos of yourself use your CS2 resolution, videos of other people are 1080P; choose the frame rate and optional overlays as needed.
 4. **Start and wait.** POVForge launches CS2, seeks to the required rounds, records and composes the video. Avoid playing another game during recording.
 5. **Open the result.** Use the play or folder button. New installs save to `Videos/职业选手POV`, with every mode organized by player ID; change this under **Settings › Saving & folders**.
 
@@ -78,15 +78,33 @@ Good to know:
 
 ## Each player's own look
 
-On by default (Recording & saving → **Match each player’s look**). Each player is recorded as close to their own screen as possible:
+Everyone is recorded in their own picture:
 
-- **Crosshair:** the player's own crosshair from the demo.
-- **Resolution and aspect:** read from [prosettings.net](https://prosettings.net/). FalleN plays 1280×960 4:3 stretched, so the game is recorded in 4:3 (at 1440×1080 for sharpness) and stretched to the 1920×1080 video; black-bar setups keep their bars.
-- **Viewmodel, bob and HUD:** also from prosettings.net, e.g. `viewmodel_fov 60; viewmodel_offset_x 1; viewmodel_offset_y 1; viewmodel_offset_z -1`.
+| Who | Crosshair and viewmodel | Resolution |
+| --- | --- | --- |
+| You (a Steam account that signed in on this PC) | what you used in that match | your CS2 resolution |
+| A pro | what they used in that match | their public settings on [prosettings.net](https://prosettings.net/) |
+| Anyone else | what they used in that match | not in the demo: 16:9, or what you choose |
 
-They apply only while recording; your own CS2 settings are restored afterwards. After choosing a player, Recording & saving shows what was found and its source. If the wrong player or nobody was found, enter their page link, or use your own settings for that player. Lookups are kept on this PC for a week and the last copy is used offline.
+Crosshair and viewmodel come from the demo. Older demos may not hold the viewmodel; the weapon can then sit differently than it did in the match.
 
-In **Clutch teamwork**, the recorder opens a private configuration for each player. It captures at the known player resolution and applies the player's scaling when exporting to 1080p. Demo viewmodel data takes priority over public settings. Available graphics options are applied in that session. Unknown resolutions fall back to the output size. The demo does not contain the player's physical display calibration or refresh rate. To preserve weapon skins and stickers, the recorder plays through purchases and pickups before capturing a new take. Completed takes can be reused.
+**Recording yourself:** nothing is looked up and none of your settings are changed. The video looks like your screen:
+
+- 16:9 (such as 1920×1080 or 2560×1440), or the same shape as your monitor (a 16:10 laptop, an ultrawide): the video has exactly that resolution, without scaling. Higher resolutions take longer to record and use more storage.
+- 4:3 and other shapes: recorded at your resolution, then stretched to fill the screen's shape (1280×960 on a 16:9 monitor becomes 1920×1080). If you play with black bars, set Recording & saving → **How your game looks** to **Black bars**.
+- The resolution is read from your CS2 video settings, which are never changed. If it is larger than the desktop or 4K, it is scaled down; if it can't be read, 1920×1080 is used.
+
+**Recording a pro:** resolution, aspect, bob and HUD are read from prosettings.net. FalleN plays 1280×960 4:3 stretched, so the game is recorded in 4:3 (at 1440×1080 for sharpness) and stretched to the 1920×1080 video; black-bar setups keep their bars. Lookups are kept on this PC for a week and the last copy is used offline.
+
+After choosing a player, Recording & saving shows what was found and its source. If nobody was found, enter their page link. If an ordinary player only shares a pro's nickname, click **Not this pro** and they are recorded in their own picture.
+
+**Recording anyone else:** demos do not hold resolutions. If you know the shape they play in, choose 4:3 or 16:10, stretched or with black bars, under **Their picture**. The choice is remembered by SteamID.
+
+**Several people in one video:** everyone keeps their own picture and the video is 16:9. Without a pro it has the size of your own videos if those are 16:9, otherwise it is 1920×1080. An opponent's replay inside a reel shows their own crosshair and viewmodel in the same shape as the main player; in Clutch teamwork opponents keep their own picture too.
+
+Turn off Recording & saving → **Match each player’s look** to look nobody up and record everyone at your CS2 resolution. All of this applies only while recording; your own CS2 settings are restored afterwards.
+
+In **Clutch teamwork**, the recorder opens a private configuration for each player. The resolution rules are the same, and available graphics options are applied in that session. The demo does not contain the player's physical display calibration or refresh rate. To preserve weapon skins and stickers, the recorder plays through purchases and pickups before capturing a new take. Completed takes can be reused.
 
 ## Before recording and your video library
 
@@ -182,7 +200,7 @@ Opponent replays soften the white flash when a player is blinded. The timing of 
 
 ## Video options
 
-- **Fixed 1080P output, with 24, 30, 60, 120, 144 or 240 FPS selectable from a menu.** Higher frame rates require more processing time and disk space. The game's HUD is kept and demo playback controls are hidden. Choose where finished videos are saved; by default a folder named after the player's in-game ID is created on first use and reused later.
+- **Videos of yourself follow your CS2 resolution, videos of other people are 1080P; 24, 30, 60, 120, 144 or 240 FPS selectable from a menu.** Higher frame rates require more processing time and disk space. The game's HUD is kept and demo playback controls are hidden. Choose where finished videos are saved; by default a folder named after the player's in-game ID is created on first use and reused later.
 - **Whole-match overlays:** optional keyboard/mouse display, intro and round chapters. Keyboard information depends on the demo's data. FACEIT demos with a recognizable match ID can use a match-room intro; other demos can use a scoreboard.
 - **Highlight editing:** transitions, grading, slow motion, kill effects, titles and background music. Cinema bars fit the game picture and its radar inside the frame.
 - **Reference effects:** import a local video or supported Bilibili/YouTube link, preview it, select up to 60 seconds and describe one effect. Review the proposal before applying it. Supported effects are template approximations; object-tracked effects such as a ring around a moving knife are not supported. Use a local file if a site blocks downloading.

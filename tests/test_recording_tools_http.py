@@ -49,7 +49,9 @@ def test_diagnostics_export_cancel_and_untrusted_path(http_app,monkeypatch,tmp_p
     from povforge.gui import server
     app,_,authority,request=http_app
     app.setup=SimpleNamespace(status=lambda:{'ffmpeg':'private'})
-    app.job=SimpleNamespace(snapshot=lambda:{'state':'error','error':'api_key=secret','lines':[]})
+    app.job=SimpleNamespace(snapshot=lambda:{'state':'error','error':'api_key=secret','lines':['Bert: first round'],'item':2})
+    reel={'id':2,'kind':'reel','name':'Two players','reel':[{'steamid':'1','name':'Anna'},{'steamid':'2','name':'Rob'},{'steamid':'2','name':'Bert'}]}
+    app.queue=SimpleNamespace(snapshot=lambda:{'items':[reel,{**reel,'id':1,'state':'error','error':'Anna has no round'}]})
     headers=authorize(authority,request)
     monkeypatch.setattr(server,'pick_folder',lambda p:None)
     assert request('/api/diagnostics/export','POST',headers,'{}')==(200,b'{"cancelled": true}')
@@ -58,7 +60,13 @@ def test_diagnostics_export_cancel_and_untrusted_path(http_app,monkeypatch,tmp_p
     status,data=request('/api/diagnostics/export','POST',headers,json.dumps({'path':str(tmp_path/'injected')}))
     assert status==200 and len(list(destination.glob('*.json')))==1
     assert not (tmp_path/'injected').exists()
-    assert 'api_key' not in next(destination.glob('*.json')).read_text()
+    report,=destination.glob('*.json')
+    text=report.read_text()
+    assert 'api_key' not in text and 'Bert' not in text and 'first round' in text
+    report.unlink()
+    assert request('/api/diagnostics/export','POST',headers,json.dumps({'id':1}))[0]==200
+    text=next(destination.glob('*.json')).read_text()
+    assert 'Anna' not in text and 'has no round' in text and 'first round' not in text
     assert request('/api/diagnostics/export','POST',{},'{}')[0]==403
 
 

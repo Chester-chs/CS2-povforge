@@ -1143,8 +1143,14 @@
         <details class="profile-create"><summary x-text="lang==='zh'?'保存当前配置':'Save current options'"></summary><label for="profile-name" class="hint" x-text="lang==='zh'?'预设名称（同名会覆盖）':'Preset name (replaces the same name)'"></label><div><input id="profile-name" class="input" maxlength="40" x-model="profileName" :placeholder="lang==='zh'?'例如：AWP 120 帧':'e.g. AWP 120 FPS'"><button class="btn profile-save" :disabled="profileBusy || !profileName.trim() || (reelOpen && weaponSelectionEmpty)" @click="saveRecordingProfile()" x-text="lang==='zh'?'保存':'Save'"></button></div></details>
       </li>
       <li class="row">
-        <span class="row-main"><b x-text="t('recRes')"></b><small x-text="t('recResHelp')"></small></span>
-        <span class="fixed-resolution">1080P</span>
+        <span class="row-main"><b x-text="t('recRes')"></b><small x-text="outputHelp"></small></span>
+        <span class="fixed-resolution" x-text="outputSize">1080P</span>
+      </li>
+      <li class="row own-fit" x-show="videoPlan.own && videoPlan.own.fit !== 'native'">
+        <label class="row-main" for="own-fit"><b x-text="t('ownFit')"></b><small x-text="t('ownFitHelp', {size: (videoPlan.own?.size || []).join('×')})"></small></label>
+        <select id="own-fit" class="select" :value="prefs.own_fit || 'stretch'" @change="prefs.own_fit = $event.target.value; savePrefs()">
+          <option value="stretch" x-text="t('ownFitStretch')"></option><option value="pad" x-text="t('ownFitPad')"></option>
+        </select>
       </li>
       <li class="row">
         <label class="row-main" for="record-fps"><b x-text="t('recFps')"></b><small x-text="t('recFpsHelp')"></small></label>
@@ -1174,7 +1180,7 @@
           <small x-text="lang==='zh'?'这条集锦包含多位选手，合成一个视频后统一放在这里。':'This reel combines several players into one video, saved here.'"></small></span>
       </li>
       <li class="row player-look-switch">
-        <label class="row-main" for="player-look"><b x-text="lang==='zh'?'画面按选手配置':'Match each player’s look'"></b><small x-text="lang==='zh'?'准星用 demo 里选手自己的；分辨率比例（如 4:3 拉伸）、持枪视角和 HUD 取自 prosettings.net。只在录制时生效，录完恢复你的设置。':'Crosshair from the demo; resolution/aspect (e.g. 4:3 stretched), viewmodel and HUD from prosettings.net. Applied only while recording; your settings are restored.'"></small></label>
+        <label class="row-main" for="player-look"><b x-text="lang==='zh'?'画面按选手配置':'Match each player’s look'"></b><small x-text="lang==='zh'?'每个人都用自己的：你用你的 CS2 分辨率，职业选手用 prosettings.net 的公开设置，其他人用 demo 里记录的准星和持枪视角。关掉后，所有人都按你的 CS2 分辨率录制。':'Everyone in their own look: you at your CS2 resolution, pros with their published settings from prosettings.net, others with the crosshair and viewmodel stored in the demo. When off, everyone is recorded at your CS2 resolution.'"></small></label>
         <span class="liquid-track"><input type="checkbox" class="switch" id="player-look" :checked="prefs.player_look !== false" @change="prefs.player_look = $event.target.checked; savePrefs()"></span>
       </li>
       <template x-for="p in (prefs.player_look !== false ? lookPlayers : [])" :key="'look-' + p.steamid">
@@ -1182,11 +1188,17 @@
           <span class="row-main"><b x-text="(lang==='zh'?'画面 · ':'Look · ') + p.name"></b><small x-text="lookSummary(looks[p.steamid])"></small>
             <span class="look-actions">
               <button class="link small" x-show="looks[p.steamid]?.url && looks[p.steamid]?.state !== 'off'" @click="openUrl(looks[p.steamid].url)" x-text="lang==='zh'?'查看来源':'Source'"></button>
-              <button class="link small" x-show="looks[p.steamid]?.state !== 'off'" :disabled="lookBusy[p.steamid]" @click="loadLook(p.steamid, p.name, {refresh: true})" x-text="lookBusy[p.steamid] ? (lang==='zh'?'刷新中…':'Refreshing…') : (lang==='zh'?'刷新':'Refresh')"></button>
-              <button class="link small" x-show="looks[p.steamid]?.state !== 'off'" @click="loadLook(p.steamid, p.name, {url: 'off'})" x-text="lang==='zh'?'这位选手用我的设置':'Use my settings'"></button>
-              <button class="link small" x-show="looks[p.steamid]?.state === 'off' || prefs.player_look_urls?.[p.steamid]" @click="loadLook(p.steamid, p.name, {url: 'auto'})" x-text="lang==='zh'?'恢复自动查找':'Look up automatically'"></button>
+              <button class="link small" x-show="!['off','own'].includes(looks[p.steamid]?.state)" :disabled="lookBusy[p.steamid]" @click="loadLook(p.steamid, p.name, {refresh: true})" x-text="lookBusy[p.steamid] ? (lang==='zh'?'刷新中…':'Refreshing…') : (lang==='zh'?'刷新':'Refresh')"></button>
+              <button class="link small" x-show="looks[p.steamid]?.state === 'found'" @click="loadLook(p.steamid, p.name, {url: 'off'})" x-text="lang==='zh'?'不是这位职业选手':'Not this pro'"></button>
+              <button class="link small" x-show="looks[p.steamid]?.state !== 'own' && (looks[p.steamid]?.state === 'off' || prefs.player_look_urls?.[p.steamid])" @click="loadLook(p.steamid, p.name, {url: 'auto'})" x-text="lang==='zh'?'恢复自动查找':'Look up automatically'"></button>
             </span>
-            <details class="look-url"><summary x-text="lang==='zh'?'找错人或没找到？填写选手页面链接':'Wrong or missing? Enter the player page link'"></summary>
+            <label class="look-picture" x-show="['off','missing','error'].includes(looks[p.steamid]?.state)"><span x-text="t('theirPicture')"></span>
+              <select class="select" :value="prefs.player_pictures?.[p.steamid] || '16:9'" :disabled="lookBusy[p.steamid]" @change="loadLook(p.steamid, p.name, {picture: $event.target.value})">
+                <option value="16:9" x-text="t('pictureWide')"></option>
+                <option value="4:3-stretch" x-text="t('pictureStretch', {shape: '4:3'})"></option><option value="4:3-pad" x-text="t('picturePad', {shape: '4:3'})"></option>
+                <option value="16:10-stretch" x-text="t('pictureStretch', {shape: '16:10'})"></option><option value="16:10-pad" x-text="t('picturePad', {shape: '16:10'})"></option>
+              </select></label>
+            <details class="look-url" x-show="looks[p.steamid]?.state !== 'own'"><summary x-text="lang==='zh'?'找错人或没找到？填写选手页面链接':'Wrong or missing? Enter the player page link'"></summary>
               <div><input class="input" x-model="lookUrlDraft[p.steamid]" placeholder="https://prosettings.net/players/fallen/"><button class="btn small" @click="loadLook(p.steamid, p.name, {url: (lookUrlDraft[p.steamid] || '').trim(), refresh: true})" x-text="lang==='zh'?'使用':'Use'"></button></div>
             </details>
           </span>

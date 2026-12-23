@@ -16,7 +16,12 @@ def test_profile_precedence_and_explicit_opt_out(monkeypatch):
     assert (width, height, scaling) == (1280, 960, "stretched")
     assert video["msaa_samples"] == 8 and "cl_show_observer_crosshair 2" in commands
     settings.look_urls = {sid: "off"}
-    assert coop_capture.player_profile(settings, sid, "alias") == (1920, 1080, "native", [], {})
+    # Not this pro after all: nothing published, but still their own crosshair.
+    own_look = (1920, 1080, "native", ["cl_show_observer_crosshair 2"], {})
+    assert coop_capture.player_profile(settings, sid, "alias") == own_look
+    settings.looks = {sid: {"game_width": 1440, "game_height": 1080, "fit": "pad", "commands": ["hud_scaling 0.9"]}}
+    assert coop_capture.player_profile(settings, sid, "alias") == own_look
+    settings.looks = {}
     settings.look_urls = {sid: "https://prosettings.net/players/example/"}
     assert coop_capture.player_profile(settings, sid, "alias")[0:3] == (1920, 1080, "native")
     settings.looks = {sid: {"game_width": 1440, "game_height": 1080, "fit": "pad", "commands": ["hud_scaling 0.9", "quit 1"]}}
@@ -103,7 +108,8 @@ def test_each_player_and_rewind_has_an_isolated_native_capture(tmp_path, monkeyp
     demo.touch()
     monkeypatch.setattr(hlae, "_steam_dir", lambda: steam)
     monkeypatch.setattr(coop_capture, "_lookup", lambda *args: {"state": "missing"})
-    monkeypatch.setattr(coop_capture, "_demo_materials", lambda *args: ({"body": ((100,), None)}, {}))
+    views = {("76561198074762801", 120): ["viewmodel_fov 61"], ("92", 120): ["viewmodel_fov 62"]}
+    monkeypatch.setattr(coop_capture, "_demo_materials", lambda *args: ({"body": ((100,), None)}, views))
     calls = []
     def record(plan, job, settings, ffmpeg, *, extra_shots, shots_only, movie):
         shot, = extra_shots
@@ -122,11 +128,13 @@ def test_each_player_and_rewind_has_an_isolated_native_capture(tmp_path, monkeyp
     monkeypatch.setattr(coop_capture, "probe", lambda *a: type("Info", (), {
         "width": calls[-1][0].width, "height": calls[-1][0].height, "frames": 94, "fps": 120})())
     plan = Plan(str(demo), "de_mirage", 64, Player("76561198074762801", "example"))
-    settings = hlae.RecordSettings(fps=120, player_look=True)
+    settings = hlae.RecordSettings(fps=120, player_look=True, look_urls={"92": "off"})
     shots = [dict(id="body", steamid=plan.player.steamid, cam="pov", player="example", start=120,end=160),
              dict(id="enemy",steamid="92",cam="pov",player="other",start=120,end=160,death=150)]
     result = coop_capture.record_shots(plan, tmp_path / "takes", settings, "ffmpeg", shots)
     assert len(calls) == 2 and all(c[0].fps == 120 for c in calls)
+    # Everyone's own view from the demo, also who is not the pro of that name.
+    assert "viewmodel_fov 61" in calls[0][0].look_commands and "viewmodel_fov 62" in calls[1][0].look_commands
     assert calls[0][1].folder != calls[1][1].folder and list(calls[0][1].pickups) == [100]
     assert result["body"][1:] == (120, "stretched", None)
     assert abs(result["enemy"][3] - 150.8) < .001

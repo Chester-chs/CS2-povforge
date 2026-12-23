@@ -180,6 +180,20 @@ class Moment:
     end: float
     kills: list[float] = field(default_factory=list)   # seconds from ``start``
     events: list[dict] = field(default_factory=list)
+    game: tuple[int, int] | None = None      # recorded CS2 window, or the whole output frame
+    fit: str = "pad"
+
+    def counter_position(self, size: tuple[int, int]) -> tuple[float, float, float] | None:
+        """Radar-relative x, y and game height in output pixels. None keeps the original drawtext."""
+        w, h = size
+        gw, gh = self.game or size
+        if self.fit == "stretch" and (gw, gh) != size:
+            return None
+        if w * 9 == h * 16 and gw * h == gh * w:
+            return None
+        # The native HUD scales with height and starts at the left edge of the game picture.
+        width, height = min(w, h * gw / gh), min(h, w * gh / gw)
+        return (w - width) / 2 + 0.112 * 16 / 9 * height, (h - height) / 2 + 0.34 * height, height
 
     @property
     def length(self) -> float:
@@ -405,7 +419,8 @@ def _seconds(path: Path | None, fps: int, ffmpeg: str) -> float:
     return probe(path, ffmpeg).frames / fps if path else 0.0
 
 
-def _counter_filters(initial: int, times: list[float], fps: float, height: int) -> list[str]:
+def _counter_filters(initial: int, times: list[float], fps: float, height: float,
+                     position: tuple[float, float, float] | None = None) -> list[str]:
     """Show the new total on the first output frame at or after each kill."""
     states = {0: initial}
     for count, at in enumerate(sorted(times), start=initial + 1):
@@ -413,6 +428,10 @@ def _counter_filters(initial: int, times: list[float], fps: float, height: int) 
     if not any(states.values()):
         return []
     from .overlay import font
+    anchor = "x=w*0.112-text_w/2:y=h*0.34"
+    if position is not None:
+        x, y, height = position
+        anchor = f"x={_f(x)}-text_w/2:y={_f(y)}"
     size = max(10, round(height * 0.083))
     path = Path("C:/Windows/Fonts/arialbd.ttf")
     font_path = path if path.is_file() else getattr(font(size), "path", None)
@@ -423,8 +442,7 @@ def _counter_filters(initial: int, times: list[float], fps: float, height: int) 
     shadow = max(1, round(height / 480))
     style = (f"drawtext={face}:fontsize={size}:fontcolor=white@0.96:"
              f"borderw={max(1, round(height/900))}:bordercolor=black@0.45:"
-             f"shadowx={shadow}:shadowy={shadow}:shadowcolor=black@0.55:"
-             "x=w*0.112-text_w/2:y=h*0.34")
+             f"shadowx={shadow}:shadowy={shadow}:shadowcolor=black@0.55:{anchor}")
     filters = []
     frames = list(states)
     for i, start in enumerate(frames):
@@ -459,7 +477,7 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
         vf.append(f"tpad=stop_mode=clone:stop_duration={_f(freeze)}")
     if fx["kill_counter"]:
         times = [mapped(k, parts) for k in m.kills if 0 <= k < m.length]
-        vf.extend(_counter_filters(initial_kills, times, fps, h))
+        vf.extend(_counter_filters(initial_kills, times, fps, h, m.counter_position(size)))
     matte = letterbox_filter(size) if fx["letterbox"] else ""
     if matte:
         vf.append(matte)
@@ -710,6 +728,7 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
             running += sum(0 <= at < m.length for at in m.kills)
             counters.append(running if fx['kill_counter'] else 0)
         cuts = cut_review.reel_cuts(order, durations, markers, source_root, s.ffmpeg, counters=counters,
+                                    counter_positions=[m.counter_position(size) for m in moments],
                                     source_events=source_events)
     events = video_index.effect_events(moments, kills, fx, seq, durations, crossings)
     video_index.write(out, events, cuts=cuts)

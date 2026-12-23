@@ -37,21 +37,35 @@ def pretty_map(name: str) -> str:
 
 def render_card(info: IntroInfo, size: tuple[int, int], background: Image.Image | None = None) -> Image.Image:
     W, H = size
-    k = H / 1080
+    vertical = H / 1080
     if background is not None:
-        bg = background.convert("RGB").resize((W, H)).filter(ImageFilter.GaussianBlur(18 * k))
+        bg = background.convert("RGB").resize((W, H)).filter(ImageFilter.GaussianBlur(18 * vertical))
         im = Image.blend(bg, Image.new("RGB", (W, H), (8, 10, 14)), 0.62).convert("RGBA")
     else:
         im = Image.new("RGBA", (W, H), (14, 16, 22, 255))
     d = ImageDraw.Draw(im)
 
-    shadow_text(d, (W / 2, 150 * k), info.title, font(108 * k, cjk=True), WHITE, anchor="mm", offset=int(4 * k))
-    shadow_text(d, (W / 2, 245 * k), info.subtitle, font(40 * k, cjk=True), DIM, anchor="mm")
+    # Keep the vertical landmarks, but fit both 700-wide panels, the gap and side margins.
+    k = min(vertical, W / 1520)
+
+    def heading_font(text, size):
+        face = font(size * k, cjk=True)
+        if W * 9 < H * 16:
+            available = W - 40 * k
+            left, _, right, _ = d.textbbox((0, 0), text, font=face, anchor="mm")
+            width = 2 * max(-left, right)
+            if width > available:
+                face = font(int(size * k) * available // width, cjk=True)
+        return face
+
+    shadow_text(d, (W / 2, 150 * vertical), info.title, heading_font(info.title, 108), WHITE,
+                anchor="mm", offset=int(4 * k))
+    shadow_text(d, (W / 2, 245 * vertical), info.subtitle, heading_font(info.subtitle, 40), DIM, anchor="mm")
 
     teams = sorted(info.teams, key=lambda t: not any(p.steamid == info.player_steamid for p in t.players))
     if len(teams) == 2:
         a, b = teams
-        cy = 345 * k
+        cy = 345 * vertical
         shadow_text(d, (W / 2, cy), ":", font(84 * k), WHITE, anchor="mm")
         shadow_text(d, (W / 2 - 40 * k, cy), str(a.score), font(84 * k),
                     WIN if a.score > b.score else LOSE, anchor="rm")
@@ -59,7 +73,7 @@ def render_card(info: IntroInfo, size: tuple[int, int], background: Image.Image 
                     WIN if b.score > a.score else LOSE, anchor="lm")
 
     cols = [("K", 300), ("D", 370), ("A", 440), ("ADR", 530), ("HS%", 630)]
-    table_w, row_h, top = 700 * k, 62 * k, 450 * k
+    table_w, row_h, top = 700 * k, 62 * k, 450 * vertical
     for ti, team in enumerate(teams[:2]):
         x0 = W / 2 - 40 * k - table_w if ti == 0 else W / 2 + 40 * k
         panel = Image.new("RGBA", (int(table_w), int(row_h * 6.4)), (0, 0, 0, 0))

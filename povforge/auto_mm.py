@@ -59,7 +59,11 @@ def steam_accounts(steam_dir: Path | str | None) -> list[dict]:
     f = Path(steam_dir) / "config" / "loginusers.vdf"
     try:
         from .maps import parse_keyvalues
-        kv = parse_keyvalues(f.read_text(encoding="utf-8", errors="replace"))
+        # Decode login escapes locally so paths in other VDFs stay untouched.
+        # Hide literal quotes from the tokenizer until it has split the strings.
+        text = f.read_text(encoding="utf-8-sig", errors="replace")
+        text = re.sub(r'\\(["\\])', lambda m: '\0' if m[1] == '"' else '\\', text)
+        kv = parse_keyvalues(text)
     except (OSError, ValueError):
         return []
     users = kv.get("users", kv)
@@ -68,7 +72,8 @@ def steam_accounts(steam_dir: Path | str | None) -> list[dict]:
         for sid, entry in users.items():
             if not STEAMID.fullmatch(str(sid)) or not isinstance(entry, dict):
                 continue
-            out.append({"steamid": str(sid), "name": str(entry.get("PersonaName") or entry.get("AccountName") or sid)[:64],
+            name = str(entry.get("PersonaName") or entry.get("AccountName") or sid)
+            out.append({"steamid": str(sid), "name": name.replace('\0', '"')[:64],
                         "recent": str(entry.get("MostRecent", "0")) == "1",
                         "at": int(entry.get("Timestamp", 0) or 0) if str(entry.get("Timestamp", "0")).isdigit() else 0})
     out.sort(key=lambda a: (not a["recent"], -a["at"]))

@@ -69,6 +69,44 @@ def test_reopened_shortened_shot_can_extend_only_to_its_first_discarded_game_eve
     assert tail['counter'] == 1 and not tail.get('fade')
 
 
+def test_counter_tail_ignores_invalid_positions_and_preserves_old_indexes():
+    from povforge import cut_review
+    info = VideoInfo(1920, 1080, 5, 50, 10)
+    for pos in (None, [1, 2], [True, 1, 1], [1, 2, 0], [1, float('nan'), 900],
+                ['0:bad', 20, 810], [-1, 20, 810], [2000, 300, 900], [1, 2, float('inf')], [1, 2, 1081]):
+        tail = {'counter': 3}
+        if pos is not None:
+            tail['counter_position'] = pos
+        cuts, _ = cut_review._points({'cuts': [{'at': 2, 'tail': tail}]}, info)
+        assert cuts[20]['tail'] == {'counter': 3}
+
+
+@pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='requires FFmpeg')
+def test_counter_extension_stays_in_padded_game_picture(tmp_path):
+    from povforge import cut_review, effects, reel
+    from povforge.config import Config
+    cfg = Config(output_dir=tmp_path)
+    cfg.record.width, cfg.record.height, cfg.record.fps = 320, 180, 10
+    cfg.compose.preset = 'ultrafast'
+    work = reel.pipeline.work_root(cfg)
+    raw = work / 'match' / 'clips' / 'clip.mp4'
+    raw.parent.mkdir(parents=True)
+    (raw.parent.parent / 'record-quality.json').write_text('{"look":{"game":[1280,960],"fit":"pad"}}')
+    _run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=320x180:r=10:d=3',
+         '-c:v', 'libx264', str(raw))
+    order = [(raw, 0, 1, [.3]), (raw, 2, 3, [])]
+    movie = reel._with_effects(cfg, 'counter', order, effects.normalize({'kill_counter': True}))
+    extended = tmp_path / 'extended.mp4'
+    cut_review.render(movie, extended, work, 'ffmpeg', [{'at': 1, 'delta': .4}])
+    for t in (.8, 1.2):
+        frame = _run('ffmpeg', '-v', 'error', '-ss', str(t), '-i', str(extended), '-frames:v', '1',
+                     '-pix_fmt', 'gray', '-f', 'rawvideo', '-')
+        xs = [i % 320 for i, value in enumerate(frame) if value > 120]
+        assert xs and (min(xs) + max(xs)) / 2 == pytest.approx(40 + 320 * .112, abs=2)
+    tail = video_index.read_data(extended, work)['cuts'][0]['tail']
+    assert tail['counter_position'] == pytest.approx([75.84, 61.2, 180])
+
+
 def test_every_selected_file_inspection_and_decoder_uses_the_local_input_policy(tmp_path, monkeypatch):
     from povforge import cut_review
     from povforge.media import LOCAL_INPUT

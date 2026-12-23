@@ -68,7 +68,7 @@ document.addEventListener("alpine:init", () => {
     options: [
       { key: "intro", label: "optIntro" }, { key: "keyboard", label: "optKeyboard" }, { key: "upload", label: "optUpload" },
     ],
-    queue: { items: [], paused: false }, prefsNotice: null, auto: null, autoBusy: false, page: '', looks: {}, lookBusy: {}, lookUrlDraft: {}, update: null, showRun: false, viewId: null, toasts: [], toastSeq: 0,
+    queue: { items: [], paused: false }, prefsNotice: null, auto: null, autoBusy: false, page: '', looks: {}, ownDisplays: {}, lookBusy: {}, lookUrlDraft: {}, update: null, showRun: false, viewId: null, toasts: [], toastSeq: 0,
 
     async boot() {
       this.loadVideos();
@@ -226,6 +226,7 @@ document.addEventListener("alpine:init", () => {
           ['准星来自 demo', '录制时使用选手本场比赛里自己的准星。'],
           ['选手的公开设置', '例如 4:3 拉伸和 HUD 大小。可以在「录制与保存」里填写选手的 ProSettings 页面链接。'],
           ['持枪视角可能有误差', '由于 CS2 demo 本身的问题，持枪视角可能和选手实际看到的略有不同。'],
+          ['分辨率', '录你自己用你的 CS2 分辨率，职业选手用公开设置。其他人的分辨率 demo 里没有，默认 16:9，可以在「录制与保存」里改。'],
           ['残局录制', '优先用本场持枪视角和已知的选手分辨率、画质，分辨率未知时用成片尺寸；Demo 里没有显示器校色和刷新率。'],
         ]},
         {title: '官匹自动录制', notes: [
@@ -252,6 +253,7 @@ document.addEventListener("alpine:init", () => {
           ['Crosshair from the demo', 'Recording uses the crosshair the player had in that match.'],
           ['Published player settings', 'These can include 4:3 stretched and HUD size. You can supply the player’s ProSettings link under Recording & saving.'],
           ['Viewmodel may differ slightly', 'Because of how CS2 demos work, the viewmodel can differ a little from what the player saw.'],
+          ['Resolution', 'You are recorded at your CS2 resolution, pros with their published settings. A demo does not hold anyone else’s resolution: they get 16:9 unless you change it in Recording & saving.'],
           ['Clutch recording', 'Uses the demo viewmodel and available player resolution and graphics settings. Unknown resolutions use the output size. Physical display calibration and refresh rate are unavailable in demos.'],
         ]},
         {title: 'Auto matchmaking', notes: [
@@ -873,6 +875,36 @@ document.addEventListener("alpine:init", () => {
         }
       return out;
     },
+    // The finished video, as the recorder will size it (task_sizes in server.py): the user's own
+    // CS2 picture unless a pro is in it, and always 16:9 when other people are.
+    get videoPlan() {
+      // Somebody without a round in the reel isn't recorded, though their row is on the page.
+      const recorded = this.reelOpen && this.reel.items.length &&
+        new Set(this.reel.items.flatMap(i => [i.steamid, i.opponent, i.teammate]));
+      const players = this.lookPlayers.map(p => p.steamid).filter(sid => !recorded || recorded.has(sid));
+      const matching = this.prefs.player_look !== false;
+      const mine = Object.keys(this.ownDisplays).filter(sid => sid && players.includes(sid));
+      const pros = matching ? players.filter(sid => !mine.includes(sid) && this.looks[sid]?.state === 'found') : [];
+      const display = mine.length || !matching ? this.ownDisplays[mine[0] || ''] : null;
+      const own = display && {...display, fit: display.fit === 'native' ? 'native' : this.prefs.own_fit === 'pad' ? 'pad' : 'stretch'};
+      const wide = own && Math.abs(own.frame[0] * 9 / (own.frame[1] * 16) - 1) < 0.01;
+      const same = !!own && !pros.length && (!matching || mine.length === players.length || wide);
+      return {own, mine: mine.length > 0 || !matching, pro: pros.length > 0, same, frame: same ? own.frame : [1920, 1080]};
+    },
+    get outputSize() {
+      const [w, h] = this.videoPlan.frame;
+      return w === 1920 && h === 1080 ? '1080P' : `${w}×${h}`;
+    },
+    get outputHelp() {
+      const {own, mine, pro, same} = this.videoPlan;
+      if (!this.lookPlayers.length) return this.t('recResHelp');
+      if (!mine) return this.t(pro ? 'recResPro' : 'recResOther');
+      if (!own) return this.t('recResUnknown');
+      const size = own.size.join('×'), window = own.window.join('×');
+      const limit = size === window ? '' : this.t('recResLimit', {size, window}) + ' ';
+      return limit + this.t(!same ? 'recResMixed' : {native: 'recResOwn', stretch: 'recResStretch', pad: 'recResPad'}[own.fit],
+        {size: window, frame: own.frame.join('×')});
+    },
     async loadLook(sid, name, body = {}) {
       if (!sid || this.lookBusy[sid]) return;
       if (!Object.keys(body).length && this.looks[sid]?.name === name) return;
@@ -888,15 +920,13 @@ document.addEventListener("alpine:init", () => {
       const zh = this.lang === 'zh';
       if (!l) return zh ? '正在查找选手设置…' : 'Looking up the player’s settings…';
       const crosshair = zh ? '准星：本场 demo 里选手自己的准星' : 'Crosshair: the player’s own, from this demo';
-      if (this.reelOpen && this.reel.content === 'coop') {
-        if (l.state === 'off') return zh ? '已关闭这位选手的画面匹配。' : 'Player look matching is off.';
-        if (l.state === 'missing' || l.state === 'error') return zh
-          ? '录制时会尝试已有选手资料。缺少资料时使用成片分辨率，并采用 Demo 中可读取的持枪视角。'
-          : 'Capture uses available player profiles. Without a profile, it uses the output resolution and available demo viewmodel.';
-      }
-      if (l.state === 'off') return zh ? '已改为使用你自己的设置（准星、持枪视角、分辨率）。' : 'Using your own settings (crosshair, viewmodel, resolution).';
-      if (l.state === 'missing') return (zh ? 'prosettings.net 上没找到这位选手；分辨率和持枪视角用你的设置。' : 'Not found on prosettings.net; resolution and viewmodel use your settings. ') + crosshair;
-      if (l.state === 'error') return (zh ? '暂时连不上 prosettings.net；分辨率和持枪视角用你的设置。' : 'prosettings.net is unreachable; resolution and viewmodel use your settings. ') + crosshair;
+      if (l.state === 'own') return zh ? '这是你自己：按你 CS2 的分辨率录制，准星和持枪视角是你当场用的。不查网站，也不改你的任何设置。'
+        : 'This is you: recorded at your CS2 resolution, with the crosshair and viewmodel you used in this match. Nothing is looked up and none of your settings are changed.';
+      if (l.state !== 'found') return {off: zh ? '用 TA 自己的画面。' : 'Recorded in their own look.',
+          missing: zh ? 'prosettings.net 上没有这位选手，用 TA 自己的画面。' : 'Not on prosettings.net, so recorded in their own look.',
+          error: zh ? '暂时连不上 prosettings.net，先用 TA 自己的画面。' : 'prosettings.net is unreachable, so recorded in their own look for now.'}[l.state]
+        + (zh ? '准星和持枪视角 demo 里有记录；分辨率 demo 里没有，默认 16:9，知道的话可以改。'
+              : ' The demo has their crosshair and viewmodel but not their resolution: 16:9 unless you change it.');
       const fit = {stretch: zh ? '拉伸' : 'stretched', pad: zh ? '黑边' : 'black bars', native: ''}[l.fit] || '';
       const vm = l.summary || {};
       const parts = [[l.resolution && l.resolution.replace('x', '×'), l.aspect, fit].filter(Boolean).join(' '),
@@ -2045,7 +2075,9 @@ document.addEventListener("alpine:init", () => {
     },
     estimateResources(estimate, mode) {
       if (!estimate.seconds) return '';
+      const size = String(this.videoPlan.frame);      // videos made before v1.0.6 were all 1080P
       const samples = this.libraryVideos.filter(v => !v.missing && v.duration > 0 && v.elapsed > 0 && v.profile?.mode === mode &&
+        String(v.profile.frame || [1920, 1080]) === size &&
         v.profile.fps === (this.prefs.record_fps || 60) && v.profile.native_radar === true &&
         (mode !== 'match' || (v.profile.keyboard === !!this.prefs.keyboard &&
           (v.profile.continuous_match ?? false) === this.continuousSelection))).slice(0,10);
@@ -2440,6 +2472,15 @@ document.addEventListener("alpine:init", () => {
       // A new object with the same values would plan every clip on the page again.
       if (s.cut_rules && JSON.stringify(s.cut_rules) !== JSON.stringify(this.cutRules)) this.cutRules = s.cut_rules;
       this.queue = s.queue; this.prefsNotice = s.prefs_notice || null; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
+      if (JSON.stringify(s.own_displays || {}) !== JSON.stringify(this.ownDisplays)) {
+        const accounts = Object.keys(this.ownDisplays).join();
+        this.ownDisplays = s.own_displays || {};
+        // Somebody else signed in to Steam here, so who "you" are may have changed.
+        if (accounts !== Object.keys(this.ownDisplays).join()) {
+          this.looks = {};
+          if (this.prefs.player_look !== false) for (const p of this.lookPlayers) this.loadLook(p.steamid, p.name);
+        }
+      }
       const autoSeen = JSON.stringify((s.auto?.recent || []).map(r => [r.name, r.state, r.at]));
       if (this.auto && this.booted && autoSeen !== this.autoSeen) this.loadDemos();   // a download just arrived
       this.auto = s.auto || null; this.autoSeen = autoSeen;

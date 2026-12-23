@@ -11,9 +11,12 @@ monitor colour) are reported but not applied.
 from __future__ import annotations
 
 import html
+import json
 import re
 import time
 import urllib.request
+from functools import lru_cache
+from pathlib import Path
 
 BASE = "https://prosettings.net/players/"
 TIMEOUT = 10
@@ -44,6 +47,12 @@ NOT_APPLIED = ("brightness", "display_mode", "max_fps", "model_texture_detail", 
                "particle_detail", "global_shadow_quality", "multisampling_anti-aliasing_mode",
                "texture_filtering_mode", "ambient_occlusion", "high_dynamic_range", "boost_player_contrast")
 CODE = re.compile(r"CSGO(-[A-Za-z0-9]{5}){5}")
+
+
+@lru_cache(maxsize=1)
+def known_players() -> dict:
+    """The pros the app ships with: SteamID -> {"source", "fields"}."""
+    return json.loads(Path(__file__).with_name("player_profiles.json").read_text(encoding="utf-8"))
 
 
 def slug(name: str) -> str:

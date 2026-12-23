@@ -399,6 +399,25 @@ def _plain_join(cfg: Config, title: str, order: list) -> Path:
     return final
 
 
+def _game_look(job: Path, previous: effects.Moment | None) -> tuple[tuple[int, int] | None, str]:
+    """Use the window recorded for this player, including on an inserted victim replay."""
+    try:
+        data = json.loads((job / "record-quality.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        if job.name == "camera pieces" and previous is not None:
+            return previous.game, previous.fit
+        return None, "pad"
+    except (OSError, ValueError, RecursionError):
+        return None, "pad"
+    look = data.get("look") if isinstance(data, dict) else None
+    if isinstance(look, dict):
+        game, fit = look.get("game"), look.get("fit")
+        if (isinstance(game, list) and len(game) == 2 and fit in ("pad", "stretch")
+                and all(type(n) is int and 2 <= n <= 8192 for n in game)):
+            return (game[0], game[1]), fit
+    return None, "pad"
+
+
 def _with_effects(cfg: Config, title: str, order: list, fx: dict) -> Path:
     """Put the reel together with its effects (effects.py)."""
     from .style import colour_stats
@@ -406,8 +425,11 @@ def _with_effects(cfg: Config, title: str, order: list, fx: dict) -> Path:
     cfg.record.limit_output()
 
     _log("Effects: " + (", ".join(effects.describe(fx)) or "none"))
-    markers=getattr(order,'markers',[[] for _ in order])
-    moments = [effects.Moment(clip, a, b, kills, events=markers[i]) for i,(clip,a,b,kills) in enumerate(order)]
+    markers = getattr(order, 'markers', [[] for _ in order])
+    moments = []
+    for i, (clip, a, b, kills) in enumerate(order):
+        game, fit = _game_look(clip.parent.parent, moments[-1] if moments else None)
+        moments.append(effects.Moment(clip, a, b, kills, events=markers[i], game=game, fit=fit))
     stats = None
     if fx["grade"] == "match":
         _log("Effects: measuring the colours ...")

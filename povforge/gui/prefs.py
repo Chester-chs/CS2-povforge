@@ -109,7 +109,9 @@ def load_prefs() -> dict:
              "auto_mm": False, "auto_mm_mode": "kills",   # record new official-matchmaking downloads
              "notes_seen": False,        # the first-use notes were read
              "player_look": True,        # record with each player's own look (crosshair, viewmodel, 4:3 ...)
-             "player_look_urls": {}}     # steamid -> prosettings.net page, or "off" = use my own settings
+             "player_look_urls": {},     # steamid -> prosettings.net page, or "off" = not this pro
+             "player_pictures": {},      # steamid -> what someone else plays with, see own_video.PICTURES
+             "own_fit": "stretch"}       # the user's own 4:3 picture on their screen: "stretch" or "pad" (bars)
     _PREFS_UNREADABLE.pop(str(f), None)
     if f.exists():
         try:
@@ -132,6 +134,10 @@ def load_prefs() -> dict:
     prefs["mode_order"] = sidebar_order(prefs.get("mode_order"))
     prefs["record_res"] = "1080"
     prefs["record_fps"] = record_fps(prefs)
+    if prefs.get("own_fit") not in ("stretch", "pad"):
+        prefs["own_fit"] = "stretch"
+    from ..own_video import pictures
+    prefs["player_pictures"] = pictures(prefs.get("player_pictures"))
     if prefs.get("font") not in FONTS:
         prefs["font"] = "system"
     if prefs.get("accent") == "graphite":       # the quiet choice of 0.33 and older

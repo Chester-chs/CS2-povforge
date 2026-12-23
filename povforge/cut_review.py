@@ -57,7 +57,8 @@ def _source_info(clip, root, ffmpeg):
     return {'file': path.relative_to(root).as_posix(), 'key': key, 'limit': duration}
 
 
-def reel_cuts(order, durations, markers, work, ffmpeg, *, counters=None, fade=False, source_events=None):
+def reel_cuts(order, durations, markers, work, ffmpeg, *, counters=None, counter_positions=None,
+              fade=False, source_events=None):
     """Save original edit handles only for raw pictures compatible with the outgoing shot."""
     cuts = joins(durations, markers)
     if not cuts:
@@ -93,6 +94,8 @@ def reel_cuts(order, durations, markers, work, ffmpeg, *, counters=None, fade=Fa
             tail['fade'] = min(FADE, (stop - start) / 4)
         if counters is not None:
             tail['counter'] = counters[i]
+            if counters[i] and counter_positions is not None and counter_positions[i] is not None:
+                tail['counter_position'] = counter_positions[i]
         cut['tail'] = tail
     return cuts
 
@@ -151,7 +154,14 @@ def _points(data, info):
             if isinstance(row.get(k), str):
                 cut[k] = row[k][:256]
         if isinstance(row.get('tail'), dict):
-            cut['tail'] = row['tail']
+            tail = row['tail'].copy()
+            position = tail.pop('counter_position', None)
+            if (isinstance(position, (list, tuple)) and len(position) == 3
+                    and all(_number(n) for n in position)
+                    and 0 <= position[0] < info.width and 0 <= position[1] < info.height
+                    and 0 < position[2] <= info.height):
+                tail['counter_position'] = tuple(position)
+            cut['tail'] = tail
         cuts[frame] = cut
     return cuts, source if cuts or source == 'recorded' else 'manual'
 
@@ -213,6 +223,7 @@ class Span:
     # When an outgoing plain shot is extended, restore its last faded frames from the source.
     fade_end: float = 0
     counter: int = 0
+    counter_position: tuple[float, float, float] | None = None
 
 
 class _EditClock:
@@ -278,7 +289,8 @@ def _layout(video, work, info, cuts, deltas, ffmpeg):
                 spans.append(Span(video, pos / info.fps, edge - faded - pos))
             counter = tail.get('counter')
             spans.append(Span(path, max(0.0, tail['end'] - faded / info.fps), faded + delta,
-                              faded / info.fps, counter if type(counter) is int and 0 <= counter <= 10000 else 0))
+                              faded / info.fps, counter if type(counter) is int and 0 <= counter <= 10000 else 0,
+                              tail.get('counter_position')))
             pos = edge
         previous_edge = edge
     if pos < info.frames:
@@ -333,7 +345,7 @@ def _encode_piece(span, left, right, out, info, mapping, ffmpeg, sample_count):
              f'pad={w}:{h}:(ow-iw)/2:(oh-ih)/2', 'setsar=1', f'fps={rate}',
              'tpad=stop_mode=clone:stop=1', f'trim=end_frame={frames}', 'setpts=PTS-STARTPTS']
     if span.counter:
-        video.extend(_counter_filters(span.counter, [], fps, h))
+        video.extend(_counter_filters(span.counter, [], fps, h, span.counter_position))
     if span.fade_end:
         # Preview may start inside the fade. Offset the PTS so fade has the same clock as the export.
         video += [f'setpts=PTS+{left / fps:.9f}/TB',

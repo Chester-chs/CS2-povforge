@@ -127,7 +127,7 @@ def test_lookups_are_cached_overridable_and_survive_being_offline(tmp_path, monk
                                       {'steamid': '765', 'name': 'FalleN → Nobody Here', 'opponent': '42'}]}
     assert server.task_players(item) == [('765', 'FalleN'), ('42', 'Nobody Here')]
     looks = server.task_looks(prefs, item, lookup=found)
-    assert list(looks) == ['765'], 'only found looks are applied; others use the user settings'
+    assert list(looks) == ['765'], 'only published settings are applied; others keep their own look'
     assert server.task_looks({'player_look': False}, item, lookup=found) == {}
 
 
@@ -165,9 +165,9 @@ def test_recording_panel_shows_each_recorded_players_look(workspace_site):
             assert '持枪 FOV 60（1, 1, -1）' in text and '准星' in text
             page.evaluate("app.demo.teams[1].players=[{steamid:'b',name:'Other'}];app.demo.duels=[{round:1,tick:5,attacker:'a',victim:'b'}];app.openReel(true,'duel');app.reel.sources[0].opponent='b';app.recompute()")
             assert page.wait_for("document.querySelectorAll('.look-row').length===2", 4), 'a duel records both players'
-            assert page.wait_for("document.querySelectorAll('.look-row')[1].textContent.includes('没找到')", 4)
-            page.evaluate("[...document.querySelectorAll('.look-row')[0].querySelectorAll('button')].find(b=>b.textContent.includes('用我的设置')).click()")
-            assert page.wait_for("document.querySelectorAll('.look-row')[0].textContent.includes('已改为使用你自己的设置')", 4)
+            assert page.wait_for("document.querySelectorAll('.look-row')[1].textContent.includes('没有这位选手')", 4)
+            page.evaluate("[...document.querySelectorAll('.look-row')[0].querySelectorAll('button')].find(b=>b.textContent.includes('不是这位职业选手')).click()")
+            assert page.wait_for("document.querySelectorAll('.look-row')[0].textContent.includes('用 TA 自己的画面')", 4)
             page.evaluate("const s=document.querySelector('#player-look');s.checked=false;s.dispatchEvent(new Event('change',{bubbles:true}))")
             assert page.wait_for("document.querySelectorAll('.look-row').length===0 && app.prefs.player_look===false", 4)
             # The checkbox updates before its asynchronous POST reaches the test server.
