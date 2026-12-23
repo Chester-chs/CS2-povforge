@@ -74,7 +74,7 @@ def test_unpack_failure_names_its_cause(tmp_path, monkeypatch):
 
 # --- local HTTP server ----------------------------------------------------------
 
-def raw_post(authority, headers, body=b""):
+def raw_post(authority, headers, body=b"", pause=0.0):
     host, port = authority.split(":")
     conn = http.client.HTTPConnection(host, int(port), timeout=5)
     try:
@@ -83,7 +83,9 @@ def raw_post(authority, headers, body=b""):
             conn.putheader(key, value)
         conn.endheaders()
         if body:
+            time.sleep(pause)
             conn.send(body)
+            time.sleep(pause)
         response = conn.getresponse()
         return response.status, response.read()
     finally:
@@ -134,11 +136,12 @@ def test_rejected_request_cannot_hold_a_thread_by_sending_slowly(http_app, monke
         conn.close()
 
 
-def test_chunked_request_is_refused_instead_of_leaving_its_body_on_the_connection(http_app):
+@pytest.mark.parametrize("pause", [0, 0.03])     # the body right behind the headers, or a moment later
+def test_chunked_request_is_refused_instead_of_leaving_its_body_on_the_connection(http_app, pause):
     _, _, authority, request = http_app
     headers = {"Origin": "http://" + authority, "X-Povforge-Token": session_token(request),
                "Transfer-Encoding": "chunked"}
-    status, body = raw_post(authority, headers, b"2\r\n{}\r\n0\r\n\r\n")
+    status, body = raw_post(authority, headers, b"2\r\n{}\r\n0\r\n\r\n", pause)
     assert status == 411 and b"Content-Length" in body
 
 

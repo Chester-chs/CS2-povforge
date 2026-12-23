@@ -48,6 +48,7 @@ MAX_BODY_BYTES = 32 * 1024 * 1024        # any request; the largest accepted one
 AGENT_BODY_BYTES = 1024 * 1024           # an AI assistant's call: a few names and paths
 REJECTED_BODY_BYTES = 1024 * 1024        # how much of a refused request is read before answering
 REJECTED_BODY_SECONDS = 2.0              # ... and for how long in total
+REJECTED_BODY_PAUSE = 0.25               # a body of unknown length ends when nothing comes for this long
 
 
 def _count_inspection(app, step: int) -> None:
@@ -1730,11 +1731,12 @@ def make_handler(app: App):
             is read first (a bounded amount, briefly): closing a socket with unread data
             makes Windows reset the connection, and the client then never sees the answer."""
             self.close_connection = True
-            left = min(max(self._body_length(), 0), REJECTED_BODY_BYTES)
+            chunked = bool(self.headers.get("Transfer-Encoding"))       # does not say how long it is
+            left = REJECTED_BODY_BYTES if chunked else min(max(self._body_length(), 0), REJECTED_BODY_BYTES)
             deadline = time.monotonic() + REJECTED_BODY_SECONDS     # in all, however slowly it arrives
             try:
                 while left > 0 and (wait := deadline - time.monotonic()) > 0:
-                    self.connection.settimeout(wait)
+                    self.connection.settimeout(min(wait, REJECTED_BODY_PAUSE) if chunked else wait)
                     chunk = self.rfile.read1(min(left, 65536))
                     if not chunk:
                         break
