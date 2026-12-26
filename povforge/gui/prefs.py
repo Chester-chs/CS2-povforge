@@ -29,7 +29,7 @@ WORK_DIR_NAME = "工作文件"     # inside the output folder; same as Config.wo
 ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "white")   # white replaced graphite
 FONTS = ("system", "segoe", "yahei", "simsun", "arial")
 FRAME_RATES = (24, 30, 60, 120, 144, 240)
-SIDEBAR_MODES = ("match", "kill_events", "kills_deaths", "duel", "coop", "kills", "auto", "assistant")
+SIDEBAR_MODES = ("match", "kill_events", "kills_deaths", "duel", "coop", "kills", "commentary", "auto", "assistant")
 # Slider ranges of the appearance page: setting -> (lowest, highest, value of a new install).
 GLASS_TRANSPARENCY_MAX = 80     # 0 is the standard glass; past 80 the labels on it get hard to read
 SLIDERS = {"popup_radius": (0, 28, 14), "glass_transparency": (0, GLASS_TRANSPARENCY_MAX, 0)}

@@ -223,14 +223,37 @@ def _at(values, i: int, default=0):
     return values[i] if isinstance(values, list) and i < len(values) else default
 
 
+def _weapon_hits(info, sid, opponent, weapons, kinds):
+    """Match the same individual POV kills as the editor, including mixed ticks."""
+    players = {sid, opponent} if opponent else {sid}
+    events = (info.get("recording_details") or {}).get("events") or []
+    eligible = {(e.get("round"), e.get("attacker"), e.get("victim")) for e in info.get("duels") or []}
+    kept, blocked = [], set()
+    for e in events:
+        attacker, victim = e.get("attacker"), e.get("victim")
+        if attacker not in players or victim == attacker or e.get("teamkill"):
+            continue
+        duel = not opponent or (victim in players and (e.get("round"), attacker, victim) in eligible)
+        if (duel and e.get("pov", True) and not e.get("posthumous")
+                and (e.get("weapon_filter") in weapons or _weapon(e.get("weapon")) in weapons)
+                and (not kinds or any(k in (e.get("traits") or []) for k in kinds))):
+            kept.append(e)
+        elif e.get("tick") is not None:
+            blocked.add((e.get("round"), e["tick"]))
+    return [e for e in kept if (e.get("round"), e.get("tick")) not in blocked]
+
+
 def _rounds(info: dict, player: dict, mode: str, opponent: dict | None = None,
             weapons: list[str] = (), kinds: list[str] = ()) -> list[dict]:
     """Every round of the player with what happened in it (app.js reelCandidates).
     With weapons or kill types only the kills that match count."""
     sid = player["steamid"]
+    if weapons:
+        hits = _weapon_hits(info, sid, opponent["steamid"] if mode == "duel" else None, weapons, kinds)
     if mode == "duel":
         pair = {sid, opponent["steamid"]}
-        fights = [e for e in info.get("duels") or [] if {e.get("attacker"), e.get("victim")} == pair]
+        fights = hits if weapons else [e for e in info.get("duels") or []
+                                      if {e.get("attacker"), e.get("victim")} == pair]
         return [{"round": r, "kills": sum(e.get("round") == r for e in fights), "headshots": 0, "clutch": 0,
                  "died": False, "won": None, "score": 0} for r in sorted({e.get("round") for e in fights})]
     counts = ((player.get("rounds_event_k") if mode != "kills" and player.get("rounds_event_k") else None)
@@ -241,11 +264,15 @@ def _rounds(info: dict, player: dict, mode: str, opponent: dict | None = None,
         row = {"round": i + 1, "kills": kills, "headshots": _at(player.get("rounds_hs"), i),
                "clutch": _at(player.get("rounds_clutch"), i), "died": bool(_at(player.get("rounds_died"), i, False)),
                "won": bool(_at(player.get("rounds_won"), i, False))}
-        if weapons or kinds:
+        if weapons:
+            mine = [e for e in hits if e.get("round") == i + 1]
+            if not mine:
+                continue
+            row.update(kills=len(mine), headshots=sum(1 for e in mine if e.get("headshot")))
+        elif kinds:
             mine = [e for e in events if e.get("round") == i + 1 and e.get("attacker") == sid
                     and e.get("victim") != sid
-                    and (not weapons or e.get("weapon_filter") in weapons or _weapon(e.get("weapon")) in weapons)
-                    and (not kinds or any(k in (e.get("traits") or []) for k in kinds))]
+                    and any(k in (e.get("traits") or []) for k in kinds)]
             row.update(kills=len(mine), headshots=sum(1 for e in mine if e.get("headshot")))
         row["score"] = row["kills"] * 10 + row["headshots"] + (25 * row["clutch"] if row["clutch"] else 0)
         out.append(row)
@@ -483,7 +510,7 @@ def add_reel(app, demos: list[str], player: str, mode: str = "kills", rounds: li
             if outside:
                 raise AgentError(f"第 {n + 1} 场只有 {total} 个回合，没有 {outside} / "
                                  f"demo {n + 1} has {total} rounds; {outside} do not exist")
-            chosen = [by_round.get(r) or {"round": r, "score": 0} for r in wanted]
+            chosen = [by_round.get(r) or {"round": r, "score": 0} for r in wanted if not ws or r in by_round]
         for r in chosen:
             clips.append({"demo": path, "steamid": p["steamid"], "round": r["round"], "mode": mode,
                           "name": f"{p.get('name', '')} → {o.get('name', '')}" if o else p.get("name", ""),
@@ -514,6 +541,8 @@ def add_reel(app, demos: list[str], player: str, mode: str = "kills", rounds: li
     title = title[:80] or f"{name} {MODES[mode][0 if zh else 1]}"
     matches = len({c["demo"] for c in clips})
     summary = f"{matches} 场比赛 · {len(clips)} 段" if zh else f"{matches} matches · {len(clips)} rounds"
+    if ws and zh:
+        summary = f"{matches} 场比赛 · {len(clips)} 回合"
     items = [{k: v for k, v in c.items() if k != "order"} for c in clips]
     item = app.queue.add_reel(title, items, summary, fx, trial=sample, hold=True)
     return _queued(app, item, mode=mode, clips=len(items),

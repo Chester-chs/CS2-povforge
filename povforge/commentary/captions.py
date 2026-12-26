@@ -17,7 +17,7 @@ _BREAKS = " \t。！？、，；,.!?;"
 _TERMS = {
     "景家": "警家", "景佳": "警家", "井家": "警家", "香药道": "香蕉道",
     "灭火焰": "灭火烟", "烟鞭": "烟边", "采火": "踩火", "包斐": "包匪",
-    "烟雾蛋": "烟雾弹", "闪光蛋": "闪光弹", "包废": "包匪", "半旗": "半起",
+    "烟雾蛋": "烟雾弹", "闪光蛋": "闪光弹", "包废": "包匪", "包肥": "包匪", "半旗": "半起",
     "单壁": "单 B", "控壁": "控 B", "空壁": "控 B", "神来之比": "神来之笔",
 }
 # Use a phonetic spelling only when that particular player is actually in the map.
@@ -51,6 +51,8 @@ def _clean(raw, roster):
     if _HAN.search(text):
         for old, new in _TERMS.items():
             text = text.replace(old, new)
+        # Chinese site callouts can sound exactly like the two letters B Y.
+        text = re.sub(r"(队友|还在|守在|走到|退到)\s*(?:BY|必外|B外)(?![a-zA-Z0-9])", r"\1 B 外", text)
         for name, spellings in _ALIASES.items():
             if name in roster:
                 for alias in spellings:

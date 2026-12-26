@@ -26,6 +26,23 @@ class PlanOptions:
     min_segment_seconds: float = 1.0  # drop clips shorter than this
 
 
+def pov_stop(round_stop: int, death: int | None, rate: float,
+             post_death: float = PlanOptions.post_death_seconds) -> int:
+    """Last exclusive tick of this POV, before a new round or a spectator switch."""
+    if death is None:
+        return round_stop
+    return min(round_stop, death + max(1, round(post_death * rate)))
+
+
+def round_picture_stop(r: Round, event_stop: int, deaths: list[Death], rate: float, *,
+                       final: bool, post_round: float = PlanOptions.post_round_seconds) -> int:
+    """A GOTV file can run for minutes after the last result, with no next round_start."""
+    if not final:
+        return event_stop
+    last_event = max(r.end_tick, max((d.tick for d in deaths), default=r.end_tick))
+    return min(event_stop, last_event + max(1, round(post_round * rate)))
+
+
 def match_start_tick(
     start_ticks: Iterable[int],
     freeze_end_ticks: Iterable[int],

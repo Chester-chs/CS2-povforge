@@ -15,16 +15,16 @@ def demo():
 
 
 @pytest.mark.parametrize('mode',['kill_events','kills_deaths'])
-def test_one_matching_kill_keeps_its_whole_round_and_leaves_out_the_others(mode):
+def test_one_matching_kill_keeps_only_its_run_and_leaves_out_other_rounds(mode):
     data=demo()
     data.rounds.append(Round(2,600,900))
     data.deaths.append(Death(750,'b','a','ak47'))
     items=[ReelItem('x.dem','a',n,mode,weapons=['weapon_awp']) for n in (1,2)]
     result=select_views(items,{'x.dem':(data,{})},5,3)
-    # The round opens at its start (10 s before its first kill); a kill-POV video's last
-    # shot stays 8 s, kills and deaths ends by the pace.
-    end = 430 if mode == 'kill_events' else 380
-    assert [(v.round,v.start_tick,v.end_tick,v.kill_ticks) for v in result] == [(1,0,end,(100,150,350))]
+    # The opening stops a second after the previous AK. Kill POV keeps its final
+    # 8 seconds, kills and deaths uses the pace. Neither includes the next AK.
+    end = 230 if mode == 'kill_events' else 180
+    assert [(v.round,v.start_tick,v.end_tick,v.kill_ticks) for v in result] == [(1,110,end,(150,))]
 
 
 @pytest.mark.parametrize('mode',['kill_events','kills_deaths'])
@@ -33,7 +33,7 @@ def test_a_round_listed_with_two_filters_is_shown_once(mode):
         items=[ReelItem('x.dem','a',1,mode,weapons=[w]) for w in weapons]
         return [v.kill_ticks for v in select_views(items,{'x.dem':(demo(),{})},5,3)]
     assert kills('ak47','awp') == [(100,150,350)]
-    assert kills('deagle','awp') == [(100,150,350)]      # the first filter matches nothing
+    assert kills('deagle','awp') == [(150,)]      # the first filter matches nothing
 
 
 def test_a_suicide_at_the_last_kill_tick_cannot_qualify_the_round():
@@ -96,8 +96,7 @@ def test_grenade_impacts_and_effects_use_the_lethal_hit_and_thrower_clock():
 
     data = demo()
     data.deaths = _read_deaths(Parser())
-    # Each synthetic hit is a separate encounter with the same victim. Keep them in
-    # separate rounds so a qualifying hit cannot keep the others in a multikill.
+    # Each synthetic hit is a separate encounter with the same victim.
     data.rounds = [Round(n,t-30,t+40) for n,(t,_) in enumerate(hits,1)]
     data.last_tick = 1300
     expected = {'utility_impact': [100,300,500,700,800,900], 'utility_damage': [200,400,600]}

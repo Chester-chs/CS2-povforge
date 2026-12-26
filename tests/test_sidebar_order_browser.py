@@ -52,21 +52,21 @@ def test_modes_reorder_without_switching_pages_and_restore(workspace_site):
             drag(page, "auto", "match", cancel=True)
             assert page.evaluate(order) == defaults and not state["prefs"].get("mode_order")
             drag(page, "auto", "match")
-            changed = ["auto", *defaults[:6], "assistant"]
+            changed = ["auto", *(mode for mode in defaults if mode != "auto")]
             assert page.evaluate(order) == state["prefs"]["mode_order"] == changed
             assert page.evaluate(selected) == "match"
             page.evaluate("document.querySelector('.assistant-tab').focus()")
             key(page, "ArrowUp", 38, alt=True)
             assert page.wait_for("document.activeElement.dataset.mode === 'assistant' && !app.orderLanding", 3)
             page.evaluate("app.modeSave", await_promise=True)
-            changed[-2:] = ["assistant", "kills"]
+            changed[-2:] = ["assistant", "commentary"]
             assert page.evaluate(order) == state["prefs"]["mode_order"] == changed
             assert page.evaluate(selected) == "match"
             assert "AI 助手" in page.evaluate("document.querySelector('.mode-announcement').textContent")
             key(page, "ArrowDown", 40)
-            assert page.evaluate("document.activeElement.dataset.mode") == "kills"
+            assert page.evaluate("document.activeElement.dataset.mode") == "commentary"
             key(page, "Enter", 13)
-            assert page.wait_for(f"{selected} === 'kills'", 3)
+            assert page.wait_for(f"{selected} === 'commentary'", 3)
             page.call("Page.reload", ignoreCache=True)
             # Page.reload can return while the previous document still reports
             # booted. Wait for the new sidebar and its bound accessibility text.

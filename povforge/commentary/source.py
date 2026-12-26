@@ -7,7 +7,7 @@ import math
 from .. import cut_rules, highlights, lead_in
 from ..demo import DemoData, event_round_end, find_player
 from ..model import Round
-from ..planner import PlanOptions
+from ..planner import PlanOptions, pov_stop
 from .model import DemoRound, Kill, Timeline, Window
 
 
@@ -44,8 +44,7 @@ def _window(r: Round, rate: float, stop: int, name: str, sid: str,
             ticks: list[int], deaths: dict[str, int]) -> Window:
     """Match the default reel cut, using death timing without reading movement data."""
     first = r.freeze_end_tick
-    if sid in deaths:
-        stop = min(stop, deaths[sid] + max(1, round(PlanOptions.post_death_seconds * rate)))
+    stop = pov_stop(stop, deaths.get(sid), rate)
     # Fire or a grenade can score after the recording of the attacker's POV ends.
     visible = [tick for tick in ticks if tick < stop]
     if visible:

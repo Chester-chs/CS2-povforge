@@ -47,16 +47,16 @@ def selection(mode):
         (300, 'd', 'a', 'ak47'), (401, 'e', 'a', 'awp'),
         (900, 'b', 'a', 'awp'), (1050, 'c', 'a', 'ak47'), (1080, 'a', 'd', 'ak47'),
         (1600, 'b', 'a', 'awp'), (1750, 'c', 'a', 'ak47'), (1900, 'a', 'd', 'ak47'),
-        (2250, 'b', 'a', 'ak47'),
+        (2250, 'b', 'a', 'deagle'),
     ], 2600)
     data.players.append(Player('e', 'E'))
     order = [1, 2, 3, 4] if mode == 'kills' else [4, 3, 2, 1]
-    items = [reel.ReelItem('test.dem', 'a', n, mode, weapons=['awp']) for n in order]
+    items = [reel.ReelItem('test.dem', 'a', n, mode, weapons=['awp', 'ak47', 'hegrenade']) for n in order]
     return items, data
 
 
 @pytest.mark.parametrize('mode', MODES)
-def test_views_keep_round_edges_deaths_and_all_kills_of_a_matching_round(mode):
+def test_views_keep_round_edges_deaths_and_all_selected_kills(mode):
     items, data = selection(mode)
     args = items, {'test.dem': (data, {})}, 5, 3
     pov, deaths = mode == 'kill_events', mode == 'kills_deaths'
@@ -127,7 +127,7 @@ app.refresh().then(async () => {
   app.post = async (url, body) => { result.sent = body.effects.skip_quiet; return {queue:{paused:false}}; };
   await app.startReel(true);
   app.reel.weapons = [];
-  app.reel.items = app.reel.items.filter(i => i.round === 4);  // one AK kill in selection(), no gaps
+  app.reel.items = app.reel.items.filter(i => i.round === 4);  // one Deagle kill in selection(), no gaps
   result.noGap = app.quietNote;
   process.stdout.write(JSON.stringify(result));
 });
@@ -145,6 +145,30 @@ def run_page(mode, data, enabled, rounds, weapons=(), pace='normal'):
                             capture_output=True, text=True, encoding='utf-8', timeout=15)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_ak_ak_usp_ak_preview_and_edit_share_the_same_64_tick_windows(enabled):
+    # Anonymised timings from Inferno R3. The native USP notice is visible
+    # until about 8.23 seconds after the third frag in the 120 FPS take.
+    freeze = 18717
+    data = match([(1, freeze, 24121)], [
+        (21698, 'b', 'a', 'ak47'), (23186, 'c', 'a', 'ak47'),
+        (23325, 'd', 'a', 'usp_silencer'), (23993, 'e', 'a', 'ak47'),
+    ], 24400)
+    data.players.append(Player('e', 'E'))
+    data.tickrate = 64
+    page = run_page('kills', data, enabled, [1], ['ak47'])
+    item = reel.ReelItem('test.dem', 'a', 1, weapons=['ak47'])
+    _, plans = reel._filtered_highlights([item], {'test.dem': (data, {})}, (5, 3), 2)
+    actual = [(a, b) for cut in plans['test.dem', 'a', 1]
+              for a, b in (cut_rules.without_quiet(cut.start, cut.stop, cut.kills, 64)
+                           if enabled else [(cut.start, cut.stop)])]
+    assert [(freeze + a * 64, freeze + b * 64) for _, a, b in page['shots']] == actual
+    assert actual[-1] == (23863, 24185)
+    assert not any(a <= 23325 < b for a, b in actual)
+    assert [tick for shot in page['kills'] for tick in shot] == [21698, 23186, 23993]
+    assert page['seconds'] == pytest.approx(sum(b - a for a, b in actual) / 64)
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='Node required')
@@ -165,7 +189,7 @@ def test_bad_saved_setting_restores_an_unchecked_switch(saved):
 def test_page_estimate_and_submitted_effect(mode, enabled):
     items, data = selection(mode if mode in MODES else 'kills')
     rounds = [i.round for i in items] if mode in MODES else [1]
-    page = run_page(mode, data, enabled, rounds, ['awp'] if mode in MODES else [])
+    page = run_page(mode, data, enabled, rounds, items[0].weapons if mode in MODES else [])
     assert page['emptyNote'] == ''
     assert page['canSkip'] is (mode in MODES)
     assert page['sent'] is page['skips'] is (enabled and mode in MODES)
@@ -293,7 +317,7 @@ def test_new_plan_records_one_continuous_take_and_rebases_kills(tmp_path, monkey
     monkeypatch.setattr(reel, '_plain_join', lambda cfg, title, order: order)
     for module in (reel_events, reel):
         monkeypatch.setattr(module, 'probe', lambda *_: SimpleNamespace(duration=60))
-    item = reel.ReelItem(str(demo), 'a', 1, mode, weapons=['awp'])
+    item = reel.ReelItem(str(demo), 'a', 1, mode, weapons=['awp', 'ak47'])
     first, second = reel.run(Config(output_dir=tmp_path / 'out'), 'Test', [item], fx={'skip_quiet': True})
     seg, = recorded
     stop = 580 if mode == 'kill_events' else 530
@@ -421,8 +445,10 @@ def test_highlight_page_matches_real_cuts(tmp_path, monkeypatch, no_capture, ena
     if not weapons:
         ends[1] = 36
         assert order[0][1:] == (28, 36, [])
+    else:
+        ends.update({r: 20 + tail for r in (3, 5, 7)})
     assert page['whole'] == len(ends)
-    assert page['segments'] == len(page['shots']) == len(order) == len(ends) + (3 if enabled else 0)
+    assert page['segments'] == len(page['shots']) == len(order) == len(ends) + (3 if enabled and not weapons else 0)
     cursor, timeline, actual_ends = 0, [], {}
     for i, (clip, start, stop, kills) in enumerate(order):
         seg = segments[clip]
@@ -437,6 +463,14 @@ def test_highlight_page_matches_real_cuts(tmp_path, monkeypatch, no_capture, ena
     assert page['seconds'] == pytest.approx(cursor)
     assert page['music']['kills'] == [round(t, 2) for t in timeline]
     assert page['music']['total'] == round(cursor, 2)
+    check_highlight_timelines(tmp_path, monkeypatch, order, timeline)
+    if weapons:
+        assert page['kills'] == [[freeze[n] + 20 * rate] for n in range(2, 10)]
+        assert page['listed'][1] == [freeze[2] + 20 * rate]
+        assert '燃烧伤害' not in page['summary'][1]
+        if enabled:
+            assert '视频不变' in page['note']
+        return
     if enabled:
         assert '3 处' in page['note'] and '0:24' in page['note']
     # Only the tick just before 36s has its own frame. The other two rounds end on the AWP tail.
@@ -447,7 +481,6 @@ def test_highlight_page_matches_real_cuts(tmp_path, monkeypatch, no_capture, ena
     fire = freeze[7] + 36*rate - 1
     kept = [(7, [first]), (7, [fire])] if enabled else [(7, [first, fire])]
     assert boundary == [*kept, (8, [freeze[8] + 20*rate]), (9, [freeze[9] + 20*rate])]
-    check_highlight_timelines(tmp_path, monkeypatch, order, timeline)
     # Round 2's late fire kill remains in the match details despite having no footage.
     assert page['listed'][1] == [freeze[2] + t*rate for t in (20, 37)]
     assert '燃烧伤害' in page['summary'][1]
@@ -507,7 +540,7 @@ def cached_round(tmp_path, monkeypatch, media_config):
         pipeline.refresh_frag_index(job, plan, data)
         pipeline.victim_rounds(job, plan, data)
         monkeypatch.setattr(reel_events, 'load_sources', lambda *_: {str(demo): (data, {})})
-        return cfg, [reel.ReelItem(str(demo), 'a', 1, mode, weapons=['awp'])]
+        return cfg, [reel.ReelItem(str(demo), 'a', 1, mode, weapons=['awp', 'ak47'])]
     return prepare
 
 

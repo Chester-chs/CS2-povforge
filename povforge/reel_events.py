@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import math
+import subprocess
 from pathlib import Path
 import shutil
 
 from . import cut_rules, pipeline, effects
 from .demo import load_demo, unpack_demo, round_sides, event_round_end
 from .hlae import actual_starts, clip_id
-from .media import probe
+from .media import frame_window, probe
 
 
 @dataclass(frozen=True)
@@ -31,11 +33,49 @@ def first_person_kills(deaths, sides=None) -> list:
             and d.tick <= died.get(d.attacker_steamid, float('inf'))]
 
 
+def selection_groups(items):
+    """Combine predicates for the same POV or ordered duel, preserving selection order."""
+    groups = {}
+    for item in dict.fromkeys(items):
+        key = item.demo, item.steamid, item.round, item.opponent if item.mode == "duel" else ""
+        groups.setdefault(key, []).append(item)
+    return groups.values()
+
+
+def select_kills(filters, candidates, deaths, side):
+    """Return matching POV kills and the ticks a weapon cut must avoid.
+
+    A successful selection without weapons still admits the whole round (None).
+    Keep each weapon/trait pair intact when taking the union of multiple selections.
+    """
+    selected = [d for d in candidates if any(f.matches(d) for f in filters)]
+    unrestricted = [f for f in filters if not f.weapons]
+    if len(unrestricted) == len(filters) or any(
+            not f.filtered or any(f.matches(d) for d in selected) for f in unrestricted):
+        return selected, None
+    item = filters[0]
+    players = (item.steamid, item.opponent) if item.mode == "duel" else (item.steamid,)
+    # Include posthumous frags and, in a duel, other fights by either participant.
+    excluded = [d.tick for d in deaths if d.attacker_steamid in players and d.is_frag(side) and d not in selected]
+    return cut_rules.separable(selected, excluded), excluded
+
+
+def shot_bounds(start, stop, first, last, excluded, rate):
+    """Intersect the round or trial limits with the nearest excluded kills."""
+    if excluded:
+        left, right = cut_rules.weapon_bounds(first, last, excluded, rate)
+        if left is not None:
+            start = max(start, left)
+        if right is not None:
+            stop = min(stop, right)
+    return start, stop
+
+
 def _close_kill_view(view, cut, death, round_stop, rate):
     """End a kill shot at `cut`. When the player dies after its last kill and before that
     cut, or shortly after it, the shot stays until they have fallen instead."""
     last = view.kill_ticks[-1]
-    if death is not None and last <= death <= cut + round(cut_rules.DEATH_AFTER_CUT * rate):
+    if death is not None and last <= death < round_stop and death <= cut + round(cut_rules.DEATH_AFTER_CUT * rate):
         # Include the death as a required recording anchor, including for old caches.
         return replace(view, end_tick=min(round_stop, death + max(1, round(cut_rules.DEATH_TAIL * rate))),
                        event_ticks=tuple(sorted(set((*view.event_ticks, death)))))
@@ -52,8 +92,8 @@ def _open_round(view, round_start, rate, deaths, motion):
 
 def _open_and_close(views, rounds) -> None:
     """Let the last shot of the whole video play out (each round's opening is set where the
-    round is planned). `rounds`: (demo, player, round) -> (round stop, the player's death or
-    None, tickrate)."""
+    round is planned). `rounds`: (demo, player, round) -> (last shot's exclusive limit,
+    the player's death or None, tickrate)."""
     last = views[-1]
     stop, death, rate = rounds[last.demo, last.steamid, last.round]
     cut = last.kill_ticks[-1] + max(1, round(cut_rules.LAST_TAIL * rate))
@@ -74,6 +114,10 @@ def _without_quiet(view, rate, mode) -> list[View]:
                            event_ticks=tuple(t for t in view.event_ticks if start <= t < end),
                            kill_ticks=tuple(t for t in view.kill_ticks if start <= t < end)))
     return out
+
+
+def _skip_quiet(views, sources, mode):
+    return [part for v in views for part in _without_quiet(v, sources[v.demo][0].tickrate, mode)]
 
 
 def duel_events(demo, sides: dict) -> list[dict]:
@@ -108,83 +152,93 @@ def load_sources(cfg, items, *, include_sides=False) -> dict:
 def select_views(items, sources: dict, before: float, after: float, motion=None,
                  skip_quiet: bool = False) -> list[View]:
     """The shots of an event reel in their final order. ``motion(demo, steamid)`` gives the
-    player's lead_in.Motion (or None) to choose where each round opens; without it only the
-    round's start and the deaths are used. With ``skip_quiet`` a round's shot comes in parts,
+    player's lead_in.Motion (or None) to choose where each round opens. A weapon selection
+    uses a fixed opening and splits at every excluded frag. With ``skip_quiet`` a shot comes in parts,
     without its long stretches between two events (a duel's shots have one event each)."""
     if not items or len({i.mode for i in items}) != 1:
         raise ValueError("Use one content mode per reel.")
     demo_order = {name: i for i, name in enumerate(dict.fromkeys(it.demo for it in items))}
-    ordered = sorted(dict.fromkeys(items), key=lambda i: (demo_order[i.demo], i.round))
-    views, rounds, shown = [], {}, set()
-    for item in ordered:
+    mode = items[0].mode
+    ordered = sorted(items, key=lambda i: (demo_order[i.demo], i.round))
+    views, rounds = [], {}
+    for filters in selection_groups(ordered):
+        item = filters[0]
         data, sides = sources[item.demo]
         ids = {p.steamid for p in data.players}
         r = next((r for r in data.rounds if r.number == item.round), None)
         if r is None or item.steamid not in ids:
             raise ValueError("The selected player or round is absent from this demo.")
         round_stop = event_round_end(data, r)
-        ds = sorted((d for d in data.deaths if r.freeze_end_tick <= d.tick < round_stop), key=lambda d: d.tick)
-        round_deaths = [d.tick for d in ds]
+        deaths = sorted((d for d in data.deaths if r.freeze_end_tick <= d.tick < round_stop), key=lambda d: d.tick)
         first_of_round = len(views)
-        death = next((d.tick for d in ds if d.victim_steamid == item.steamid), None)
+        death = next((d.tick for d in deaths if d.victim_steamid == item.steamid), None)
         side = sides.get(item.round, {})
-        own_kills = first_person_kills(ds, side)
+        own_kills = first_person_kills(deaths, side)
         # A saved queue from an older version may include a round solely for a team kill.
         friendly_only = any(d.attacker_steamid == item.steamid and d.victim_steamid != item.steamid
-                            and not d.is_frag(side) for d in ds)
-        if item.mode == "duel":
+                            and not d.is_frag(side) for d in deaths)
+        if mode == "duel":
             if (item.opponent not in ids or item.opponent == item.steamid
                     or side.get(item.steamid) not in (2, 3) or side.get(item.opponent) not in (2, 3)
                     or side[item.steamid] == side[item.opponent]):
                 raise ValueError("Duel players must be on confirmed opposing teams in each selected round.")
-            ds = [d for d in ds if {d.attacker_steamid, d.victim_steamid} == {item.steamid, item.opponent}]
+            ds = [d for d in deaths if {d.attacker_steamid, d.victim_steamid} == {item.steamid, item.opponent}]
             supported = [d for d in ds if d in own_kills]
         else:
-            ds = [d for d in ds if (item.mode == "kills_deaths" and d.victim_steamid == item.steamid)
+            ds = [d for d in deaths if (mode == "kills_deaths" and d.victim_steamid == item.steamid)
                   or (d.attacker_steamid == item.steamid and d.is_frag(side))]
             supported = [d for d in ds if d.victim_steamid == item.steamid or d in own_kills]
         if len(supported) != len(ds):
             from .reel import _log
             _log(f"Round {item.round}: skipped {len(ds) - len(supported)} posthumous kills; "
                  "the attacker's own first-person view is unavailable.")
-        ds = supported
-        if not ds:
-            if friendly_only and item.mode in ("kill_events", "kills_deaths"):
+        if not supported:
+            if any(f.weapons for f in filters) or (friendly_only and mode in ("kill_events", "kills_deaths")):
                 continue
             raise ValueError(f"Round {item.round} has no first-person events for the selected content mode.")
 
-        def shot(sid, events):
-            """One uncut view of `sid` from the first of these events to the last."""
-            first, last = events[0].tick, events[-1].tick
-            return View(item.demo, sid, item.round,
-                        max(r.freeze_end_tick, int(first - before * data.tickrate)),
-                        min(round_stop, max(last + 1, int(last + after * data.tickrate))),
-                        tuple(sorted({d.tick for d in events})),
-                        tuple(d.tick for d in events if d.attacker_steamid == sid and d.victim_steamid != sid))
+        kills = supported if mode == "duel" else [d for d in supported if d.victim_steamid != item.steamid]
+        selected, excluded = select_kills(filters, kills, deaths, side)
+        if not selected and all(f.filtered for f in filters):
+            continue
+        if mode == "duel":
+            groups = [[d] for d in selected]
+        elif excluded is None:
+            groups = [supported]
+        else:
+            # A death is kept on its own side of an intervening excluded kill. It cannot
+            # qualify a round by itself or extend a shot across that kill.
+            kept = [d for d in supported if d in selected
+                    or (d.victim_steamid == item.steamid and d.tick not in excluded)]
+            groups = cut_rules.weapon_groups(kept, excluded)
 
-        if item.mode == "duel":
-            views += [shot(sid, [d]) for d in ds if not item.filtered or item.matches(d)
-                      for sid in (item.steamid, item.opponent)]
-        # A filter keeps or drops the whole round: any of the player's kills may match. A list
-        # that names the round twice with different filters still shows it once.
-        elif (item.demo, item.steamid, item.round) not in shown and (
-                not item.filtered or any(item.matches(d) for d in ds if d.attacker_steamid == item.steamid
-                                         and d.victim_steamid != item.steamid)):
-            shown.add((item.demo, item.steamid, item.round))
-            view = shot(item.steamid, ds)
-            if item.mode == "kill_events":
-                cut = min(view.end_tick, view.kill_ticks[-1] + max(1, round(cut_rules.KILL_TAIL * data.tickrate)))
-                view = _close_kill_view(view, cut, death, round_stop, data.tickrate)
-                rounds[item.demo, item.steamid, item.round] = round_stop, death, data.tickrate
-            views.append(view)
-        if len(views) > first_of_round:
-            opener = views[first_of_round]
-            views[first_of_round] = _open_round(opener, r.freeze_end_tick, data.tickrate, round_deaths,
-                                                motion(item.demo, opener.steamid) if motion else None)
-    if views and ordered[0].mode == "kill_events":
+        players = (item.steamid, item.opponent) if mode == "duel" else (item.steamid,)
+        rate = data.tickrate
+        for events in groups:
+            first, last = events[0].tick, events[-1].tick
+            left, right = shot_bounds(r.freeze_end_tick, round_stop, first, last, excluded, rate)
+            for sid in players:
+                view = View(item.demo, sid, item.round,
+                            max(left, int(first - before * rate)),
+                            min(right, max(last + 1, int(last + after * rate))),
+                            tuple(sorted({d.tick for d in events})),
+                            tuple(d.tick for d in events if d.attacker_steamid == sid and d.victim_steamid != sid))
+                if len(views) == first_of_round:
+                    if excluded is None:
+                        view = _open_round(view, left, rate, [d.tick for d in deaths],
+                                           motion(item.demo, sid) if motion else None)
+                    else:
+                        start = cut_rules.weapon_opening(first, r.freeze_end_tick, rate)
+                        view = replace(view, start_tick=max(left, min(view.start_tick, start)))
+                if mode == "kill_events":
+                    cut = min(view.end_tick, last + max(1, round(cut_rules.KILL_TAIL * rate)))
+                    view = _close_kill_view(view, cut, death, right, rate)
+                    rounds[item.demo, sid, item.round] = right, death, rate
+                views.append(view)
+    if views and mode == "kill_events":
         _open_and_close(views, rounds)
-    if skip_quiet and ordered[0].mode != "duel":
-        views = [part for v in views for part in _without_quiet(v, sources[v.demo][0].tickrate, ordered[0].mode)]
+    if skip_quiet and mode != "duel":
+        views = _skip_quiet(views, sources, mode)
     return views
 
 
@@ -231,6 +285,7 @@ def cut_view(view: View, plan, clip: Path, actual: float, duration: float) -> tu
 def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=None):
     from . import reel
     job_suffix = "events-native-preview" if placeholder else "events-native"
+    filtered = any(item.weapons for item in items)
     fx = effects.normalize(fx) if trial_views and items[0].mode == "kills" else effects.for_event_reel(fx)
     effects.check_music(fx)
     if items and items[0].mode == "duel":
@@ -239,9 +294,11 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
     if trial_views is None:
         sources = load_sources(cfg, items)
         # Validate every source before launching CS2.
-        views = select_views(items, sources, *pace, motion=_motion_loader(sources), skip_quiet=fx["skip_quiet"])
+        views = select_views(items, sources, *pace, motion=_motion_loader(sources))
         if fx["skip_quiet"] and items[0].mode != "duel":
-            reel.log_skipped(len(views) - len({(v.demo, v.steamid, v.round) for v in views}))
+            whole = len(views)
+            views = _skip_quiet(views, sources, items[0].mode)
+            reel.log_skipped(len(views) - whole)
     else:
         sources, views = trial_views
     if not views:
@@ -263,7 +320,13 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                 if seg.round_number not in remaining or i >= len(clips) or not clips[i].exists():
                     continue
                 actual = starts.get(clip_id(seg), float(seg.start_tick))
-                info = probe(clips[i], cfg.compose.ffmpeg)
+                try:
+                    info = probe(clips[i], cfg.compose.ffmpeg)
+                except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError):
+                    if not filtered or not (whole_match or cached_events):
+                        raise
+                    reel._log(f"Round {seg.round_number}: skipped an unreadable cached take.")
+                    continue
                 duration = info.frames / info.fps if getattr(info, 'fps', 0) else info.duration
                 group = [v for v in wanted if v.round == seg.round_number]
                 edge = 2 * plan.tickrate / cfg.record.fps
@@ -279,7 +342,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                     # Other event selections may start late or end mid-action.
                     if any(late(v) or short(v) for v in group):
                         continue
-                elif whole_match and any(late(v) or (v == closed and short(v)) for v in group):
+                elif whole_match and any(late(v) or ((filtered or v == closed) and short(v)) for v in group):
                     # A whole-match recording stops soon after the round: record this round again
                     # when the video's last shot needs more than it holds, or a round's opening
                     # starts before it.
@@ -288,8 +351,18 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                     cuts = {v: cut_view(v, plan, clips[i], actual, duration) for v in group}
                 except ValueError:
                     continue
+                if filtered and getattr(info, "fps", 0):
+                    try:
+                        for v, (_, a, b, _) in cuts.items():
+                            required = [(t - actual) / plan.tickrate - a for t in v.event_ticks]
+                            frame_window(info, a, b, required)
+                    except ValueError:
+                        if cached_events or whole_match:
+                            continue  # Another recording can have a different frame origin.
+                        raise
                 # Accept a complete round from a single tick clock, including on retry.
-                pipeline.refresh_frag_index(job, plan, sources[demo][0])
+                if not filtered:
+                    pipeline.refresh_frag_index(job, plan, sources[demo][0])
                 spans.update(cuts)
                 contexts[(demo, sid, seg.round_number)] = job, plan
                 remaining.remove(seg.round_number)
@@ -312,6 +385,11 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
             if trial_views:
                 start = min(v.start_tick for v in wanted)
                 stop = max(v.end_tick for v in wanted)
+                if filtered:
+                    # The recorder starts on a rendered frame, potentially a
+                    # fractional tick late. These handles never enter cut_view.
+                    pad = max(1, math.ceil(2 * sources[demo][0].tickrate / cfg.record.fps))
+                    start, stop = max(0, start - pad), stop + pad
                 plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix=job_suffix+"-trial",
                                                event_ticks=ticks, capture_bounds=(start, stop))
             else:

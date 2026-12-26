@@ -13,8 +13,8 @@ from test_workspace_browser import workspace_site
 STATIC = Path(__file__).parents[1] / 'povforge/gui/static'
 LOAD = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');let factory;
-vm.runInNewContext(['text.js','app.js'].map(f=>fs.readFileSync(path.join(process.argv[2],f),'utf8')).join(';'),{
- document:{addEventListener:(_,fn)=>fn()},Alpine:{data:(_,fn)=>factory=fn},setTimeout,clearTimeout});
+vm.runInNewContext(['text.js','commentary.js','app.js'].map(f=>fs.readFileSync(path.join(process.argv[2],f),'utf8')).join(';'),{
+ document:{addEventListener:(_,fn)=>fn()},Alpine:{data:(_,fn)=>factory=fn},setTimeout,clearTimeout,URLSearchParams});
 const app=factory();app.lang='zh';app.toast=()=>{};app.scrollContentTop=()=>{};app.loadDemos=()=>{};app.fx={};
 let sent;app.post=async(url,body)=>{sent=body;return {queue:{items:[]},state:'idle'}};app.checkRecording=async()=>true;
 const list=x=>JSON.parse(JSON.stringify(x));
@@ -76,8 +76,9 @@ def test_filters_players_and_modes_do_not_bring_back_rounds_taken_out():
  app.toggleWeapon('ak47');
  assert.deepStrictEqual(rounds(),[1],'a filter only narrows the chosen rounds');
  assert.strictEqual(grid().rounds[3].usable,false);
- assert.strictEqual(grid().rounds[3].k,2,'the dots stay the kills of the round');
+ assert.strictEqual(grid().rounds[3].k,0,'a hidden round has no matching dots');
  app.toggleAllWeapons();
+ assert.strictEqual(grid().rounds[3].k,2,'all weapons restores the round dots');
  assert.deepStrictEqual(rounds(),[1,4],'round 4 returns, round 3 stays out');
  app.removeReelItem(0);
  app.toggleTrait('smoke');app.toggleTrait('smoke');

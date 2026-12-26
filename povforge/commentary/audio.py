@@ -26,7 +26,7 @@ def _run(command: list[str], timeout: int) -> bytes:
 def _probe(path: Path, ffmpeg: str) -> dict:
     data = _run([ffprobe_for(ffmpeg), "-v", "error", *LOCAL_INPUT, "-show_entries",
                  "stream=index,codec_type,start_time,duration,nb_frames,channels,sample_rate:"
-                 "stream_disposition=default,attached_pic:format=start_time,format_name",
+                 "stream_disposition=default,attached_pic:format=start_time,format_name,duration",
                  "-of", "json", str(path)], 30)
     return json.loads(data)
 
@@ -45,23 +45,41 @@ def _audio(tracks: list[dict]) -> dict | None:
     return next((t for t in audio if t.get("disposition", {}).get("default")), audio[0])
 
 
-def validate_broadcast(source: Path, ffmpeg: str) -> None:
+def playback_duration(container: dict, video: dict, sound: dict) -> float:
+    """Use the same zero-based media clock for audition, matching and recording."""
+    start = float(container.get("start_time") or 0)
+    duration = float(container.get("duration") or 0)
+    if start and all(t.get("duration") for t in (video, sound)):
+        duration = max(float(t.get("start_time") or 0) + float(t["duration"])
+                       for t in (video, sound)) - start
+    elif start > 0 and "matroska" in container.get("format_name", ""):
+        duration -= start
+    if not math.isfinite(start) or not 0 < duration <= 86400:
+        raise ValueError("录播时长无效或超过 24 小时。 Invalid broadcast duration.")
+    return duration
+
+
+def validate_broadcast(source: Path, ffmpeg: str) -> float:
     """Check the locally resolved VOD before starting expensive processing."""
     if str(source).startswith(("\\\\", "//")) or not source.is_file():
         raise ValueError("请选择本地解说录像。 Select a local broadcast video.")
-    tracks = _probe(source.resolve(), ffmpeg).get("streams", [])
-    _video(tracks)
+    info = _probe(source.resolve(), ffmpeg)
+    tracks = info.get("streams", [])
+    video = _video(tracks)
     audio = _audio(tracks)
     if not audio or not audio.get("channels") or not int(audio.get("sample_rate") or 0):
         raise ValueError("解说录像缺少可用音轨。 No playable broadcast audio track.")
+    return playback_duration(info.get("format", {}), video, audio)
 
 
-def _mix_filter(voice: dict, game: dict | None, duration: float) -> str:
+def _mix_filter(voice: dict, game: dict | None, duration: float, frame_duration: float = 0.) -> str:
     samples = round(duration * AUDIO_RATE)
     available = round(float(voice.get("duration") or 0) * AUDIO_RATE)
     # A frame boundary or resampling can change the duration slightly. Never
     # fill a substantial gap with the game or silently drop a long voice tail.
-    pad = min(AUDIO_RATE // 20, samples // 20)
+    # A valid 250 ms selection is 7.5 frames at 30 fps. Allow a single
+    # output-frame rounding difference without relaxing the 50 ms hard cap.
+    pad = min(AUDIO_RATE // 20, max(samples // 20, math.ceil(frame_duration * AUDIO_RATE)))
     if not available or abs(available - samples) > pad:
         raise ValueError("解说人声与片段时长不符。 Voice duration does not match the cut.")
     end = min(available, samples)
@@ -96,7 +114,9 @@ def mix_voice(piece: Path, voice: Path, ffmpeg: str) -> None:
     track = _audio(speech.get("streams", []))
     if speech.get("format", {}).get("format_name") != "wav" or not track or track.get("channels") != 1:
         raise ValueError("需要已分离的单声道人声。 Expected an isolated mono WAV.")
-    filters = _mix_filter(track, _audio(cut["streams"]), duration)
+    frames = str(video.get("nb_frames", ""))
+    count = int(frames) if frames.isdecimal() else 0
+    filters = _mix_filter(track, _audio(cut["streams"]), duration, duration / count if count else 0.)
 
     fd, name = tempfile.mkstemp(dir=piece.parent, prefix=".commentary-", suffix=".mp4")
     os.close(fd)

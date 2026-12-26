@@ -941,15 +941,18 @@ def _reel_commentary(source: str, item: dict) -> str:
     from .. import effects
     from ..commentary.inputs import normalize_source
     from ..commentary.captions import language
+    from ..commentary.style import normalize_style
 
     if not isinstance(source, str):
         raise ValueError("Invalid commentary source.")
     language(item.get("commentary_subtitles", "auto"))
+    if "commentary_style" in item:
+        normalize_style(item["commentary_style"])
     rows = item.get("reel") or []
     if (item.get("kind") != "reel" or item.get("trial") or len({r["demo"] for r in rows}) != 1
             or any(r.get("mode", "kills") != "kills" for r in rows)):
-        raise ValueError("赛事解说仅支持单场 Demo 的高光集锦，不能试录。 "
-                         "Commentary requires a highlight reel from one demo, without a trial.")
+        raise ValueError("「解说与字幕」请只选一个 Demo，不支持试录。 "
+                         "Commentary & subtitles requires a single demo and does not support trial recording.")
     if effects.normalize(item.get("effects")) != effects.normalize({}):
         raise ValueError("请关闭特效、回放和音乐，保留正常速度。 "
                          "Use the default reel settings without effects, replays or music.")
@@ -1069,6 +1072,8 @@ class Job:
             if source:
                 payload["commentary"] = source
                 payload["commentary_subtitles"] = item.get("commentary_subtitles", "auto")
+                if "commentary_style" in item:
+                    payload["commentary_style"] = item["commentary_style"]
             spec.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             args = ["--config", str(cfg), "reel", str(spec)]
         else:
@@ -1310,7 +1315,8 @@ class Queue:
         self._add_many(fields, batch_id=batch_id)
 
     def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False,
-                 hold=False, commentary: str = "", commentary_subtitles: str = "auto") -> dict:
+                 hold=False, commentary: str = "", commentary_subtitles: str = "auto",
+                 commentary_style: dict | None = None) -> dict:
         """A highlight reel: items are {demo, steamid, round} in the order they appear;
         ``fx`` the effects chosen for it (see effects.py)."""
         from .. import effects
@@ -1320,6 +1326,15 @@ class Queue:
             fields = {"demo": str(source["demo"]), "steamid": str(source["steamid"]), "round": int(source["round"]),
                       "mode": str(source.get("mode", "kills")), "opponent": str(source.get("opponent", "")),
                       "weapons": source.get("weapons", []), "traits": source.get("traits", [])}
+            if "keep_outro" in source and source["keep_outro"] is not False:
+                if not commentary:
+                    raise ValueError("请先添加赛事解说。 Choose a commentary source first.")
+                fields["keep_outro"] = source["keep_outro"]
+            for key in ("cut_start", "cut_end", "outro_seconds", "commentary_start", "commentary_end", "end_round"):
+                if source.get(key) is not None:
+                    if not commentary:
+                        raise ValueError("手动选段请先添加赛事解说。 Choose commentary before editing rounds.")
+                    fields[key] = source[key]
             if fields["mode"] == "coop":
                 fields.update(teammate=source.get("teammate", ""), switches=source.get("switches", []),
                               auto_director=source.get("auto_director", False))
@@ -1349,8 +1364,11 @@ class Queue:
                 "path": "", "steamid": "", "map": summary, "effects": options, "trial": trial is True}
         if commentary != "":
             task["commentary_subtitles"] = commentary_subtitles
+            if commentary_style is not None:
+                from ..commentary.style import normalize_style
+                task["commentary_style"] = normalize_style(commentary_style)
             task["commentary"] = _reel_commentary(commentary, task)
-        elif commentary_subtitles != "auto":
+        elif commentary_subtitles != "auto" or commentary_style is not None:
             raise ValueError("请先添加赛事解说。 Choose a commentary source first.")
         return self._add(task, hold=hold)
 
@@ -1738,6 +1756,11 @@ def make_handler(app: App):
     # A path typed or posted by the page is not a local file selection. Grants live
     # for this server session; an admitted queue item keeps its own resolved source.
     commentary_files: set[str] = set()
+    previews: dict[str, tuple[Path, tuple]] = {}
+    preview_lock = threading.Lock()
+
+    def media_stamp(st):
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
     class Handler(BaseHTTPRequestHandler):
         csrf_token = secrets.token_urlsafe(32)
@@ -1855,6 +1878,22 @@ def make_handler(app: App):
                     path=player.get((q.get('id') or [''])[0])
                     if path is None: return self._send(404,b'not found','text/plain')
                     return self._video(path)
+                if url.path.startswith("/api/commentary/media/"):
+                    key = url.path.removeprefix("/api/commentary/media/")
+                    grant = previews.get(key)
+                    if (not grant or self.headers.get("Sec-Fetch-Site", "same-origin") not in ("none", "same-origin")
+                            or self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}")):
+                        return self._send(404, b"not found", "text/plain")
+                    path, stamp = grant
+                    try:
+                        if path.resolve(strict=True) == path and not path.is_symlink():
+                            with path.open("rb") as stream:
+                                st = os.fstat(stream.fileno())
+                                if st.st_nlink == 1 and media_stamp(st) == stamp:
+                                    return self._stream_media(stream, st.st_size, "audio/mp4")
+                    except (OSError, RuntimeError):
+                        pass
+                    return self._send(404, b"not found", "text/plain")
                 if url.path == '/api/editor/media':
                     try:
                         media, kind = editor.media((q.get('id') or [''])[0])
@@ -2009,6 +2048,10 @@ def make_handler(app: App):
                 if url.path.startswith('/api/editor/'):
                     return self._edit(url)
                 b = self._body()
+                if url.path == "/api/commentary/preview":
+                    return self._commentary_preview(b)
+                if url.path == "/api/commentary/windows":
+                    return self._commentary_windows(b)
                 if url.path == "/api/demos/refresh":
                     return self._json(self._demo_library(extract=True))
                 if url.path == '/api/preflight':
@@ -2392,7 +2435,8 @@ def make_handler(app: App):
                     try:
                         app.queue.add_reel(b.get("title", ""), b.get("items") or [], b.get("summary", ""),
                                            b.get("effects"), trial=b.get('trial') is True, commentary=source,
-                                           commentary_subtitles=b.get("commentary_subtitles", "auto"))
+                                           commentary_subtitles=b.get("commentary_subtitles", "auto"),
+                                           commentary_style=b.get("commentary_style"))
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
                     except (TypeError, KeyError, AttributeError):
@@ -2576,9 +2620,102 @@ def make_handler(app: App):
         def _file(self, f: Path) -> None:
             self._send(200, Path(f).read_bytes(), CONTENT_TYPES.get(Path(f).suffix.lower(), "application/octet-stream"))
 
+        def _commentary_windows(self, body) -> None:
+            """Resolve explicit broadcast times against this session's selected demo and video."""
+            from .. import tools
+            from ..commentary import service
+            from ..config import Config
+            from ..reel import ReelItem
+
+            src = body.get("commentary") if isinstance(body, dict) else None
+            rows = body.get("items") if isinstance(body, dict) else None
+            if (not isinstance(src, str) or not src.strip()
+                    or (not src.strip().lower().startswith("https://") and src not in commentary_files)
+                    or not isinstance(rows, list) or not 1 <= len(rows) <= 1000):
+                return self._json({"error": "请先选择比赛和解说录像。 Choose a demo and a broadcast."}, 400)
+            if not preview_lock.acquire(blocking=False):
+                return self._json({"error": "正在准备解说，请稍后重试。 Commentary preview is busy."}, 409)
+            try:
+                with inspecting(app):
+                    items = []
+                    for row in rows:
+                        if (not isinstance(row, dict) or row.get("mode", "kills") != "kills"
+                                or not isinstance(row.get("demo"), str) or not row.get("weapons")
+                                or not isinstance(row.get("steamid"), str) or type(row.get("round")) is not int):
+                            raise ValueError("请确认回合及武器。 Check the selected rounds and weapons.")
+                        items.append(ReelItem(**{k: v for k, v in row.items() if k != "name"}))
+                    demo = items[0].demo
+                    if (any(it.demo != demo for it in items)
+                            or not any(r["path"] == demo for r in self._demo_library()["demos"])):
+                        raise ValueError("请从比赛库选择一场比赛。 Choose one demo from the library.")
+                    source = _reel_commentary(src, {"kind": "reel", "reel": rows})
+                    cfg = Config(output_dir=Path(app.prefs["output"]), work_dir_name=WORK_DIR_NAME)
+                    cfg.compose.ffmpeg = tools.find_ffmpeg() or "ffmpeg"
+                    cfg.record.fps = record_fps(app.prefs)
+                    windows = service.preview_windows(cfg, items, source, lambda _: None)
+                    return self._json({"windows": windows})
+            except ValueError as exc:
+                return self._json({"error": str(exc)}, 400)
+            except (KeyError, TypeError, OverflowError):
+                return self._json({"error": "解说选段无效。 Invalid commentary selection."}, 400)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                return self._json({"error": "无法匹配解说，请检查录像和比赛。 "
+                                            "Could not match the broadcast to this demo."}, 409)
+            finally:
+                app.last_seen = time.time()
+                preview_lock.release()
+
+        def _commentary_preview(self, body) -> None:
+            from .. import tools
+            from ..commentary import inputs, preview
+            src = body.get("commentary") if isinstance(body, dict) else None
+            demo = body.get("demo") if isinstance(body, dict) else None
+            if (not isinstance(demo, str) or not demo or len(demo) > 8192
+                    or not isinstance(src, str) or not src.strip()
+                    or (not src.strip().lower().startswith("https://") and src not in commentary_files)):
+                return self._json({"error": "请先选择比赛和解说录像。 Choose a demo and a broadcast."}, 400)
+            if not preview_lock.acquire(blocking=False):
+                return self._json({"error": "上一段试听仍在准备，请稍后重试。 Audio preview is busy."}, 409)
+            try:
+                with inspecting(app):
+                    source = inputs.normalize_source(src)
+                    if not source.startswith("https://") and source != src:
+                        raise ValueError("请重新选择解说录像。 Select the broadcast again.")
+                    ffmpeg = tools.find_ffmpeg() or "ffmpeg"
+                    cache = work_dir(app.prefs) / "commentary"
+                    # Only the file name is needed to choose a Bilibili episode.
+                    video = inputs.resolve_video(source, Path(Path(demo).name), cache / "broadcasts",
+                                                 ffmpeg, lambda _: None)
+                    sound, duration = preview.prepare_audio(video, cache / "previews", ffmpeg)
+                    if (sound.suffix != ".m4a" or sound.is_symlink() or sound.resolve(strict=True) != sound
+                            or sound.parent != (cache / "previews").absolute()):
+                        raise ValueError("试听缓存不可用。 Invalid audio preview.")
+                    # Compare handles on both requests. On Windows stat() and
+                    # fstat() can report different creation/change timestamps.
+                    with sound.open("rb") as media:
+                        st = os.fstat(media.fileno())
+                        if st.st_nlink != 1:
+                            raise ValueError("试听缓存不可用。 Invalid audio preview.")
+                    token = secrets.token_urlsafe(24)
+                    if len(previews) >= 16:
+                        previews.pop(next(iter(previews)))
+                    previews[token] = (sound, media_stamp(st))
+                    return self._json({"src": "/api/commentary/media/" + token, "duration": duration})
+            except ValueError as exc:
+                return self._json({"error": str(exc)}, 400)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                return self._json({"error": "无法载入解说，请检查录像、分集或可用空间。 "
+                                            "Check the broadcast, episode or available disk space."}, 409)
+            finally:
+                preview_lock.release()
+
         def _video(self, path: Path) -> None:
+            kind = {'.mov':'video/quicktime','.mkv':'video/x-matroska'}.get(path.suffix.lower(),'video/mp4')
+            with path.open("rb") as stream:
+                self._stream_media(stream, os.fstat(stream.fileno()).st_size, kind)
+
+        def _stream_media(self, stream, size, kind) -> None:
             from ..reference import byte_range
-            size = path.stat().st_size
             header = self.headers.get("Range")
             try:
                 start, end = byte_range(header, size) if header else (0, size - 1)
@@ -2589,7 +2726,7 @@ def make_handler(app: App):
                 self.end_headers()
                 return
             self.send_response(206 if header else 200)
-            self.send_header("Content-Type", {'.mov':'video/quicktime','.mkv':'video/x-matroska'}.get(path.suffix.lower(),'video/mp4'))
+            self.send_header("Content-Type", kind)
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(end - start + 1))
@@ -2597,15 +2734,14 @@ def make_handler(app: App):
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.end_headers()
             try:
-                with path.open("rb") as stream:
-                    stream.seek(start)
-                    left = end - start + 1
-                    while left > 0:
-                        chunk = stream.read(min(65536, left))
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk)
-                        left -= len(chunk)
+                stream.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = stream.read(min(65536, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
             except ConnectionError:
                 pass    # the player stopped or seeked: headers are sent, there is nothing to answer
 

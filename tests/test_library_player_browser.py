@@ -34,9 +34,11 @@ def test_recovered_queue_weapon_ui_and_real_video_event_seeking(workspace_site,t
             page.evaluate("app.player=app.demo.teams[0].players[0];app.openReel(true,'kill_events')")
             assert page.wait_for("document.querySelector('[data-weapon=ak47]')!==null",3)
             page.evaluate("document.querySelector('[data-weapon=ak47]').click()")
-            # The only shot of the video opens 10 s before the kill at 10 s and stays 8 s after the kill at 15 s.
-            assert page.wait_for("app.reel.items.length===1 && app.reelEstimate.seconds===23",3)
-            assert 'M4A4' in page.evaluate("document.querySelector('.reel-list').textContent")
+            # The final tail of the AK kill stops before the excluded M4A4 kill at 15 s.
+            assert page.wait_for("app.reel.items.length===1 && app.reelEstimate.seconds===14",3)
+            assert 'M4A4' not in page.evaluate("document.querySelector('.reel-list').textContent")
+            page.evaluate("document.querySelector('[data-weapon=all]').click()")
+            assert page.wait_for("app.reelEstimate.seconds===23 && document.querySelector('.reel-list').textContent.includes('M4A4')",3)
             page.evaluate("app.openVideos()",await_promise=True)
             page.evaluate("document.querySelector('.video-actions button').click()")
             assert page.wait_for("document.querySelector('.library-video')?.readyState>=2",10)

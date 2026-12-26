@@ -84,8 +84,7 @@ def test_report_and_validated_cache_on_changed_media(tmp_path, monkeypatch):
     path.write_bytes(b"first")
     timeline = Timeline("de_test", 64, ("A", "B", "C"), (ROUND,))
     calls = []
-    monkeypatch.setattr(service, "validate_broadcast", lambda *a: None)
-    monkeypatch.setattr(service.media, "probe", lambda *a, **kw: SimpleNamespace(duration=500))
+    monkeypatch.setattr(service, "validate_broadcast", lambda *a: 500.)
 
     def reader(*args):
         calls.append(args[0])

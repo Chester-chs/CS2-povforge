@@ -7,6 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from .commentary import style as caption_style
 from .overlay import font
 
 MAX_TEXT = 128 * 1024
@@ -144,12 +145,25 @@ def _clock(t: float) -> str:
     return f'{seconds//3600}:{seconds//60%60:02}:{seconds%60:02}.{cs:02}'
 
 
-def _draw(text: str, center: int, y: int, size: int, width: float | None = None) -> str:
-    # A lyric must never be interpreted as an ASS command or line break.
-    text = text.translate(str.maketrans({'\\': '＼', '{': '｛', '}': '｝', '\0': ''}))
+def _escape_text(text: str) -> str:
+    # Neither lyrics nor transcribed speech can add ASS commands or dialogue rows.
+    return text.translate(str.maketrans({'\\': '＼', '{': '｛', '}': '｝', '\0': '', '\r': ' ', '\n': ' '}))
+
+
+def _draw(text: str, center: int, y: int, size: int) -> str:
+    text = _escape_text(text)
     natural = max(1, font(size, cjk=True).getlength(text))
-    scale = min(100, int((width or center * 1.38) * 100 / natural))
+    scale = min(100, int(center * 1.38 * 100 / natural))
     return rf'{{\pos({center},{y})\fs{size}\fscx{max(1, scale)}}}' + text
+
+
+def _draw_caption(text: str, center: int, style: dict) -> str:
+    text = _escape_text(text)
+    size = style['size']
+    scale = caption_style.fit_scale(text, style['font'], size, 1.78 * center)
+    border = 3.3 * size / 52 * scale / 100
+    return (rf'{{\bord{border:.1f}\shad1.5}}'
+            rf'{{\pos({center},846)\fs{size}\fscx{scale}\fscy{scale}}}' + text)
 
 
 def filter_for(file: Path) -> str:
@@ -159,20 +173,27 @@ def filter_for(file: Path) -> str:
     return "ass=filename='" + path.replace("'", r"'\''") + "'"
 
 
-def ass_filter(lines: list[Line], folder: Path, size: tuple[int, int], *, letterbox=False, spoken=False) -> str:
+def ass_filter(lines: list[Line], folder: Path, size: tuple[int, int], *,
+               letterbox=False, spoken=False, style: dict | None = None) -> str:
     """Two fixed baselines above the HUD. Scale with the output instead of resizing gameplay."""
+    caption = caption_style.normalize_style(style) if spoken else None
     if not lines:
         return ''
     x = round(540 * size[0] / size[1])
     matte = (1080 - (x * 2 / 2.35)) / 2 if letterbox else 0
     y = round(1080 - matte / 2) if matte >= 95 else 856 - round(max(0, matte))
+    family, point_size = 'Microsoft YaHei', 38
+    primary, outline = '&H00FFFFFF', '&H24101218'
+    if caption:
+        family, point_size = caption['font'], caption['size']
+        primary, outline = caption_style.ass_colors(caption['color'])
     rows = [
         '[Script Info]', 'ScriptType: v4.00+', f'PlayResX: {2*x}', 'PlayResY: 1080',
         'ScaledBorderAndShadow: yes', 'WrapStyle: 2', '', '[V4+ Styles]',
         'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, '
         'Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, '
         'Alignment, MarginL, MarginR, MarginV, Encoding',
-        'Style: Lyric,Microsoft YaHei,38,&H00FFFFFF,&H00FFFFFF,&H24101218,&H70000000,'
+        f'Style: Lyric,{family},{point_size},{primary},{primary},{outline},&H70000000,'
         '-1,0,0,0,100,100,0,0,1,2.1,1,5,0,0,0,1', '', '[Events]',
         'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     ]
@@ -182,8 +203,8 @@ def ass_filter(lines: list[Line], folder: Path, size: tuple[int, int], *, letter
             continue
         cue = line.cue
         prefix = f'Dialogue: 0,{begin},{finish},Lyric,,0,0,0,,'
-        if spoken:
-            rows.append(prefix + r'{\bord3.3\shad1.5}' + _draw(cue.original, x, 846, 52, 1.42 * x))
+        if caption:
+            rows.append(prefix + _draw_caption(cue.original, x, caption))
             continue
         rows.append(prefix + _draw(cue.original, x, y - 20 if cue.translation else y, 40))
         if cue.translation:

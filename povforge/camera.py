@@ -163,7 +163,8 @@ def _prepare_shots(*, start: float, end: float, shots: list[dict], shot_paths: d
             fallback(shot, "the recording could not be read")
             continue
         source_fps = info.fps or fps
-        first_frame = round(offset * source_fps)
+        first_frame = (math.ceil(offset * source_fps - 1e-8) if shot.get("strict")
+                       else round(offset * source_fps))
         end_tick = shot["end"]
         death = _number(shot.get("death"), float("nan"))
         cut = _number(shot.get("cut"), float("nan"))

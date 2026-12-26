@@ -149,7 +149,7 @@ def test_reading_gives_short_answers(agent):
     assert best["demos"][0]["rounds"][2]["clutch"] == "1v1"
     assert [(r["demo"], r["round"]) for r in best["best"][:2]] == [(2, 9), (1, 16)]
     awp = agent.ok("highlights", {"demos": [agent.mirage], "player": NIKO, "min_kills": 1, "weapons": ["weapon_AWP"]})
-    assert [(r["round"], r["kills"]) for r in awp["demos"][0]["rounds"]] == [(3, 1), (20, 0)]
+    assert [(r["round"], r["kills"]) for r in awp["demos"][0]["rounds"]] == [(3, 1)]
     noscope = agent.ok("highlights", {"demos": [agent.mirage], "player": "NiKo", "min_kills": 1,
                                       "kill_types": ["noscope"]})
     assert [r["round"] for r in noscope["demos"][0]["rounds"]] == [3, 20]
@@ -215,6 +215,16 @@ def test_reels_pick_rounds_like_the_reel_page(agent):
     assert item["reel"][0]["name"] == "NiKo → ZywOo" and item["reel"][0]["opponent"] == ZYWOO
     assert item["effects"]["kill_counter"] is False and item["effects"]["camera"]["victim"] is False
     assert all(i["state"] == "queued" for i in agent.app.queue.snapshot()["items"])
+
+
+def test_weapon_filtered_queue_omits_empty_rounds_even_with_death_or_clutch(agent):
+    spec = {"demos": [agent.mirage], "player": "NiKo", "weapons": ["weapon_AWP"], "kill_types": ["noscope"]}
+    for mode in ("kills", "kill_events", "kills_deaths"):
+        task = agent.ok("add_reel", {**spec, "mode": mode, "rounds": ["1:7", "1:3", "1:20"]})
+        assert task["queued"]["rounds"] == ["1:3"]
+    duel = agent.ok("add_reel", {**spec, "weapons": ["deagle"], "kill_types": [],
+                                 "mode": "duel", "opponent": "zywoo"})
+    assert duel["queued"]["rounds"] == ["1:7"]
 
 
 def test_music_comes_from_the_users_library(agent):

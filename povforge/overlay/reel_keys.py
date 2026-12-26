@@ -30,7 +30,8 @@ class KeyTrack:
     def from_demo(cls, path, player, rate):
         return cls._read(demo._load_keys(demo._parser(Path(path)), player), rate)
 
-    def layer(self, cfg, output_path: Path, start_tick: float, frames: int, *, death_tick=None) -> Path:
+    def layer(self, cfg, output_path: Path, start_tick: float, frames: int, *, death_tick=None,
+              hidden=()) -> Path:
         fps, overlay = cfg.record.fps, cfg.overlay
         renderer = KeyboardRenderer(scale=overlay.keyboard_scale * cfg.record.height / 1080,
                                     bindings=overlay.key_bindings)
@@ -40,8 +41,10 @@ class KeyTrack:
             for i in range(frames):
                 visible_tick = frame_to_tick(i, start_tick, self.rate, fps)
                 tick = visible_tick + overlay.sync_offset_frames * self.rate / fps
-                sink.write(blank if death_tick is not None and visible_tick >= death_tick
-                           else renderer.render(self.track.keys(tick)))
+                inactive = (death_tick is not None and visible_tick >= death_tick)
+                if hidden and any(begin <= visible_tick < end for begin, end in hidden):
+                    inactive = True
+                sink.write(blank if inactive else renderer.render(self.track.keys(tick)))
         finally:
             sink.close()
         return output_path
@@ -88,5 +91,9 @@ def render_cut(cfg, order, index, output):
         return None
     keys, first = data
     origin = first + start * keys.rate
+    if index in getattr(order, "hidden_keys", {}):
+        # A selected broadcast may span a death and a subsequent respawn.
+        return keys.layer(cfg, output, origin, math.ceil((end - start) * cfg.record.fps),
+                          hidden=order.hidden_keys[index])
     death = next((origin + e["at"] * keys.rate for e in order.markers[index] if e["kind"] == "death"), None)
     return keys.layer(cfg, output, origin, math.ceil((end - start) * cfg.record.fps), death_tick=death)

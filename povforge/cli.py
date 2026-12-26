@@ -86,8 +86,11 @@ def _cmd_reel(args, cfg) -> None:
     data = json.loads(spec.read_text(encoding="utf-8"))
     commentary = data.get("commentary", "")
     subtitles = data.get("commentary_subtitles", "auto")
+    style = data.get("commentary_style")
     if not isinstance(commentary, str):
         raise ValueError("The commentary source must be a video path or Bilibili link.")
+    if not commentary.strip() and (style is not None or any(item.custom_cut for item in items)):
+        raise ValueError("自定解说字幕或选段前请先添加赛事解说。 Choose a commentary source first.")
     if subtitles != "auto":
         from .commentary.captions import language
         language(subtitles)
@@ -100,7 +103,8 @@ def _cmd_reel(args, cfg) -> None:
         run_reel(cfg, args.title or title, items, reel.load_effects(spec), args.placeholder)
         return
     reel.run(cfg, args.title or title, items, placeholder=args.placeholder, fx=reel.load_effects(spec),
-             **({"commentary": commentary, "commentary_subtitles": subtitles} if commentary.strip() else {}))
+             **({"commentary": commentary, "commentary_subtitles": subtitles} if commentary.strip() else {}),
+             **({"commentary_style": style} if style is not None else {}))
 
 
 def _commentary_rounds(spec: str | None) -> set[int] | None:
@@ -522,7 +526,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("reel", help="highlight reel: the kills of chosen rounds, from one or more demos")
     s.add_argument("spec", help='JSON file: {"title": "...", "items": [{"demo": path, "steamid": id, "round": n}, ...]}. '
-                   'Optional top-level "commentary" takes a local broadcast video or Bilibili link (no --trial).')
+                   'Optional top-level "commentary" takes a local broadcast video or Bilibili link (no --trial). '
+                   'For commentary, adjacent rounds play continuously. Optional end_round is inclusive. '
+                   'Item cut_start/cut_end are seconds after freeze time in the first/last round. '
+                   'Use keep_outro=true instead of cut_end to include the next buy phase. '
+                   'Optional outro_seconds counts from the next respawn. '
+                   'Alternatively provide commentary_start and commentary_end in seconds on the broadcast clock. '
+                   'Top-level commentary_style accepts font, size (28 to 80), and color (#RRGGBB).')
     s.add_argument("--title", help="file name for the reel (default: the title in the spec)")
     s.add_argument("--placeholder", action="store_true", help="grey test clips instead of recording in CS2")
     s.add_argument("--trial", action="store_true", help="record a short sample using the reel settings")

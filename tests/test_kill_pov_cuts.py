@@ -1,6 +1,6 @@
 """Kill POV: how the whole video opens, closes and cuts between its shots.
 
-Every round is one shot. It opens 10 s before its first kill (lead_in: here, with no movement
+Without a weapon selection each round is one shot. It opens 10 s before its first kill (lead_in: here, with no movement
 data and no death nearby, exactly 10 s, or the round's start when that is within 13 s), the
 video's last shot stays 8 s after its last kill, and a shot whose player dies before its cut
 or within 2 s after it stays until they have fallen. The recording side (reel_events.select_views) and the page's estimate
@@ -90,13 +90,12 @@ CASES = {
         {'one.dem': match([(1, 0, 600)], [(120, 'b', 'a', 'ak47')], 700)},
         [('one.dem', 1)], (),
         [('one.dem', 1, 0, 200)]),
-    # A filter picks rounds and never cuts inside one: the AWP kill at 10 s keeps the AK kill at
-    # 30 s, and the death right after it ends the video.
+    # Neither the later AK nor the death after it should extend the AWP shot.
     'weapon filter': (
         {'one.dem': match([(1, 0, 500)],
                           [(100, 'b', 'a', 'awp'), (300, 'c', 'a', 'ak47'), (310, 'a', 'd', 'ak47')], 600)},
         [('one.dem', 1)], ('awp',),
-        [('one.dem', 1, 0, 315)]),
+        [('one.dem', 1, 0, 180)]),
     # The round without an AWP kill is left out, so the one before it closes the video.
     'weapon filter leaves out the last round': (
         {'one.dem': match([(1, 0, 500), (2, 520, 1000)], [(200, 'b', 'a', 'awp'), (700, 'c', 'a', 'ak47')], 1100)},
@@ -107,7 +106,7 @@ CASES = {
                           [(200, 'b', 'a', 'ak47'), (400, 'c', 'a', 'awp'), (600, 'd', 'a', 'ak47'),
                            (900, 'b', 'a', 'awp'), (1100, 'c', 'a', 'ak47')], 1400)},
         [('one.dem', 1), ('one.dem', 2)], ('awp',),
-        [('one.dem', 1, 100, 620), ('one.dem', 2, 800, 1180)]),
+        [('one.dem', 1, 300, 420), ('one.dem', 2, 800, 980)]),
     # Three rounds: each opens 10 s early; the middle one ends with the usual cut.
     'every round opens early': (
         {'one.dem': match([(1, 0, 400), (2, 420, 800), (3, 820, 1200)],
@@ -237,7 +236,7 @@ def test_a_minute_without_a_kill_stays_in_the_recording_and_in_the_video(tmp_pat
         return [clip]
     monkeypatch.setattr(pipeline, 'make_recording', record)
     (_, start, end, kills), = reel.run(Config(output_dir=tmp_path / 'out'), 'Whole round',
-                                       [reel.ReelItem(str(demo), 'a', 1, 'kill_events', weapons=['awp'])])
+                                       [reel.ReelItem(str(demo), 'a', 1, 'kill_events', weapons=['awp', 'ak47'])])
     assert len(recorded) == 1 and recorded[0][0] <= 100 and recorded[0][1] >= 880, 'one clip holds the whole shot'
     assert end - start == pytest.approx(78) and kills == pytest.approx([10, 70])
 

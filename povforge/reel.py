@@ -1,8 +1,9 @@
 """Highlight reel: the kills of chosen rounds, from one or several demos and
 players, joined in the order the user picked.
 
-Each chosen round becomes one continuous piece, from at least ten seconds before
-its first kill (where lead_in picks a good start) to just after its last. The user can have
+An unfiltered round becomes one continuous piece, from before its first kill
+(where lead_in picks a good start) to just after its last. A weapon selection
+separates runs at excluded kills on the same source timeline. The user can have
 long stretches without a kill left out of it (``skip_quiet``): the recording stays whole, the
 round is then joined from several parts. The game HUD is captured with the video.
 Each demo/player pair is planned and recorded on its own
@@ -14,6 +15,7 @@ kill moments are then cut out and joined, with the effects chosen for the reel
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,15 +24,16 @@ import shutil
 import os
 import tempfile
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from . import cut_rules, effects, camera, hlae
+from .commentary.cuts import BroadcastRange
 from .compose import concat_line, free_name, safe_filename
 from .config import Config
 from .extras import _cut, kill_windows
 from .hlae import actual_starts, clip_id
 from .lead_in import round_openings
-from .media import probe
+from .media import frame_window, probe
 from . import pipeline
 from .model import KILL_TRAITS, Plan
 
@@ -47,8 +50,43 @@ class ReelItem:
     switches: tuple[tuple[int, str], ...] = ()
     auto_director: bool = False
     traits: tuple[str, ...] = ()      # kill types to keep (model.KILL_TRAITS); none = every kill
+    cut_start: float | None = None  # seconds from freeze end, not from the recorded clip
+    cut_end: float | None = None
+    keep_outro: bool = False
+    outro_seconds: float | None = None  # optional exact stop relative to the next respawn
+    commentary_start: float | None = None  # exact source times measured from the broadcast's start
+    commentary_end: float | None = None
+    end_round: int | None = None  # inclusive, for one uninterrupted commentary segment
 
     def __post_init__(self):
+        if self.end_round is not None and (self.mode != "kills" or type(self.end_round) is not int
+                                            or not self.round <= self.end_round <= 1000):
+            raise ValueError("请选择有效的连续回合。 Invalid commentary round range.")
+        if self.broadcast_cut:
+            if (self.cut_start is not None or self.cut_end is not None or self.keep_outro
+                    or self.outro_seconds is not None
+                    or any(type(v) not in (int, float) or not 0 <= v <= 86400
+                           for v in (self.commentary_start, self.commentary_end))
+                    or self.commentary_end - self.commentary_start < .25 - 1e-8):
+                raise ValueError("请单独填写解说的开始和结束时间，至少相隔 0.25 秒。 "
+                                 "Choose both broadcast times, at least 0.25 seconds apart.")
+        if type(self.keep_outro) is not bool or (self.keep_outro and self.cut_end is not None):
+            raise ValueError("请选择结束时间或保留回合后的解说。 Choose one commentary ending.")
+        if self.outro_seconds is not None and (not self.keep_outro
+                or type(self.outro_seconds) not in (float, int) or not .01 <= self.outro_seconds <= 86400):
+            raise ValueError("请填写复活后要保留的秒数。 Invalid commentary duration after respawn.")
+        if self.custom_cut:
+            for value in (self.cut_start, self.cut_end):
+                if value is not None and (type(value) not in (int, float)
+                                          or not 0 <= value <= 86400 or not math.isfinite(value)):
+                    raise ValueError("请输入有效的回合时间。 Invalid round time.")
+            if self.mode != "kills":
+                raise ValueError("请在「解说与字幕」中手动选段。 Choose times in Commentary & subtitles.")
+            # An automatic start can include buy time before freeze end.
+            # game_window checks the actual duration against the selected demo.
+            if (self.cut_end is not None and self.cut_start is not None and self.last_round == self.round
+                    and self.cut_end - self.cut_start < .25 - 1e-8):
+                raise ValueError("结束时间须比开始时间至少晚 0.25 秒。 Select at least 0.25 seconds.")
         if not isinstance(self.weapons,(list,tuple)) or len(self.weapons)>100:
             raise ValueError('Invalid weapon filter.')
         values=[]
@@ -86,6 +124,19 @@ class ReelItem:
         object.__setattr__(self, "switches", tuple(cuts))
 
     @property
+    def last_round(self) -> int:
+        return self.end_round if self.end_round is not None else self.round
+
+    @property
+    def broadcast_cut(self) -> bool:
+        return self.commentary_start is not None or self.commentary_end is not None
+
+    @property
+    def custom_cut(self) -> bool:
+        return (self.end_round is not None or self.broadcast_cut or self.keep_outro
+                or self.cut_start is not None or self.cut_end is not None)
+
+    @property
     def filtered(self) -> bool:
         return bool(self.weapons or self.traits)
 
@@ -100,7 +151,11 @@ def load_spec(path: Path) -> tuple[str, list[ReelItem]]:
     items = [ReelItem(str(i["demo"]), str(i["steamid"]), int(i["round"]),
                       str(i.get("mode", "kills")), str(i.get("opponent", "")), i.get('weapons',()),
                       i.get("teammate", ""), i.get("switches", ()), i.get("auto_director", False),
-                      i.get("traits", ()))
+                      i.get("traits", ()),
+                      cut_start=i.get("cut_start"), cut_end=i.get("cut_end"),
+                      keep_outro=i.get("keep_outro", False), outro_seconds=i.get("outro_seconds"),
+                      commentary_start=i.get("commentary_start"), commentary_end=i.get("commentary_end"),
+                      end_round=i.get("end_round"))
              for i in data.get("items", [])]
     if not items:
         raise ValueError("The highlight reel has no rounds.")
@@ -122,33 +177,109 @@ def _log(msg: str) -> None:
     print(msg, flush=True)
 
 
+@dataclass(frozen=True)
+class _HighlightCut:
+    """Absolute tick bounds, independent of where a cached recording actually began."""
+    start: float
+    stop: float
+    kills: tuple[int, ...]
+
+    def from_take(self, clip, segment, origin, duration, rate):
+        a = max(self.start, segment.start_tick, origin)
+        b = min(self.stop, segment.end_tick, origin + duration * rate)
+        if not a <= self.kills[0] <= self.kills[-1] < b:
+            return None
+        return clip, (a - origin) / rate, (b - origin) / rate, [(t - a) / rate for t in self.kills]
+
+
+def _filtered_highlights(items, sources, pace, post_death):
+    """Select on fresh Demo events, never on the weapons implicit in an old kills.json."""
+    from .demo import event_round_end
+    from .reel_events import first_person_kills, selection_groups, select_kills, shot_bounds
+
+    kept, plans = [], {}
+    before, after = pace
+    selections = (selection_groups(items) if any(it.weapons for it in items) else ([it] for it in items))
+    for filters in selections:
+        item = filters[0]
+        if not any(f.filtered for f in filters):
+            kept.append(item)
+            continue
+        data, sides = sources[item.demo]
+        r = next((r for r in data.rounds if r.number == item.round), None)
+        if r is None:
+            continue
+        sid, rate = item.steamid, data.tickrate
+        stop = event_round_end(data, r)
+        deaths = sorted((d for d in data.deaths if r.freeze_end_tick <= d.tick < stop),
+                        key=lambda d: d.tick)
+        side = sides.get(item.round, {})
+        own = [d for d in first_person_kills(deaths, side) if d.attacker_steamid == sid]
+        selected, blocked = select_kills(filters, own, deaths, side)
+        if not selected and all(f.filtered for f in filters):
+            continue
+        kept.append(item if blocked is None else next(f for f in filters if f.weapons))
+        if blocked is None:  # A type-only match still admits the entire round.
+            continue
+        death = next((d.tick for d in deaths if d.victim_steamid == sid), None)
+        if death is not None:
+            stop = min(stop, death + max(1, round(post_death * rate)))
+        runs = []
+        for group in cut_rules.weapon_groups(selected, blocked):
+            first, last = group[0].tick, group[-1].tick
+            left, right = shot_bounds(r.freeze_end_tick, stop, first, last, blocked, rate)
+            opening = first - before * rate
+            if not runs:
+                opening = min(opening, cut_rules.weapon_opening(first, r.freeze_end_tick, rate))
+            runs.append(_HighlightCut(max(left, opening), min(right, last + max(1, after * rate)),
+                                      tuple(d.tick for d in group)))
+        plans[item.demo, sid, item.round] = runs
+    return kept, plans
+
+
 def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
-                pace: tuple[float, float] | None = None) -> dict[int, list]:
-    """For each wanted round recorded in ``job``: the part to use, one continuous
-    piece from at least ROUND_LEAD seconds before its first kill (where lead_in
-    opens it) to just after its last (nothing cut out in between), as (clip,
-    start, end, kill times from the start). Rounds without a recorded clip are left out."""
+                pace: tuple[float, float] | None = None, *, cover=None, fixed_rounds=None,
+                weapon_cuts=None) -> dict[int, list]:
+    """Map planned runs or a normal round to (clip, start, end, relative kills).
+    All cuts, including those from old takes, use the measured recording clock."""
     h = cfg.highlights
     before, after = pace or (h.before, h.after)
     plan = plan or pipeline.load_plan(job)
     clips_from_cache = clips is None
     if clips is None:
         clips = [job / "clips" / f"clip_{i:03d}.mp4" for i in range(len(plan.segments))]
-    keep = [i for i, seg in enumerate(plan.segments) if seg.round_number in rounds and clips[i].exists()]
+    keep, infos = [], []
+    for i, seg in enumerate(plan.segments):
+        if seg.round_number not in rounds or i >= len(clips) or not clips[i].is_file():
+            continue
+        try:
+            info = probe(clips[i], cfg.compose.ffmpeg)
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError):
+            if not clips_from_cache or seg.round_number not in (weapon_cuts or {}):
+                raise
+            _log(f"Round {seg.round_number}: skipped an unreadable cached take.")
+            continue
+        keep.append(i)
+        infos.append(info)
     if not keep:
         return {}
-    pipeline.refresh_frag_index(job, plan)
     sub = Plan(plan.demo_path, plan.map_name, plan.tickrate, plan.player, [plan.segments[i] for i in keep])
     sub_clips = [clips[i] for i in keep]
     kf = job / "kills.json"
-    kills = [(int(t), bool(hs)) for t, hs in json.loads(kf.read_text())] if kf.exists() else []
-    durations = [probe(c, cfg.compose.ffmpeg).duration for c in sub_clips]
+    legacy = any(s.round_number not in (weapon_cuts or {}) for s in sub.segments)
+    if legacy:
+        pipeline.refresh_frag_index(job, plan)
+    kills = [(int(t), bool(hs)) for t, hs in json.loads(kf.read_text())] if legacy and kf.exists() else []
+    durations = [v.frames / v.fps if seg.round_number in (weapon_cuts or {}) and getattr(v, 'fps', 0)
+                 else v.duration for seg, v in zip(sub.segments, infos)]
     starts = actual_starts(job)
     found = kill_windows(sub, starts, kills, durations, before, after, float("inf"))
-    opening = round_openings(job, plan)
+    opening = round_openings(job, plan) if found else None
     out: dict[int, list] = {}
     for i, a, b in found:
         seg = sub.segments[i]
+        if seg.round_number in (weapon_cuts or {}):
+            continue
         t0 = starts.get(clip_id(seg), float(seg.start_tick))
         first = min((t for t, _ in kills if seg.start_tick <= t < seg.end_tick), default=None)
         if first is not None:       # one piece per round (no gap splits it): it opens the round
@@ -156,13 +287,39 @@ def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
         times = sorted((t - t0) / plan.tickrate - a for t, _ in kills if seg.start_tick <= t < seg.end_tick)
         out.setdefault(seg.round_number, []).append((sub_clips[i], a, b, [x for x in times if 0 <= x <= b - a]))
     from .video_index import source_markers
-    for seg, clip, dur in zip(sub.segments, sub_clips, durations):
+    for seg, clip, dur, info in zip(sub.segments, sub_clips, durations, infos):
+        if weapon_cuts and seg.round_number in weapon_cuts:
+            origin = starts.get(clip_id(seg), float(seg.start_tick))
+            pieces = [cut.from_take(clip, seg, origin, dur, plan.tickrate)
+                      for cut in weapon_cuts[seg.round_number]]
+            if pieces and all(p is not None for p in pieces):
+                if getattr(info, "fps", 0):
+                    try:
+                        for _, a, b, times in pieces:
+                            frame_window(info, a, b, times)
+                    except ValueError:
+                        if clips_from_cache:
+                            continue
+                        raise
+                out[seg.round_number] = pieces
+            elif not clips_from_cache:
+                raise ValueError(f"Round {seg.round_number}: the recording does not cover the selected kills.")
+            continue
+        if cover and seg.round_number in cover:
+            from .commentary.cuts import covers
+            first = starts.get(clip_id(seg), float(seg.start_tick))
+            if not covers(cover[seg.round_number], first, dur, plan.tickrate):
+                out.pop(seg.round_number, None)
+                if clips_from_cache:
+                    continue
+                raise ValueError(f"第 {seg.round_number} 回合录制未覆盖手动选段，请重录。 "
+                                 "The recording does not cover the selected range.")
         # An old whole-match clip may predate the expanded recording bounds.
         # Accept it only if its continuous span contains all live kills.
         events = source_markers(job, plan, seg.round_number)
         death = min((e["tick"] for e in events if e.get("kind") == "death"), default=float("inf"))
         live = [e["at"] for e in events if e.get("kind") == "kill" and e["tick"] <= death]
-        if live and not any(a <= min(live) and max(live) < b
+        if live and seg.round_number not in (fixed_rounds or ()) and not any(a <= min(live) and max(live) < b
                             for _, a, b, _ in out.get(seg.round_number, ())):
             out.pop(seg.round_number, None)
             if clips_from_cache:
@@ -187,13 +344,28 @@ def log_skipped(stretches: int) -> None:
 
 
 def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = False,
-        fx: dict | None = None, commentary: str = "", commentary_subtitles: str = "auto") -> Path:
+        fx: dict | None = None, commentary: str = "", commentary_subtitles: str = "auto",
+        commentary_style: dict | None = None) -> Path:
     cfg.record.limit_output()
+    if not commentary and (commentary_style is not None or any(it.custom_cut for it in items)):
+        raise ValueError("请先添加赛事解说。 Choose a commentary source first.")
     if commentary:
         if len({it.demo for it in items}) != 1 or any(it.mode != "kills" for it in items):
-            raise ValueError("解说集锦仅支持同一场 Demo 的高光回合。 Commentary requires kills from one demo.")
+            raise ValueError("解说与字幕每次仅支持一场 Demo。 Choose one demo for commentary.")
         if effects.normalize(fx) != effects.normalize({}):
             raise ValueError("使用解说时请恢复默认剪辑设置。 Commentary requires the default reel settings.")
+        from .commentary import ranges, service
+        groups = ranges.group_rounds(items)
+        alignment = service.prepare_reel(cfg, groups, commentary, _log, subtitles=commentary_subtitles,
+                                         style=commentary_style)
+        order, starts, limits = ranges.record_order(cfg, groups, alignment, placeholder)
+        try:
+            return _plain_join(cfg, title, order, alignment=alignment, commentary_starts=starts,
+                               commentary_limits=limits)
+        finally:
+            work = pipeline.work_root(cfg) / "reel pieces" / safe_filename(title)
+            if work.is_dir():
+                shutil.rmtree(work)
     if any(it.mode == "coop" for it in items):
         if any(it.mode != "coop" for it in items):
             raise ValueError("Use one content mode per reel.")
@@ -203,28 +375,16 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
     if any(it.mode != "kills" for it in items):
         from .reel_events import run_events
         return run_events(cfg, title, items, placeholder, fx)
-    if any(it.filtered for it in items):
-        from .reel_events import load_sources, first_person_kills
-        from .demo import event_round_end
-        sources=load_sources(cfg,items)
-        def matches(item):
-            if not item.filtered: return True
-            data,_=sources[item.demo]
-            r=next((r for r in data.rounds if r.number==item.round),None)
-            if r is None: return False
-            deaths=[d for d in data.deaths if r.freeze_end_tick<=d.tick<event_round_end(data,r)]
-            return any(d.attacker_steamid==item.steamid and item.matches(d)
-                       for d in first_person_kills(deaths))
-        items=[it for it in items if matches(it)]
-        if not items: raise ValueError('No kills match the selected weapon and kill type filter.')
-    alignment = None
-    if commentary:
-        # Verify the selected rounds before spending a recording session on them.
-        from .commentary.service import prepare_reel
-        alignment = prepare_reel(cfg, items, commentary, _log, subtitles=commentary_subtitles)
     h = cfg.highlights
     fx = effects.normalize(fx)
     pace = effects.pace_seconds(fx, h.before, h.after)
+    demo_sources, weapon_cuts = None, {}
+    if any(it.filtered for it in items):
+        from .reel_events import load_sources
+        demo_sources = load_sources(cfg, items)
+        items, weapon_cuts = _filtered_highlights(items, demo_sources, pace, cfg.plan.post_death_seconds)
+        if not items:
+            raise ValueError('没有符合条件的击杀。 No kills match the selected weapon and kill type filter.')
     # record with at least the usual room around the kills, so earlier recordings still fit,
     # and enough before the first kill for where lead_in may open the round
     room = (max(pace[0], h.before, cut_rules.ROUND_LEAD + cut_rules.LEAD_SEARCH), max(pace[1], h.after))
@@ -237,26 +397,50 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
     contexts: dict[tuple[str, str, int], tuple[Path, Plan]] = {}
     for n, ((demo, steamid), rounds) in enumerate(sources.items(), 1):
         _log(f"Reel source {n}/{len(sources)}: {Path(demo).name}")
-        # rounds already recorded for the whole-match video are cut from there:
-        # no reading the demo again, no CS2
+        selected = {r: weapon_cuts[demo, steamid, r] for r in rounds if (demo, steamid, r) in weapon_cuts}
+        options = {"weapon_cuts": selected} if selected else {}
+
+        def use_cached(job, wanted):
+            """Prefer a complete take, keeping a shorter usable edit as a fallback."""
+            plan = pipeline.load_plan(job)
+            got = _cut_points(cfg, job, wanted, plan=plan, pace=pace, **options)
+            complete = set()
+            for r, spans in got.items():
+                source = demo, steamid, r
+                length = sum(b - a for _, a, b, _ in spans)
+                if source in windows and length <= sum(b - a for _, a, b, _ in windows[source]):
+                    continue
+                windows[source], contexts[source] = spans, (job, plan)
+                desired = sum(run.stop - run.start for run in selected.get(r, ())) / plan.tickrate
+                if length + 2 / cfg.record.fps >= desired:
+                    complete.add(r)
+            return complete
+
         full = pipeline.whole_match_job(cfg, demo, steamid)
         if full is not None:
-            got = _cut_points(cfg, full, rounds, pace=pace)
+            got = use_cached(full, rounds)
             if got:
                 _log(f"Using the whole-match recording for round(s) {', '.join(map(str, sorted(got)))}")
-                for r, spans in got.items():
-                    windows[(demo, steamid, r)] = spans
-                    contexts[(demo, steamid, r)] = (full, pipeline.load_plan(full))
-                rounds = rounds - set(got)
+                rounds = rounds - got
+        # A previous highlights task may have used a different selection of
+        # rounds. Recut any complete takes before requesting another capture.
+        if rounds & selected.keys() and not placeholder:
+            for cached in pipeline.recording_jobs(cfg, demo, steamid, suffix="reel"):
+                rounds = rounds - use_cached(cached, rounds & selected.keys())
+                if not rounds & selected.keys():
+                    break
+        rounds = {r for r in rounds if (demo, steamid, r) not in windows}
         if not rounds:
             continue
         plan, job = pipeline.make_plan(cfg, demo, steamid, rounds, job_suffix="reel", trim_to_kills=room)
         clips = pipeline.make_recording(cfg, job, placeholder)
-        for r, spans in _cut_points(cfg, job, rounds, plan, clips, pace=pace).items():
+        for r, spans in _cut_points(cfg, job, rounds, plan, clips, pace=pace, **options).items():
             windows[(demo, steamid, r)] = spans
             contexts[(demo, steamid, r)] = (job, plan)
 
     missing = [it for it in items if (it.demo, it.steamid, it.round) not in windows]
+    if any((it.demo, it.steamid, it.round) in weapon_cuts for it in missing):
+        raise RuntimeError("录制未覆盖所有选定击杀。 Some selected kills are missing from the recordings.")
     for it in missing:
         _log(f"Note: round {it.round} of {Path(it.demo).name} was skipped (the player wasn't in it).")
     if not windows:
@@ -267,12 +451,8 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
         log_skipped(sum(map(len, windows.values())) - whole)
     camera_work = pipeline.work_root(cfg) / "camera pieces" / safe_filename(title)
     try:
-        if alignment is not None:
-            spans = _selected_spans(items, windows)
-            order = _camera_order(cfg, title, items, windows, contexts, fx, placeholder, ordered_spans=spans)
-            return _plain_join(cfg, title, order, alignment=alignment,
-                               commentary_starts=_commentary_starts(spans, contexts))
-        order = _camera_order(cfg, title, items, windows, contexts, fx, placeholder)
+        options = {"demo_sources": demo_sources} if weapon_cuts else {}
+        order = _camera_order(cfg, title, items, windows, contexts, fx, placeholder, **options)
         if not effects.is_plain(fx):
             return _with_effects(cfg, title, order, fx)
         return _plain_join(cfg, title, order)
@@ -291,6 +471,30 @@ def _selected_spans(items: list[ReelItem], windows: dict) -> list:
         source = (item.demo, item.steamid, item.round)
         result.extend((source, span) for span in windows.get(source, ()))
     return result
+
+
+def _commentary_spans(cfg, items, windows, contexts, clocks):
+    """Keep repeated rounds independent, including their individual ending choices."""
+    from .commentary.cuts import select
+    result, limits, durations = [], [], {}
+    for item in items:
+        source = item.demo, item.steamid, item.round
+        for span in windows.get(source, ()):
+            clip = span[0]
+            if clip not in durations:
+                durations[clip] = probe(clip, cfg.compose.ffmpeg).duration
+            clock = clocks[item.steamid, item.round]
+            job, plan = contexts[source]
+            seg = next(s for s in plan.segments if s.round_number == item.round)
+            first = actual_starts(job).get(clip_id(seg), float(seg.start_tick))
+            available = min(durations[clip], (clock.stop - first) / plan.tickrate)
+            span = select(item, clock, span, first, available)
+            if item.custom_cut:
+                times = [(first + t * plan.tickrate - clock.freeze) / plan.tickrate for t in span[1:3]]
+                _log(f"R{item.round} · {plan.player.name} · 手动选段 / custom cut {times[0]:.2f}–{times[1]:.2f}s")
+            result.append((source, span))
+            limits.append(None if item.cut_end is not None else available)
+    return result, limits
 
 
 def _commentary_starts(spans: list, contexts: dict) -> list[tuple[int, float]]:
@@ -315,7 +519,9 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
     from .video_index import index_order
 
     def indexed(spans):
-        output = index_order(spans, windows, contexts, in_parts)
+        output = index_order(spans, windows, contexts, in_parts,
+                             demo_sources=demo_sources if filtered else None)
+        output.weapon_filtered = filtered
         if cfg.overlay.reel_keyboard:
             from .overlay.reel_keys import sources as key_sources
             output.key_sources = key_sources(windows, contexts)
@@ -323,7 +529,8 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
 
     sources = ordered_spans if ordered_spans is not None else _selected_spans(items, windows)
     order = [span for _, span in sources]
-    in_parts = fx.get("skip_quiet") is True and items[0].mode != "duel"
+    filtered = any(item.weapons for item in items)
+    in_parts = filtered or (fx.get("skip_quiet") is True and items[0].mode != "duel")
     choice = camera.normalize_camera(fx.get("camera"))
     if not choice["victim"]:
         return indexed(order)
@@ -339,7 +546,9 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
         job, plan = contexts[source]
         data = demo_sources[demo][0] if demo_sources is not None else None
         if job not in context_cache:
-            context_cache[job] = (actual_starts(job), pipeline.load_victims(job, data))
+            # A reused recording may have stale or missing victim IDs.
+            victims = (None if filtered and data is not None else pipeline.load_victims(job, data))
+            context_cache[job] = (actual_starts(job), victims)
         starts, victims = context_cache[job]
         seg = next(sg for sg in plan.segments if sg.round_number == round_number)
         actual = starts.get(clip_id(seg), float(seg.start_tick))
@@ -347,15 +556,28 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
         clip, a, b, kills = span
         start_tick = actual + a * plan.tickrate
         shots = []
-        if kills and victims:
+        if kills and (victims or victims is None):
             if demo_key not in round_cache:
-                round_cache[demo_key] = pipeline.victim_rounds(job, plan, data)
+                round_cache[demo_key] = (pipeline.victim_limits(data) if victims is None
+                                         else pipeline.victim_rounds(job, plan, data))
             limits = round_cache[demo_key][str(round_number)]
+            focus = [round(start_tick + k * plan.tickrate) for k in kills]
+            bounds = limits["start"], limits["end"]
+            if victims is None:
+                from .reel_events import shot_bounds
+                selected_ticks = {round(actual + (x + k) * plan.tickrate)
+                                  for _, x, _, times in windows[source] for k in times}
+                sides = demo_sources[demo][1].get(round_number, {})
+                victims = [(d.tick, d.victim_steamid) for d in data.deaths
+                           if d.attacker_steamid == steamid and d.is_frag(sides)
+                           and bounds[0] <= d.tick < bounds[1]]
+                excluded = [tick for tick, _ in victims if tick not in selected_ticks]
+                bounds = shot_bounds(*bounds, min(focus), max(focus), excluded, plan.tickrate)
             shots = camera.plan_shots(
                 start_tick=start_tick, end_tick=actual + b * plan.tickrate,
-                kill_ticks=[round(start_tick + k * plan.tickrate) for k in kills],
+                kill_ticks=focus,
                 victims=[(tick, sid) for tick, sid in victims if limits["deaths"].get(sid) == tick],
-                round_bounds=(limits["start"], limits["end"]), steamid=steamid, tickrate=plan.tickrate,
+                round_bounds=bounds, steamid=steamid, tickrate=plan.tickrate,
                 camera=choice, key=f"{demo_key}:{steamid}:{round_number}", index=len(requests))
             if trial_replay_tick is not None:
                 shots = [s for s in shots if s["focus"] == trial_replay_tick][:1]
@@ -389,7 +611,7 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
         for j, shot in enumerate(s for s in shots if s["kind"] == "victim"):
             cut = group["cuts"].get(shot["id"])
             replay = camera.render_replay(
-                clip=clip, start=a, end=b, shot=shot if cut is None else {**shot, "cut": cut},
+                clip=clip, start=a, end=b, shot={**shot, "strict": filtered, **({} if cut is None else {"cut": cut})},
                 shot_paths=group["paths"], actual_starts=group["starts"], tickrate=tickrate,
                 out=work / f"replay_{i:03d}_{j:03d}.mp4", size=(cfg.record.width, cfg.record.height),
                 fps=cfg.record.fps, compose=cfg.compose,
@@ -403,6 +625,10 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                     # A single-kill highlight keeps its inline cut.
                     mode = items[0].mode
                     if mode in ("kill_events", "kills_deaths") or (mode == "kills" and round_kills > 1):
+                        at = b
+                    elif filtered and b - at < 2 / cfg.record.fps:
+                        # Rounding the insertion up to the next output frame could
+                        # leave a sub-frame tail with no source picture at all.
                         at = b
                     insertions.append((at, replay))
         result.extend(camera.interleave_replays(span, insertions, cfg.record.fps))
@@ -426,43 +652,81 @@ def _reel_destination(final: Path, work: Path):
         sidecar(staged).unlink(missing_ok=True)
 
 
+def _extend_picture(order, i, end):
+    """Include any death in the new footage in the index and the key layer."""
+    clip, a, b, kills = order[i]
+    events = getattr(order, "marker_sources", {}).get(str(clip), ())
+    for event in events:
+        if b <= event["at"] < end:
+            order.markers[i].append({**event, "at": event["at"] - a})
+    order[i] = (clip, a, end, kills)
+
+
 def _plain_join(cfg: Config, title: str, order: list, *, alignment=None,
-                commentary_starts: list[tuple[int, float]] | None = None) -> Path:
+                commentary_starts: list[tuple[int, float]] | None = None,
+                commentary_limits: list[float | None | BroadcastRange] | None = None) -> Path:
     """Keep the original quick join path when there are no visual/audio effects."""
     cfg.record.limit_output()
     if alignment is not None and (commentary_starts is None or len(commentary_starts) != len(order)):
         raise ValueError("Commentary timing does not match the reel cuts.")
+    if commentary_limits is not None and len(commentary_limits) != len(order):
+        raise ValueError("Missing POV bounds for a commentary cut.")
     out_dir = pipeline.work_root(cfg) / "reel pieces" / safe_filename(title)
     out_dir.mkdir(parents=True, exist_ok=True)
     for f in out_dir.glob("piece_*.mp4"):
         f.unlink()
     pieces = []
     mixed = False
+    seconds = 0.
     captioned = False
     size = (cfg.record.width, cfg.record.height)
     for n, (clip, a, b, _) in enumerate(order, 1):
         _log(f"Cutting the reel {n}/{len(order)}")
         piece = out_dir / f"piece_{n:03d}.mp4"
-        options = {}
-        if getattr(order, "key_sources", None):
-            from .overlay.reel_keys import render_cut
-            options["keyboard"] = render_cut(cfg, order, n - 1, piece.with_suffix(".keys.mov"))
-        if alignment is None:
-            _cut(clip, a, b, piece, cfg.compose, size, cfg.record.fps, **options)
-        else:
-            from .commentary.audio import mix_voice
-            number, tick = commentary_starts[n - 1]
-            with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
-                track = alignment.for_cut(number, tick, b - a, Path(tmp), size)
+        options, track = {}, None
+        if getattr(order, "weapon_filtered", False):
+            options["selected_kills"] = order[n - 1][3]
+        with (tempfile.TemporaryDirectory(dir=out_dir) if alignment is not None else nullcontext()) as tmp:
+            if alignment is not None:
+                from .commentary import pauses
+                from .commentary.audio import mix_voice
+                options["align_start"] = True
+                number, tick = commentary_starts[n - 1]
+                limit = (commentary_limits[n - 1] if commentary_limits is not None
+                         else probe(clip, cfg.compose.ffmpeg).duration)
+                if isinstance(limit, BroadcastRange):
+                    # This take already covers the full selected interval. Trim the
+                    # picture and keys together with the speech, never freeze it.
+                    track = alignment.for_cut(number, tick, b - a, Path(tmp), size, broadcast=limit)
+                    if track is None:
+                        raise ValueError(f"第 {number} 回合未能提取所选解说。 "
+                                         f"Missing selected commentary for round {number}.")
+                    b += track.extra
+                    order[n - 1] = (clip, a, b, [k for k in order[n - 1][3] if k < b - a])
+                    order.markers[n - 1] = [e for e in order.markers[n - 1] if e["at"] < b - a]
+                else:
+                    tail = 0. if limit is None else min(pauses.LOOKAHEAD, max(0., limit - b) + pauses.MAX_HOLD)
+                    track = alignment.for_cut(number, tick, b - a, Path(tmp), size, tail=tail)
+                if track and track.extra > 0 and isinstance(limit, (int, float)):
+                    end = b + track.extra
+                    if limit > b:
+                        b = min(end, limit)
+                        _extend_picture(order, n - 1, b)
+                    if end > b:
+                        options["hold"] = end - b
                 if track and track.subtitle_filter:
                     options["captions"] = track.subtitle_filter
                     captioned = True
-                _cut(clip, a, b, piece, cfg.compose, size, cfg.record.fps, **options)
-                if track:
-                    mix_voice(piece, track.audio, cfg.compose.ffmpeg)
-                    mixed = True
-                else:
+                if not track:
                     _log(f"第 {number} 回合未匹配到解说，保留游戏原声。 Round {number} kept its game audio.")
+            if getattr(order, "key_sources", None):
+                from .overlay.reel_keys import render_cut
+                options["keyboard"] = render_cut(cfg, order, n - 1, piece.with_suffix(".keys.mov"))
+            _cut(clip, a, b, piece, cfg.compose, size, cfg.record.fps, **options)
+            seconds += b - a + options.get("hold", 0.)
+            if track:
+                mix_voice(piece, track.audio, cfg.compose.ffmpeg)
+                mixed = True
         pieces.append(piece)
     if alignment is not None and not mixed:
         raise ValueError("所有片段均未匹配到解说，未生成集锦。 No reel cuts matched the commentary.")
@@ -489,7 +753,6 @@ def _plain_join(cfg: Config, title: str, order: list, *, alignment=None,
         out_dir.parent.rmdir()                       # gone too when no other reel is being cut
     except OSError:
         pass
-    seconds = sum(w[2] - w[1] for w in order)
     _log(f"Reel: {len(order)} moments, {seconds:.0f} s")
     _log(f"Done: {final.resolve()}")
     return final
@@ -525,7 +788,8 @@ def _with_effects(cfg: Config, title: str, order: list, fx: dict) -> Path:
     moments = []
     for i, (clip, a, b, kills) in enumerate(order):
         game, fit = _game_look(clip.parent.parent, moments[-1] if moments else None)
-        moments.append(effects.Moment(clip, a, b, kills, events=markers[i], game=game, fit=fit))
+        moments.append(effects.Moment(clip, a, b, kills, events=markers[i], game=game, fit=fit,
+                                      strict=getattr(order, "weapon_filtered", False)))
     stats = None
     if fx["grade"] == "match":
         _log("Effects: measuring the colours ...")

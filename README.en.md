@@ -18,13 +18,15 @@
 
 Choose the player and rounds. **POVForge** plays the demo in CS2, records the first-person view and exports an MP4. Follow one player for an entire match, or combine highlights from up to 20 matches.
 
+> This guide follows `main`. The standalone **Commentary & subtitles** page and per-kill weapon filters are available in source. The v1.1.0 downloads predate both changes.
+
 ## Keys, commentary and captions
 
 **Follow the movement.** Turn on the key overlay for a match or a reel. Confirm W, A, S, D, Space and Ctrl or choose your own labels. They light up above the money counter based on the actions in the demo.
 
-**Hear the original call.** In Highlight reel, select one map and add a recording of the same match or a public Bilibili BV link. POVForge uses the clock and kill feed to match the original call to the player's view. It isolates the commentary locally and mixes it with the game's audio.
+**Hear the original call.** Open **Commentary & subtitles** in the sidebar, select one demo and add the same match's recording or a public Bilibili link. POVForge uses the clock and kill feed to match the commentary to the player's view. It isolates the voice locally and mixes it with the game's audio.
 
-**Keep the words on screen.** Choose the spoken language under Commentary subtitles. Chinese and English captions are burned into the video. You can also use auto-detect or turn them off. [How matching works](docs/guide.en.md#match-commentary)
+**Choose the clip.** Consecutive rounds play in full, with no cuts between them. You can also listen to the broadcast and mark a start and end across rounds. Pick the font, size and color for Chinese or English captions. [See timing examples](docs/guide.en.md#match-commentary)
 
 <p align="center"><a href="docs/images/controls-en.webp"><img src="docs/images/controls-en.webp" width="100%" alt="Confirm the key labels and select the commentary language"></a></p>
 
@@ -33,7 +35,7 @@ Choose the player and rounds. **POVForge** plays the demo in CS2, records the fi
 You need **Windows 10 or 11**, Steam and Counter-Strike 2. FFmpeg is included. The app offers to download HLAE on first launch.
 
 1. **Install and import.** Run the [installer](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-Setup.exe) or extract the [portable ZIP](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip) and open `PovForge.exe`. Choose folders for demos and videos. POVForge unpacks RAR and ZIP match archives.
-2. **Pick a view.** Choose a mode in the sidebar, then a match and a player. Before adding commentary, try a 10-second sample to check the crosshair, framing and display options.
+2. **Pick a view.** Choose a mode in the sidebar, then a match and a player. Use a 10-second sample in a standard recording mode to check the crosshair, framing and display options.
 3. **Record.** Keep Steam running and close CS2 and any FACEIT, 5E or Perfect World anti-cheat client. Start recording or add the task to the queue. The default destination is `Videos/职业选手POV`, organized by player.
 
 > POVForge plays the demo in CS2 with `-insecure`. Stay off online servers and avoid playing other games during capture. The app restores your CS2 settings after recording. If a session is interrupted, use the restore button in Settings.
@@ -44,8 +46,9 @@ You need **Windows 10 or 11**, Steam and Counter-Strike 2. FFmpeg is included. T
 | --- | --- |
 | Full match | Every round, buy time, timeout and death. The native view continues until the player respawns. Queue multiple matches for one file per match. |
 | Skip waiting | Shorter rounds with less downtime. Pick individual rounds when you only want part of the match. |
-| Kills · Kills and deaths | Continuous footage from the first kill to the last in each round. Include the player's death if you want to see how the fight ended. |
+| Kills · Kills and deaths | By default, watch the first kill through the last in each round. Select weapons to keep individual kills and optionally include the player's own death. |
 | Highlight reel | Rounds with three or more kills or a won clutch. Add a double kill by hand, drop a round or drag it into a new position. |
+| Commentary & subtitles | Rounds 8, 9 and 10 form one continuous clip. Rounds 1, 5 and 7 form three. Use broadcast times to include post-round commentary. |
 | Duels · Clutches | Follow two opponents through their encounters or watch teammates finish a round together. |
 
 <p align="center">
@@ -58,7 +61,7 @@ You need **Windows 10 or 11**, Steam and Counter-Strike 2. FFmpeg is included. T
 <details>
 <summary><strong>Filters, player settings and editing</strong></summary>
 
-- **Find a shot.** Filter by weapon, smoke kill, no-scope, wallbang, blinded attacker, airborne kill or distance. Highlight rounds start at least ten seconds before the first kill when footage allows.
+- **Filter individual kills.** Select AWP to keep just the three AWP kills from a round with three AWP and two AK kills. Consecutive hits stay together. Intervening kills with other weapons are cut out. Choose several weapons or utility types, or narrow the selection to smoke kills, no-scopes and other kill types.
 - **Cut the wait.** The kill modes and highlight reels can skip gaps over ten seconds. Keep three seconds after the earlier kill and five before the next.
 - **Match the setup.** Record at your own CS2 resolution or use a pro's published crosshair and viewmodel. Choose stretched 4:3 or black bars.
 - **Finish the edit.** Jump to a round or kill in the library, trim a cut or change the intro. For reels without commentary, sync kills to music, search for tracks cleared for commercial use or add lyrics.

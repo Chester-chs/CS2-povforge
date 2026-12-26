@@ -75,6 +75,22 @@ def event_round_end(demo, round_: Round) -> int:
     return min(next_freeze, round_.end_tick + max(1, round(2 * demo.tickrate)))
 
 
+def next_buy_end(demo, round_: Round, respawn: int) -> int | None:
+    """Exclusive end of a verified, uninterrupted buy phase after this round.
+
+    event_round_end() also has a fallback for a missing round_start. That
+    fallback, a restart or the end of a broadcast is not proof of a respawn.
+    """
+    following = next((r for r in demo.rounds if r.number == round_.number + 1), None)
+    if following is None or not round_.end_tick <= respawn < following.freeze_end_tick <= demo.last_tick:
+        return None
+    starts = {t for t in getattr(demo, "round_starts", ())
+              if round_.freeze_end_tick < t <= following.freeze_end_tick}
+    if starts != {respawn}:
+        return None
+    return following.freeze_end_tick
+
+
 def _sid(v) -> str | None:
     """Normalise a steamid from demoparser2 (int, float or str) to a string."""
     if v is None or (isinstance(v, float) and pd.isna(v)):

@@ -139,7 +139,8 @@ def read(video, work=None):
     return clean(read_data(video, work).get('events'))
 
 
-def record_events(job,demo,steamid):
+def event_rows(demo, steamid, sides=None):
+    """Read all source events independently of an existing recording's cached index."""
     from .demo import event_round_end
     names={p.steamid:p.name for p in demo.players}
     rows=[]
@@ -147,25 +148,31 @@ def record_events(job,demo,steamid):
         stop = event_round_end(demo,r)
         for d in demo.deaths:
             if not r.freeze_end_tick<=d.tick<stop: continue
-            if d.attacker_steamid==steamid and d.is_frag(): kind='kill'
+            if d.attacker_steamid==steamid and d.is_frag((sides or {}).get(r.number)): kind='kill'
             elif d.victim_steamid==steamid: kind='death'
             else: continue
             rows.append({'tick':d.tick,'round':r.number,'kind':kind,'player':names.get(steamid,steamid),
                          'victim':names.get(d.victim_steamid,d.victim_steamid or ''),
                          'weapon':d.weapon or '', 'headshot':bool(d.headshot)})
+    return rows
+
+
+def record_events(job,demo,steamid):
+    rows = event_rows(demo, steamid)
     if not _store(Path(job)/'event-index.json', rows):
         raise OSError('Could not save the recording event index.')
     return rows
 
 
-def source_markers(job,plan,round_number):
+def source_markers(job,plan,round_number,rows=None):
     from .hlae import actual_starts,clip_id
     rounds = getattr(plan, 'continuous_rounds', None)
     seg=next((s for s in (rounds or plan.segments) if s.round_number==round_number),None)
     if seg is None: return []
     take = plan.segments[0] if rounds else seg
     start=actual_starts(job).get(clip_id(take),float(take.start_tick))
-    rows=_read_json(Path(job)/'event-index.json',None)
+    if rows is None:
+        rows=_read_json(Path(job)/'event-index.json',None)
     if not isinstance(rows,list):
         rows=[{'tick':r[0],'kind':'kill','round':seg.round_number} for r in _read_json(Path(job)/'kills.json',[])
               if isinstance(r,list) and r and type(r[0]) in (int,float) and seg.start_tick<=r[0]<seg.end_tick]
@@ -181,27 +188,46 @@ class IndexedOrder(list):
     pass
 
 
-def index_order(order,windows,contexts,in_parts=False):
+def index_order(order,windows,contexts,in_parts=False,*,demo_sources=None):
     """``in_parts``: a round can come in several parts (reel "skip_quiet"). Only the first starts the
     round in the finished video's events; the later ones just name it at their cut."""
     lookup={}; started=set()
+    fresh = {}
     for source,spans in windows.items():
         if source not in contexts: continue
         job,plan=contexts[source]
+        demo, sid, number = source
+        if demo_sources is not None and (demo, sid) not in fresh:
+            data, sides = demo_sources[demo]
+            fresh[demo, sid] = event_rows(data, sid, sides)
+        events = source_markers(job, plan, number, fresh.get((demo, sid)))
         for span in spans:
-            lookup[str(span[0])]=(source_markers(job,plan,source[2]),source[2],plan)
+            lookup[str(span[0])]=(events, number, plan)
     result=IndexedOrder(order); result.markers=[]
+    # A commentary cut can follow its speaker past the planned out-point.
+    result.marker_sources = {clip: events for clip, (events, _, _) in lookup.items()}
     result.source_events = {clip: sorted(e['at'] for e in events if e.get('kind') in ('kill', 'death'))
                             for clip, (events, _, _) in lookup.items()}
-    for clip,a,b,_ in order:
+    for clip,a,b,kills in order:
         if str(clip) not in lookup:
             result.markers.append([{'at':0,'kind':'replay'}]);continue
         events,round_number,plan=lookup[str(clip)]
         again={'again':True} if in_parts and str(clip) in started else {}
         started.add(str(clip))
-        result.markers.append([{'at':0,'kind':'round','round':round_number,'player':plan.player.name,
-                               'map':plan.map_name,'source':Path(plan.demo_path).name,**again}]+
-                              [{**e,'at':e['at']-a} for e in events if a<=e['at']<b])
+        markers = [{'at':0,'kind':'round','round':round_number,'player':plan.player.name,
+                    'map':plan.map_name,'source':Path(plan.demo_path).name,**again}]
+        for event in events:
+            at = event['at'] - a
+            if demo_sources is not None and event['kind'] == 'kill':
+                # The counter, replay and music follow these exact same offsets. In
+                # particular, do not resurrect posthumous kills in a death hold.
+                at = next((k for k in kills if abs(k - at) < 1e-7), None)
+                if at is None:
+                    continue
+            elif not a <= event['at'] < b:
+                continue
+            markers.append({**event, 'at': at})
+        result.markers.append(markers)
     return result
 
 

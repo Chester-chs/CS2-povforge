@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .compose import AUDIO_RATE, ComposeSettings, concat_line
-from .media import ffprobe_for, probe
+from .media import ffprobe_for, frame_window, probe
 from .camera import normalize_camera
 from .cut_rules import PACES     # pace name -> seconds (before, after); None = the settings
 
@@ -186,6 +186,7 @@ class Moment:
     game: tuple[int, int] | None = None      # recorded CS2 window, or the whole output frame
     fit: str = "pad"
     keyboard: Path | None = None
+    strict: bool = False             # enforce the selected source frames before any effect
 
     def counter_position(self, size: tuple[int, int]) -> tuple[float, float, float] | None:
         """Radar-relative x, y and game height in output pixels. None keeps the original drawtext."""
@@ -470,9 +471,19 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
     w, h = size
     vf = ["setpts=PTS-STARTPTS",
           f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"]
-    if len(parts) > 1:
+    seek, input_length, atrim = f"{m.start:.3f}", f"{m.length:.3f}", ""
+    stretch = len(parts) > 1 or (m.strict and parts[0][2] != 1)
+    if m.strict:
+        offset, vf[0], atrim = frame_window(probe(m.clip, s.ffmpeg), m.start, m.end, m.kills)
+        seek, input_length = str(offset), f"{m.end - offset + .1:.9f}"
+    if stretch:
         vf.append(f"setpts='{setpts_expr(parts)}'")
     vf.append(f"fps={fps}")
+    if m.strict:
+        # A cut can be shorter than a whole slow-motion window, even one frame.
+        # Keep its last safe frame for the mapped duration without reading past it.
+        frames = max(1, math.ceil(length * fps - 1e-7))
+        vf.extend([f"tpad=stop_mode=clone:stop_duration={_f(length + .1)}", f"trim=end_frame={frames}"])
     for f in (zoom_shake_filter(kt, fx["kill_zoom"], fx["kill_shake"], size, fps),
               flash_filter(kt if fx["kill_flash"] else []), grade):
         if f:
@@ -481,24 +492,34 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
         vf.append(f"tpad=stop_mode=clone:stop_duration={_f(freeze)}")
     if fx["kill_counter"]:
         times = [mapped(k, parts) for k in m.kills if 0 <= k < m.length]
+        if m.strict:
+            # A fractional source start can put ceil(t * fps) just beyond
+            # the end even though the last retained frame contains the kill.
+            times = [min(t, (frames - 1) / fps) for t in times]
         vf.extend(_counter_filters(initial_kills, times, fps, h, m.counter_position(size)))
     # The overlay moves with the HUD when the picture is placed inside a matte.
     keyboard_at = len(vf)
     matte = letterbox_filter(size) if fx["letterbox"] else ""
     if matte:
         vf.append(matte)
-    if first and fx["intro"] == "fade":
+    visible_kills = [mapped(k, parts) for k in m.kills] if m.strict else []
+    fade_in = first and fx["intro"] == "fade" and min(visible_kills, default=1.) >= .6
+    fade_out = (last and fx["outro"] in ("fade", "freeze")
+                and (not visible_kills or total - max(visible_kills) >= min(1.2, total / 3) + 1 / fps))
+    if fade_in:
         vf.append("fade=t=in:st=0:d=0.6")
-    if last and fx["outro"] in ("fade", "freeze"):
+    if fade_out:
         d = min(1.0, total / 3)
         vf.append(f"fade=t=out:st={_f(total - d)}:d={_f(d)}")
     vf.append("format=yuv420p")
 
     audio_in = "0:a" if has_audio(m.clip, s.ffmpeg) else "1:a"
-    cmd = [s.ffmpeg, "-y", "-loglevel", "error", "-ss", f"{m.start:.3f}", "-t", f"{m.length:.3f}", "-i", str(m.clip),
+    cmd = [s.ffmpeg, "-y", "-loglevel", "error", "-ss", seek, "-t", input_length, "-i", str(m.clip),
            "-f", "lavfi", "-t", f"{m.length:.3f}", "-i", f"anullsrc=r={AUDIO_RATE}:cl=stereo"]
     a_pre = f"aresample={AUDIO_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS"
-    if len(parts) > 1:
+    if atrim and audio_in == "0:a":
+        a_pre = f"{atrim},{a_pre}"
+    if stretch:
         names = [f"s{i}" for i in range(len(parts))]
         af = f"[{audio_in}]{a_pre},asplit={len(parts)}" + "".join(f"[{n}]" for n in names) + ";"
         for n, (a, b, sp) in zip(names, parts):
@@ -508,9 +529,9 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
         af = f"[{audio_in}]{a_pre}"
     if freeze:
         af += f",apad=pad_dur={_f(freeze)}"
-    if first and fx["intro"] == "fade":
+    if fade_in:
         af += ",afade=t=in:st=0:d=0.4"
-    if last and fx["outro"] in ("fade", "freeze"):
+    if fade_out:
         d = min(1.2, total / 3)
         af += f",afade=t=out:st={_f(total - d)}:d={_f(d)}"
     fc = f"[0:v]{','.join(vf)}[v];{af}[a]"
@@ -518,7 +539,7 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
         from .overlay.reel_keys import overlay_filter
         cmd += ["-i", str(m.keyboard)]
         # Apply the same source-to-movie time map without shaking or grading the keycaps.
-        timing = setpts_expr(parts) if len(parts) > 1 else "PTS-STARTPTS"
+        timing = setpts_expr(parts) if stretch else "PTS-STARTPTS"
         overlay = overlay_filter(s, h, game=m.game if m.fit == "pad" else None)
         fc = (f"[0:v]{','.join(vf[:keyboard_at])}[pov];[2:v]setpts='{timing}',fps={fps}[keys];"
               f"[pov][keys]{overlay},{','.join(vf[keyboard_at:])}[v];{af}[a]")
@@ -562,10 +583,17 @@ def render_transition(a: Path, b: Path, kind: str, seconds: float, offset: float
 
 # --- cards ----------------------------------------------------------------------------
 
-def grab_frame(clip: Path, at: float, out: Path, size: tuple[int, int], ffmpeg: str) -> Path | None:
+def grab_frame(clip: Path, at: float, out: Path, size: tuple[int, int], ffmpeg: str, *, window=None) -> Path | None:
     w, h = size
-    r = subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", f"{max(0.0, at):.3f}", "-i", str(clip),
-                        "-frames:v", "1", "-vf", f"scale={w}:{h}", str(out)], capture_output=True)
+    seek, video = f"{max(0.0, at):.3f}", f"scale={w}:{h}"
+    if window is not None:
+        start, end = window
+        info = probe(clip, ffmpeg)
+        offset, trim, _ = frame_window(info, start, end)
+        seek = str(offset)
+        video = f"{trim},trim=start={max(0., at - start):.9f},{video}"
+    r = subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", seek, "-i", str(clip),
+                        "-frames:v", "1", "-vf", video, str(out)], capture_output=True)
     return out if r.returncode == 0 and out.exists() else None
 
 
@@ -629,12 +657,15 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
     # the sequence: optional cards around the moments
     seq: list[tuple[str, object]] = []
     if fx["intro"] == "title":
-        bg = grab_frame(moments[0].clip, moments[0].start, work / "intro_bg.png", size, s.ffmpeg)
+        first = moments[0]
+        bounds = {"window": (first.start, first.end)} if first.strict else {}
+        bg = grab_frame(first.clip, first.start, work / "intro_bg.png", size, s.ffmpeg, **bounds)
         seq.append(("card", make_card(fx["intro_text"] or title, fx["intro_sub"], bg, work / "intro.png", size)))
     seq += [("moment", i) for i in range(len(moments))]
     if fx["outro"] == "card":
         last = moments[-1]
-        bg = grab_frame(last.clip, last.end - 0.1, work / "outro_bg.png", size, s.ffmpeg)
+        bounds = {"window": (last.start, last.end)} if last.strict else {}
+        bg = grab_frame(last.clip, last.end - 0.1, work / "outro_bg.png", size, s.ffmpeg, **bounds)
         seq.append(("card", make_card(fx["outro_text"] or title, "", bg, work / "outro.png", size)))
 
     # the transition at each join and its length
@@ -654,6 +685,18 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
             secs = fx["transition_seconds"]
         if kind != "cut":
             secs = min(secs, 0.4 * length_of(a), 0.4 * length_of(b))
+            if any(k == "moment" and moments[v].strict for k, v in (a, b)):
+                # A transition must have both a complete frame and room to
+                # finish before the first kill / start after the last one.
+                for side, (k, v) in enumerate((a, b)):
+                    if k == "moment" and moments[v].kills:
+                        m = moments[v]
+                        parts = time_map(m.length, kills[v], fx["slowmo_speed"] if fx["kill_slowmo"] else None)
+                        room = (mapped(min(m.kills), parts) if side
+                                else mapped_length(parts) - mapped(max(m.kills), parts))
+                        secs = min(secs, room - 1 / fps)
+                if secs * fps < 1:
+                    kind = "cut"
         joins.append((kind, secs if kind != "cut" else 0.0))
 
     rendered: list[Rendered] = []

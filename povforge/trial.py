@@ -9,7 +9,7 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from . import effects, hlae, pipeline, reel_events, video_index
+from . import cut_rules, effects, hlae, pipeline, reel_events, video_index
 from .compose import encode_args
 from .demo import event_round_end, find_player, load_demo, unpack_demo, round_sides
 from .media import probe
@@ -33,12 +33,13 @@ def _round_events(data, round_):
     return events, stop
 
 
-def _view(data, path, round_, sid, focus, *, seconds=SECONDS, sides=None):
+def _view(data, path, round_, sid, focus, *, seconds=SECONDS, sides=None, bounds=None):
     events, stop = _round_events(data, round_)
+    first, stop = bounds or (round_.freeze_end_tick, stop)
     death = next((d.tick for d in events if d.victim_steamid == sid), None)
     if death is not None:
         stop = min(stop, death + max(1, round(.5 * data.tickrate)))
-    start, end = _window(round_.freeze_end_tick, stop, focus, data.tickrate, seconds)
+    start, end = _window(first, stop, focus, data.tickrate, seconds)
     kills = tuple(d.tick for d in reel_events.first_person_kills(events, sides)
                   if d.attacker_steamid == sid and start <= d.tick < end)
     return View(path, sid, round_.number, start, end, (focus,), kills)
@@ -74,8 +75,10 @@ def match_view(data, sid, rounds, sides=None):
 
 def reel_views(items, sources, *, load=None, seconds=SECONDS):
     """Choose one qualifying action; a duel keeps both POVs in encounter order."""
+    seconds = min(seconds, SECONDS)
     fallback = None
-    for item in items:
+    for filters in reel_events.selection_groups(items):
+        item = filters[0]
         if item.demo not in sources and load:
             sources.update(load(item))
         data, sides = sources[item.demo]
@@ -93,12 +96,21 @@ def reel_views(items, sources, *, load=None, seconds=SECONDS):
                    {d.attacker_steamid, d.victim_steamid} == {item.steamid, item.opponent}]
         else:
             own = [d for d in own if d.attacker_steamid == item.steamid]
-        hit = next((d for d in own if not item.filtered or item.matches(d)), None)
-        if hit:
+        selected, excluded = reel_events.select_kills(filters, own, events, side)
+        if selected:
+            hit = selected[0]
             targets = [item.steamid, item.opponent] if item.mode == 'duel' else [item.steamid]
-            return ([_view(data, item.demo, r, sid, hit.tick, seconds=seconds / len(targets), sides=side)
+            bounds = None
+            if excluded:
+                # Measure the margin from the end of the uninterrupted run. Measuring it
+                # from the first kill alone can cut a second matching kill out of the sample.
+                run = next(cut_rules.weapon_groups(selected, excluded))
+                bounds = reel_events.shot_bounds(r.freeze_end_tick, stop, hit.tick, run[-1].tick,
+                                                 excluded, data.tickrate)
+            return ([_view(data, item.demo, r, sid, hit.tick, seconds=seconds / len(targets),
+                           sides=side, bounds=bounds)
                      for sid in targets], hit.tick)
-        if fallback is None and not item.filtered and item.mode in ('kills', 'kills_deaths'):
+        if fallback is None and any(not f.filtered for f in filters) and item.mode in ('kills', 'kills_deaths'):
             death = next((d for d in events if d.victim_steamid == item.steamid), None)
             if death or item.mode == 'kills':
                 focus = death.tick if death else r.freeze_end_tick
@@ -264,6 +276,6 @@ def run_reel(cfg, title, items, fx, placeholder=False):
               'death' if any(d.tick == focus and d.victim_steamid == first.steamid for d in data.deaths) else 'round')
     announce(data.map_name, first.round, name, reason)
     chosen = [item for item in items if item.demo == first.demo and item.round == first.round and
-              item.steamid == first.steamid]
+              item.steamid == first.steamid and (mode != 'duel' or item.opponent == views[1].steamid)]
     movie = reel_events.run_events(cfg, title, chosen, placeholder, settings, trial_views=(sources, views))
     return _finish(cfg, movie)

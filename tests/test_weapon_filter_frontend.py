@@ -15,7 +15,7 @@ vm.runInNewContext(['text.js','app.js'].map(f=>fs.readFileSync(require('path').j
 async function main(){
  const app=factory();app.lang='en';app.toast=()=>{};app.scrollContentTop=()=>{};
  const player={steamid:'a',name:'A',rounds_k:[3],rounds_event_k:[3]};
- const info={map_pretty:'Dust2',teams:[{players:[player]}],recording_details:{rounds:[{number:1,end:50}],
+ const info={map_pretty:'Dust2',tickrate:10,teams:[{players:[player]}],recording_details:{rounds:[{number:1,end:50}],
   seconds:{a:[50]},events:[{round:1,time:10,tick:100,attacker:'a',victim:'b',weapon:'ak47',pov:true},
   {round:1,time:15,tick:150,attacker:'a',victim:'c',weapon:'awp',pov:true},
   {round:1,time:35,tick:350,attacker:'a',victim:'d',weapon:'ak47',pov:true}]}};
@@ -23,11 +23,11 @@ async function main(){
  info.duels=info.recording_details.events.map(e=>({...e}));
  app.reel.weapons=['awp'];app.recompute();
  assert.strictEqual(app.reel.items.length,1);
- assert.strictEqual(app.reel.items[0].k,3,'round label counts every kill of the round that is kept');
- // The AWP kill at 15s keeps the whole round: the AK kills at 10s and 35s are in the same shot.
- assert.strictEqual(app.reelEstimate.seconds,43);assert.strictEqual(app.reelEstimate.segments,1);
- assert.match(app.weaponSummary(app.reel.items[0]),/AK-47 ×2/);assert.match(app.weaponSummary(app.reel.items[0]),/AWP ×1/);
- assert.deepStrictEqual(Array.from(app.itemEvents(app.reel.items[0]),e=>e.time),[10,15,35]);
+ assert.strictEqual(app.reel.items[0].k,1,'round label counts only the chosen kills');
+ // The AK kill at 10s bounds the opening at 11s. The AWP kill at 15s gets the final 8s.
+ assert.strictEqual(app.reelEstimate.seconds,12);assert.strictEqual(app.reelEstimate.segments,1);
+ assert.doesNotMatch(app.weaponSummary(app.reel.items[0]),/AK-47/);assert.match(app.weaponSummary(app.reel.items[0]),/AWP ×1/);
+ assert.deepStrictEqual(Array.from(app.itemEvents(app.reel.items[0]),e=>e.time),[15]);
  let sent;app.post=async(url,body)=>{sent=body;return {queue:{items:[]},state:'idle'}};
  app.fx={kill_counter:true};await app.startReel(false);
  assert.deepStrictEqual(Array.from(sent.items[0].weapons),['awp']);
@@ -35,6 +35,9 @@ async function main(){
  assert.match(fs.readFileSync(require('path').join(require('path').dirname(process.argv[2]),'index.html'),'utf8'),/x-model="fx.kill_counter"/);
  app.reel.weapons=['deagle'];app.recompute();assert.strictEqual(app.reel.items.length,0);
  app.reel.weapons=[];app.recompute();assert.strictEqual(app.reelEstimate.seconds,43);
+ assert.strictEqual(app.reel.items[0].k,3);
+ assert.match(app.weaponSummary(app.reel.items[0]),/AK-47 ×2/);
+ assert.deepStrictEqual(Array.from(app.itemEvents(app.reel.items[0]),e=>e.time),[10,15,35]);
  assert.deepStrictEqual(Array.from(app.reelShots,s=>[s.start,s.end]),[[0,43]]);
  const death={round:1,time:40,tick:400,attacker:'b',victim:'a',weapon:'awp',pov:true};
  info.recording_details.events.push(death);
@@ -46,7 +49,8 @@ async function main(){
  assert.strictEqual(app.reelEstimate.segments,1,'the distant kill and death stay in the same shot');
  near(app.reelEstimate.seconds,48.1);
  app.reel.weapons=['awp'];app.recompute();
- assert.strictEqual(app.reelEstimate.segments,1);near(app.reelEstimate.seconds,48.1);
+ assert.strictEqual(app.reelEstimate.segments,2);near(app.reelEstimate.seconds,15);
+ assert.deepStrictEqual(Array.from(app.reelShots,s=>[s.start,s.end]),[[11,18],[40.1,48.1]]);
  const middle=info.recording_details.events[1];
  middle.weapon='ak47';app.recompute();
  assert.strictEqual(app.reel.items.length,0,'being killed by the chosen weapon does not pass the filter');
@@ -55,8 +59,8 @@ async function main(){
  assert.strictEqual(app.reelEstimate.segments,1);
  assert.deepStrictEqual(Array.from(app.itemEvents(app.reel.items[0]),e=>e.time),[10,35,45.1],'a team kill is excluded');
  middle.teamkill=false;
- // The highlight reel opens with the round, 10s before the first kill, and ends 3s after the last (38s).
- app.reel.weapons=['awp'];app.reel.content='kills';app.recompute();assert.strictEqual(app.reelEstimate.seconds,38);
+ app.reel.content='kills';app.recompute();assert.strictEqual(app.reelEstimate.seconds,38);
+ app.reel.weapons=['awp'];app.recompute();assert.strictEqual(app.reelEstimate.seconds,7);
  const previous=app.reel.items[0];
  app.toggleWeapon('awp');
  assert.strictEqual(app.itemEvents(previous).length,0);

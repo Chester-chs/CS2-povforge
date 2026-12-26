@@ -128,6 +128,43 @@ def test_event_cut_respects_actual_start_duration_and_kill_anchors(tmp_path):
         cut_view(view, plan, tmp_path / 'clip.mp4', 90, 1)
 
 
+def test_weapon_cuts_record_only_selected_anchors_and_count_quiet_gaps_separately(tmp_path, monkeypatch):
+    from povforge import reel_events
+    data = sample()
+    data.rounds = [Round(1, 0, 800)]
+    data.deaths = [Death(200, 'b', 'a', 'awp'), Death(400, 'c', 'a', 'awp'),
+                   Death(420, 'd', 'a', 'ak47'), Death(500, 'e', 'a', 'awp')]
+    sources = {'test.dem': (data, {})}
+    monkeypatch.setattr(reel_events, 'load_sources', lambda *_: sources)
+    monkeypatch.setattr(pipeline, 'whole_match_job', lambda *_: None)
+    monkeypatch.setattr(pipeline, 'recording_jobs', lambda *a, **kw: [])
+    clip = tmp_path / 'clip.mp4'
+    clip.touch()
+    plan = Plan('test.dem', 'de_test', 10, data.players[0], [Segment(1, 100, 580, 'round_end')])
+
+    def planned(cfg, demo, sid, rounds, **kwargs):
+        assert rounds == {1} and kwargs['event_ticks'] == [200, 400, 500]
+        assert kwargs['cover'] == {1: (100, 580)}
+        return plan, tmp_path
+
+    def camera(*args, demo_sources, ordered_spans):
+        assert demo_sources is sources
+        return [span for _, span in ordered_spans]
+
+    monkeypatch.setattr(pipeline, 'make_plan', planned)
+    monkeypatch.setattr(pipeline, 'make_recording', lambda *_: [clip])
+    monkeypatch.setattr(pipeline, 'refresh_frag_index', lambda *_: None)
+    monkeypatch.setattr(reel_events, 'probe', lambda *_: SimpleNamespace(duration=48))
+    monkeypatch.setattr(reel, '_camera_order', camera)
+    monkeypatch.setattr(reel, '_plain_join', lambda cfg, title, order: order)
+    skipped = []
+    monkeypatch.setattr(reel, 'log_skipped', skipped.append)
+    item = reel.ReelItem('test.dem', 'a', 1, 'kill_events', weapons=['awp'])
+    spans = reel_events.run_events(Config(output_dir=tmp_path), 'AWP', [item], fx={'skip_quiet': True})
+    assert skipped == [1]
+    assert spans == [(clip, 0, 13, [10]), (clip, 25, 31, [5]), (clip, 35, 48, [5])]
+
+
 def test_exit_deaths_belong_to_original_round_and_end_event_is_inside_clip(tmp_path):
     from povforge.demo import event_round_end
     from povforge.reel_events import select_views, cut_view

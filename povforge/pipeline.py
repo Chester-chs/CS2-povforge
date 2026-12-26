@@ -284,12 +284,16 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
               rounds: set[int] | None = None, job_suffix: str = "",
               trim_to_kills: tuple[float, float] | None = None, *,
               event_ticks: list[int] | None = None, capture_bounds: tuple[int, int] | None = None,
-              cover: dict[int, tuple[int, int]] | None = None) -> tuple[Plan, Path]:
+              cover: dict[int, tuple[int, int]] | None = None,
+              fixed_rounds: set[int] | None = None) -> tuple[Plan, Path]:
     """Work out the clips to record. ``job_suffix`` keeps a separate job folder
     (the highlight reel uses its own); ``trim_to_kills`` = (seconds before the
     first kill, seconds after the last) records only that part of each round.
     ``cover`` = round -> (first tick, last tick) that round's clip must contain where
-    the demo has it: a cut that reaches further than ``trim_to_kills`` allows."""
+    the demo has it: a cut that reaches further than ``trim_to_kills`` allows.
+    For ``fixed_rounds``, record only the requested window plus seek padding."""
+    if fixed_rounds and (not cover or not trim_to_kills or not fixed_rounds <= cover.keys()):
+        raise ValueError("A fixed round needs two capture bounds.")
     source = Path(demo_path)
     uninterrupted = (cfg.record.continuous_match is True and rounds is None and not job_suffix
                      and trim_to_kills is None and event_ticks is None and capture_bounds is None
@@ -305,6 +309,8 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
         record["event_ticks"] = sorted(set(event_ticks))
     if cover:
         record["cover"] = [[n, *cover[n]] for n in sorted(cover)]
+    if fixed_rounds:
+        record["fixed_rounds"] = sorted(fixed_rounds)
     if capture_bounds is not None:
         record["capture_bounds"] = list(capture_bounds)
     known = saved_plan(cfg, record)
@@ -368,9 +374,9 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
                 continue
             stop = event_round_end(demo, r)
             ticks = [t for t in event_ticks if r.freeze_end_tick <= t < stop]
-            if ticks:
+            if ticks or (cover and seg.round_number in cover):
                 tail = max(1, round(((trim_to_kills or (0, 0))[1] + 1) * demo.tickrate))
-                wanted_end = max(ticks) + tail
+                wanted_end = max(ticks) + tail if ticks else seg.end_tick
                 if cover and seg.round_number in cover:
                     wanted_end = max(wanted_end, cover[seg.round_number][1] + round(demo.tickrate))
                 end = min(stop, max(seg.end_tick, wanted_end))
@@ -388,9 +394,15 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
         if cover:
             from dataclasses import replace
             pad = round(demo.tickrate)
-            segments = [replace(s, start_tick=max(whole[s.round_number].start_tick, min(s.start_tick, cover[s.round_number][0] - pad)),
-                                end_tick=min(whole[s.round_number].end_tick, max(s.end_tick, cover[s.round_number][1] + pad)))
-                        if s.round_number in cover else s for s in segments]
+            for i, seg in enumerate(segments):
+                n = seg.round_number
+                if n not in cover:
+                    continue
+                left, right = cover[n][0] - pad, cover[n][1] + pad
+                if not fixed_rounds or n not in fixed_rounds:
+                    left, right = min(seg.start_tick, left), max(seg.end_tick, right)
+                segments[i] = replace(seg, start_tick=max(whole[n].start_tick, left),
+                                      end_tick=min(whole[n].end_tick, right))
     if capture_bounds is not None:
         from dataclasses import replace
         first, stop = capture_bounds
@@ -480,17 +492,9 @@ def load_victims(job: Path, demo=None) -> list[tuple[int, str]]:
     return victims
 
 
-def victim_rounds(job: Path, plan: Plan, demo=None) -> dict:
-    """Cache the playable round and each opponent's first death independently of the main edit."""
+def victim_limits(demo) -> dict:
+    """Playable rounds and first deaths, independent of the selected weapons."""
     from .demo import event_round_end
-    path = job / "victim-rounds.json"
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pass
-    if demo is None:
-        # Jobs created before this index existed.
-        demo = load_demo(plan.demo_path)
     rounds = {}
     for r in demo.rounds:
         end = min(demo.last_tick, event_round_end(demo, r))
@@ -499,6 +503,20 @@ def victim_rounds(job: Path, plan: Plan, demo=None) -> dict:
             if r.freeze_end_tick <= d.tick < end:
                 deaths[d.victim_steamid] = min(deaths.get(d.victim_steamid, d.tick), d.tick)
         rounds[str(r.number)] = {"start": r.freeze_end_tick, "end": end, "deaths": deaths}
+    return rounds
+
+
+def victim_rounds(job: Path, plan: Plan, demo=None) -> dict:
+    """Cache the playable round and each opponent's first death independently of the main edit."""
+    path = job / "victim-rounds.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    if demo is None:
+        # Jobs created before this index existed.
+        demo = load_demo(plan.demo_path)
+    rounds = victim_limits(demo)
     temp = path.with_name(f"{path.name}.{secrets.token_hex(8)}.tmp")
     try:
         temp.write_text(json.dumps(rounds), encoding="utf-8")

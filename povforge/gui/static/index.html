@@ -22,9 +22,11 @@
 <link rel="stylesheet" href="/static/player-controls.css">
 <link rel="stylesheet" href="/static/look.css">
 <link rel="stylesheet" href="/static/liquid.css">
+<link rel="stylesheet" href="/static/commentary.css">
 <script type="module" src="/static/liquid.js"></script>
 <script defer src="/static/player-controls.js"></script>
 <script defer src="/static/text.js"></script>
+<script defer src="/static/commentary.js"></script>
 <script defer src="/static/app.js"></script>
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
@@ -233,12 +235,12 @@
       </div>
     </div>
     <div class="library-caption"><b x-text="t('demos')"></b>
-      <button class="link small select-listed" x-show="libraryDraft && libraryDemos.length" :disabled="batchSubmitting || selectionFull || libraryDemos.every(d => reelSrc(d.path, libraryDraft))"
+      <button class="link small select-listed" x-show="libraryDraft && !libraryDraft.commentaryOnly && libraryDemos.length" :disabled="batchSubmitting || selectionFull || libraryDemos.every(d => reelSrc(d.path, libraryDraft))"
               @click="addSources(libraryDemos.map(d => d.path), libraryDraft)" x-text="selectListedLabel"></button>
       <button class="link small" x-show="libraryDraft?.sources.length" @click="reelOpen ? editReel() : $refs.batchOptions?.scrollIntoView({block:'start'})"
               x-text="t(reelOpen ? 'continueReel' : 'configureBatch', {n:libraryDraft?.sources.length || 0})"></button>
       <button class="link small reset-demo-order" x-show="demoOrder.length" :disabled="batchSubmitting" @click="setDemoOrder([])" x-text="t('resetDemoOrder')"></button>
-      <span x-show="demosLoaded" x-text="t('demosFound', {n: libraryDemos.length}) + (libraryDraft ? ' · ' + t('matchLimit', {n: matchSelectionLimit}) : '')"></span></div>
+      <span x-show="demosLoaded" x-text="t('demosFound', {n: libraryDemos.length}) + (libraryDraft && !libraryDraft.commentaryOnly ? ' · ' + t('matchLimit', {n: matchSelectionLimit}) : '')"></span></div>
     <p class="hint" x-show="libraryRefreshing" role="status"><span class="spinner small"></span><span x-text="t('readingArchives')"></span></p>
     <p class="footnote err" x-show="libraryError" x-text="libraryError"></p>
     <template x-for="(issue, index) in libraryIssues" :key="index">
@@ -538,7 +540,7 @@
   </section>
 
   <!-- highlight reel: pick demos, player, rounds and order -->
-  <section class="page narrow reel" x-cloak x-show="reelOpen && !libraryOpen && !runVisible">
+  <section class="page narrow reel" :class="{'commentary-page':reel.commentaryOnly}" x-cloak x-show="reelOpen && !libraryOpen && !runVisible">
     <button class="back-library link" @click="openLibrary()"><span aria-hidden="true">‹</span><span x-text="t('chooseDemos')"></span></button>
     <header class="title-block">
       <h1 x-text="currentModeTitle"></h1>
@@ -549,7 +551,7 @@
     <div class="group"><input class="text-input" x-model="reel.title" @input="reel.titleEdited = true" :aria-label="t('reelName')"></div>
     <div class="group row key-option" x-data="{keySetting:'reel_keyboard', switchId:'opt-reel-keyboard'}" x-html="$refs.keyControls.innerHTML"></div>
 
-    <div class="group-title with-control"><h3 x-text="t('reelSources')"></h3><span class="hint" x-text="t('reelSourcesHelp')"></span></div>
+    <div class="group-title with-control"><h3 x-text="t('reelSources')"></h3><span class="hint" x-show="!reel.commentaryOnly" x-text="t('reelSourcesHelp')"></span></div>
     <ul class="group workspace-sheet">
       <template x-for="(x, orderIndex, orderRowsList) in reel.sources" :key="x.path">
         <li class="row reel-source-row" :data-order-path="x.path" :data-order-drop="orderDropEdge('reel',x.path)">
@@ -579,7 +581,8 @@
       </li>
     </ul>
 
-    <div class="reel-commentary" x-show="reel.content === 'kills'">
+    <template x-if="activeMode === 'commentary' && !libraryOpen && !runVisible">
+    <div class="reel-commentary">
       <div class="group-title with-control">
         <h3 x-text="t('commentaryTitle')"></h3>
         <span class="title-tools" x-show="commentarySource">
@@ -619,11 +622,50 @@
                 <option value="off" x-text="t('commentaryOff')"></option>
               </select>
             </label>
+            <template x-if="commentarySubtitles !== 'off'">
+              <div class="cc-style">
+                <div class="cc-style-controls">
+                  <label><span x-text="t('commentaryFont')"></span>
+                    <select class="select" id="commentary-font" :disabled="commentarySubmitting"
+                            @change="setCommentaryStyle('font', $el.value)">
+                      <template x-for="font in Object.keys(commentaryFonts)" :key="font">
+                        <option :value="font" :selected="commentaryStyle().font === font"
+                                x-text="lang === 'zh' ? commentaryFonts[font] : font"></option>
+                      </template>
+                    </select>
+                  </label>
+                  <label><span x-text="t('commentarySize')"></span>
+                    <input id="commentary-size" class="text-input inline" type="number" min="28" max="80" step="1" required
+                           :value="commentaryStyle().size" :aria-invalid="!!commentaryStyleError()" :disabled="commentarySubmitting"
+                           @input="setCommentaryStyle('size', $el.value === '' ? '' : Number($el.value))">
+                  </label>
+                  <label><span x-text="t('commentaryColor')"></span>
+                    <span class="cc-color">
+                      <input id="commentary-color" type="color" :value="commentaryStyle().color" :disabled="commentarySubmitting"
+                             @input="setCommentaryStyle('color', $el.value.toUpperCase())">
+                      <span x-text="commentaryStyle().color"></span>
+                    </span>
+                  </label>
+                  <button type="button" class="link small cc-reset-style" @click="setCommentaryStyle()"
+                          :disabled="commentarySubmitting || !commentarySource?.commentaryStyle" x-text="t('commentaryReset')"></button>
+                </div>
+                <p class="cc-error" role="alert" x-show="commentaryStyleError()" x-text="commentaryStyleError()"></p>
+                <div class="cc-preview"><span :style="commentaryPreview()" x-text="t('commentarySample')"></span></div>
+              </div>
+            </template>
           </div>
         </template>
-        <p class="hint below" x-show="commentary && !commentaryError" x-text="t('commentaryMode')"></p>
+        <div class="cc-edit-timing" x-show="commentary && !commentaryError">
+          <p class="hint" x-text="t('commentaryMode')"></p>
+          <button class="btn small" type="button" @click="openCommentaryEditor()" aria-haspopup="dialog"
+                  :disabled="recordChecking || commentarySubmitting || !!commentaryStyleError() || !!commentarySource?.pickingCommentary || !commentarySegments().length"
+                  x-text="t('commentaryEdit')"></button>
+          <span class="hint" x-show="commentarySegments().some(c => commentaryCut(c))"
+                x-text="t('commentaryEdited', {n:commentarySegments().filter(c => commentaryCut(c)).length})"></span>
+        </div>
       </div>
     </div>
+    </template>
 
     <div class="group-title with-control" x-show="reel.content === 'coop'">
       <h3 x-text="t('coopDirector')"></h3>
@@ -634,7 +676,7 @@
     </div>
     <div class="group-title with-control" x-show="reel.content !== 'coop' || !reel.autoDirector">
       <h3 x-text="t(reel.content === 'coop' ? 'coopPrimary' : 'reelPlayer')"></h3>
-      <div class="segmented" role="radiogroup" x-show="reel.content !== 'coop' || reel.sources.length > 1" :aria-label="t('reelPlayer')">
+      <div class="segmented" role="radiogroup" x-show="!reel.commentaryOnly && (reel.content !== 'coop' || reel.sources.length > 1)" :aria-label="t('reelPlayer')">
         <button role="radio" :aria-checked="reel.mode === 'same'" @click="setMode('same')" x-text="t('reelSame')"></button>
         <button role="radio" :aria-checked="reel.mode === 'each'" @click="setMode('each')" x-text="t('reelEach')"></button>
       </div>
@@ -740,8 +782,9 @@
         </template>
       </div>
       <p class="hint" x-show="weaponSelectionEmpty" x-text="lang === 'zh' ? '尚未选择。请选择武器、道具或「全部武器」。' : 'Select a weapon, a utility type, or All weapons.'"></p>
-      <p class="hint" x-show="!weaponSelectionEmpty" x-text="lang === 'zh' ? '道具砸死是投掷物直接命中，道具击杀是爆炸或燃烧致死。同一片段内的其他武器击杀也会保留。' : 'Grenade impact means a direct hit. Utility damage means an explosion or fire. Kills with other weapons in the same clip are kept too.'"></p>
-      <div class="trait-filter">
+      <p class="hint" x-show="!weaponSelectionEmpty" x-text="t('weaponHelp')"></p>
+      <p class="hint weapon-conflict" role="status" x-show="weaponConflicts" x-text="t('weaponConflict')"></p>
+      <div class="trait-filter" x-show="!reel.commentaryOnly || weaponFiltered">
         <span class="trait-label" x-text="t('killTypes')"></span>
         <div class="weapon-choices">
           <template x-for="trait in killTraits" :key="trait">
@@ -755,20 +798,21 @@
     <template x-if="reelGrids.length">
       <div class="reel-rounds">
         <h3 class="group-title" x-text="t('roundsTitle')"></h3>
-        <p class="hint below" x-text="t(reel.content === 'kills' ? 'reelRoundsBest' : 'reelRoundsAll')"></p>
+        <p class="hint below" x-text="t(weaponFiltered ? 'weaponRounds' : reel.commentaryOnly ? 'commentaryPickRounds' : reel.content === 'kills' ? 'reelRoundsBest' : 'reelRoundsAll')"></p>
+        <p class="hint below" x-show="!!reel.broadcastHits" x-text="t('commentaryAnchorHelp')"></p>
         <div class="group pad">
           <template x-for="grid in reelGrids" :key="grid.path">
             <div class="reel-grid" :data-path="grid.path">
               <div class="rounds-top">
                 <p><b x-text="sourceLabel(grid.source)"></b> <span class="muted" x-text="grid.detail"></span></p>
                 <span class="muted num" x-text="grid.count + ' / ' + grid.rounds.length"></span>
-                <button type="button" class="link small" data-pick="auto" x-show="reel.content === 'kills' && grid.byHand" @click="pickReelRounds(grid, 'auto')" x-text="t('pickAuto')"></button>
+                <button type="button" class="link small" data-pick="auto" x-show="!reel.commentaryOnly && reel.content === 'kills' && grid.byHand" @click="pickReelRounds(grid, 'auto')" x-text="t('pickAuto')"></button>
                 <button type="button" class="link small" data-pick="all" @click="pickReelRounds(grid, 'all')" x-text="t('all')"></button>
                 <button type="button" class="link small" data-pick="none" @click="pickReelRounds(grid, 'none')" x-text="t('none')"></button>
               </div>
               <div class="rounds" role="group" :aria-label="[t('roundsTitle'), sourceLabel(grid.source), grid.detail].join(' · ')">
                 <template x-for="r in grid.rounds" :key="r.round">
-                  <button type="button" class="round" :class="{ died: r.died }" :aria-pressed="r.on" :disabled="!r.usable"
+                  <button type="button" class="round" :class="{ died: r.died, 'cc-hit': !!r.matched }" :aria-pressed="r.on" :disabled="!r.usable"
                           @click="toggleReelRound(r.c)" :title="reelRoundTitle(r)">
                     <span x-text="r.round"></span>
                     <i class="kills"><template x-for="k in Math.min(r.k, 5)"><i></i></template></i>
@@ -786,8 +830,8 @@
       </div>
     </template>
     <div class="group-title with-control" x-show="reel.content !== 'coop'">
-      <h3 x-text="t('reelItems')"></h3>
-      <span class="hint num" x-show="reel.items.length" x-text="t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) })"></span>
+      <h3 x-text="t(reel.commentaryOnly ? 'commentaryOrder' : 'reelItems')"></h3>
+      <span class="hint num" x-show="reel.items.length" x-text="reel.commentaryOnly ? commentaryCount() : t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) })"></span>
     </div>
     <p class="hint below" x-show="reel.content !== 'coop'" x-text="reelContentHelp"></p>
     <template x-if="fx && canSkipQuiet">
@@ -800,14 +844,17 @@
         </label>
       </div>
     </template>
-    <div class="selection-totals reel-totals" x-show="reel.content !== 'coop'" aria-live="polite">
+    <div class="selection-totals reel-totals" x-show="reel.content !== 'coop' && !reel.items.some(i => i.pending)" aria-live="polite">
       <template x-for="row in reelTotals" :key="row.steamid"><p x-text="t(reel.content === 'duel' ? 'duelTotals' : 'selectionTotals', { name: row.name, k: row.kills, d: row.deaths })"></p></template>
     </div>
     <aside class="group pad preflight" aria-live="polite">
       <h3 x-text="lang === 'zh' ? '预计结果' : 'Before recording'"></h3><b class="estimate-main" x-text="estimateText(reelEstimate)"></b>
       <p class="hint" x-show="reel.sources.length > 1" x-text="t('includedMatches',{used:reelMatchCount,total:reel.sources.length})"></p>
       <p class="hint" x-text="estimateResources(reelEstimate,reel.content)"></p>
-      <p class="hint" x-text="reel.content === 'coop' ? t('coopMainEstimate') : lang === 'zh' ? '按事件时间和合并后的片段估算，不含重放、片头片尾、慢动作和转场；工作文件另需空间。' : 'Estimated from event times and merged clips, without replays, intros, outros, slow motion or transitions. Work files need extra space.'"></p>
+      <p class="hint" x-text="reel.commentaryOnly ? t(weaponFiltered ? 'commentaryWeaponTime' : 'commentaryTimingHelp') : reel.content === 'coop' ? t('coopMainEstimate') : lang === 'zh' ? '按事件时间和合并后的片段估算，不含重放、片头片尾、慢动作和转场。工作文件另需空间。' : 'Estimated from event times and merged clips, without replays, intros, outros, slow motion or transitions. Work files need extra space.'"></p>
+      <template x-if="reel.commentaryOnly && reel.items.length">
+        <p class="hint num cc-segment-summary" x-text="commentaryRoundSummary()"></p>
+      </template>
     </aside>
     <ul class="group reel-list" x-show="reel.content !== 'coop'">
       <template x-for="(c, i) in (reel.content === 'coop' ? [] : reel.items)" :key="c.key">
@@ -815,9 +862,9 @@
           <svg class="grip" x-show="!chronologicalReel"><use href="#i-grip-vertical"/></svg>
           <span class="idx num" x-text="i + 1"></span>
           <span class="row-main">
-            <b><span x-text="tagOf(c)"></span><em class="hs" x-show="c.hs" x-text="t('tagHs', { n: c.hs })"></em></b>
-            <small x-text="[c.map, c.name, t('roundN', { r: c.round })].join('  ')"></small>
-            <details class="weapon-details"><summary x-text="weaponSummary(c)"></summary><ul><template x-for="(e,j) in itemEvents(c)" :key="j"><li x-text="eventLabel(e,itemInfo(c))"></li></template></ul></details>
+            <b><span x-text="reel.commentaryOnly && (!weaponFiltered || c.pending) ? t('roundN', {r:c.round}) : tagOf(c)"></span><em class="hs" x-show="(!reel.commentaryOnly || weaponFiltered) && c.hs" x-text="t('tagHs', { n: c.hs })"></em></b>
+            <small x-text="c.pending ? t('commentaryPending') : c.broadcastEvents ? commentaryHitLabel(c.anchor,c.broadcastEvents) : (reel.commentaryOnly && !weaponFiltered ? [c.map,c.name] : [c.map,c.name,t('roundN', {r:c.round})]).join('  ')"></small>
+            <details class="weapon-details" x-show="!reel.commentaryOnly || (weaponFiltered && !c.pending)"><summary x-text="weaponSummary(c)"></summary><ul><template x-for="(e,j) in itemEvents(c)" :key="j"><li x-text="(c.broadcastEvents ? t('roundN',{r:e.round}) + ' · ' : '') + eventLabel(e,itemInfo(c))"></li></template></ul></details>
           </span>
           <span class="row-tools">
             <button class="icon-btn" x-show="!chronologicalReel" @click="moveReelItem(i, -1)" :disabled="i === 0" :title="t('up')" :aria-label="t('up')"><svg><use href="#i-chevron-up"/></svg></button>
@@ -826,7 +873,7 @@
           </span>
         </li>
       </template>
-      <li class="row" x-show="!reel.items.length"><span class="row-main"><small x-text="t('reelEmpty')"></small></span></li>
+      <li class="row" x-show="!reel.items.length"><span class="row-main"><small x-text="t(weaponFiltered && !reelOthers.length && !reel.commentaryOnly ? 'weaponNone' : 'reelEmpty')"></small></span></li>
     </ul>
 
     <details class="more" x-show="reelOthers.length">
@@ -845,7 +892,7 @@
     </details>
 
     <!-- style copied from finished videos; nothing imported = the rounds are simply joined -->
-    <div class="reel-style" x-show="reel.content === 'kills' && !commentary">
+    <div class="reel-style" x-show="reel.content === 'kills' && !reel.commentaryOnly">
     <div class="group-title with-control">
       <h3 x-text="t('styleTitle')"></h3>
       <span class="title-tools">
@@ -940,7 +987,7 @@
     </template>
 
     </div>
-    <template x-if="fx && fx.camera && reel.content !== 'duel' && reel.content !== 'coop' && !commentary">
+    <template x-if="fx && fx.camera && reel.content !== 'duel' && reel.content !== 'coop' && !reel.commentaryOnly">
       <div class="camera-options">
         <div class="group-title"><h3 x-text="t('fxCamera')"></h3></div>
         <p class="hint below" x-text="t('cameraHelp')"></p>
@@ -970,7 +1017,7 @@
     </template>
 
     <!-- background music: the user's own files, remembered for next time -->
-    <template x-if="fx && !commentary">
+    <template x-if="fx && !reel.commentaryOnly">
       <div>
         <div class="group-title with-control">
           <h3 x-text="t('fxMusic')"></h3>
@@ -1098,12 +1145,12 @@
     <div class="toolbar glass-surface">
       <div class="who">
         <b x-text="reel.title || currentModeTitle"></b>
-        <small x-text="reel.items.length ? t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) }) : ''"></small>
+        <small x-text="reel.commentaryOnly ? commentaryCount() : reel.items.length ? t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) }) : ''"></small>
       </div>
       <p class="why-not" x-show="reelWhyNot" x-text="reelWhyNot"></p>
-      <button class="btn sample-reel" x-show="!commentary" @click="startReel(true,true)" :disabled="!!commentary || !!reelWhyNot" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
-      <button class="btn" x-show="job.state !== 'running'" @click="startReel(false)" :disabled="!!reelWhyNot" x-text="t('reelQueue')"></button>
-      <button class="btn primary" @click="startReel(true)" :disabled="!!reelWhyNot"><span x-text="job.state === 'running' ? t('reelQueue') : t('reelMake')"></span></button>
+      <button class="btn sample-reel" x-show="!reel.commentaryOnly" @click="startReel(true,true)" :disabled="!!reel.commentaryOnly || !!reelWhyNot" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
+      <button class="btn" x-show="job.state !== 'running'" @click="startReel(false)" :disabled="!!reelWhyNot || (!!reel.commentaryOnly && commentarySubmitting)" x-text="t('reelQueue')"></button>
+      <button class="btn primary" @click="startReel(true)" :disabled="!!reelWhyNot || (!!reel.commentaryOnly && commentarySubmitting)"><span x-text="job.state === 'running' ? t('reelQueue') : t('reelMake')"></span></button>
     </div>
   </section>
 
@@ -1208,7 +1255,7 @@
   <h2 class="settings-heading" x-text="t('recordingSettings')"></h2>
   <p class="hint" id="record-native-radar" x-text="t('nativeRadarHelp')"></p>
   <ul class="group">
-      <li class="row record-profiles">
+      <li class="row record-profiles" x-show="!(reelOpen && reel.commentaryOnly)">
         <label class="row-main" for="record-profile"><b x-text="lang==='zh'?'录制预设':'Recording presets'"></b><small x-text="lang==='zh'?'保存模式、帧率、武器和录制选项；选手与保存位置单独确认。':'Save mode, FPS, weapons and recording options. Review players and destinations separately.'"></small></label>
         <div class="profile-choices"><select id="record-profile" class="select" x-model="profileSelected" @change="applyRecordingProfile()" :disabled="profileBusy"><option value="" x-text="lang==='zh'?'选择预设…':'Choose preset…'"></option><template x-for="p in (prefs.record_profiles || [])" :key="p.name"><option :value="p.name" x-text="p.name"></option></template></select><button class="btn small" x-show="profileSelected" :disabled="profileBusy" @click="removeRecordingProfile()" x-text="t('remove')"></button></div>
         <details class="profile-create"><summary x-text="lang==='zh'?'保存当前配置':'Save current options'"></summary><label for="profile-name" class="hint" x-text="lang==='zh'?'预设名称（同名会覆盖）':'Preset name (replaces the same name)'"></label><div><input id="profile-name" class="input" maxlength="40" x-model="profileName" :placeholder="lang==='zh'?'例如：AWP 120 帧':'e.g. AWP 120 FPS'"><button class="btn profile-save" :disabled="profileBusy || !profileName.trim() || (reelOpen && weaponSelectionEmpty)" @click="saveRecordingProfile()" x-text="lang==='zh'?'保存':'Save'"></button></div></details>
@@ -1730,6 +1777,135 @@
 </section>
 </main>
 </div>
+
+<dialog class="sheet cc-editor" x-ref="commentaryDialog" aria-labelledby="cc-title" aria-describedby="cc-help"
+        x-effect="if (commentaryEditor && !commentaryEditor.current()) closeCommentaryEditor()" @cancel.prevent="closeCommentaryEditor()">
+  <template x-if="commentaryEditor">
+    <div class="cc-form">
+      <header>
+        <h2 id="cc-title" tabindex="-1" autofocus x-text="t(commentaryEditor.watch == null ? 'commentaryEdit' : 'commentaryAsk')"></h2>
+        <p id="cc-help" x-text="t('commentaryBroadcastHelp')"></p>
+        <p x-show="commentaryEditor.rows.some(r => !r.broadcast)" x-text="t('commentaryClockHelp')"></p>
+        <div class="cc-audio" x-show="commentaryEditor.rows.some(r => r.broadcast)">
+          <button type="button" class="btn small cc-load" x-show="!commentaryEditor.media"
+                  @click="loadCommentaryPreview()" :disabled="commentaryEditor.loading"
+                  x-text="t(commentaryEditor.loading ? 'commentaryAudioLoading' : 'commentaryAudioLoad')"></button>
+          <small x-show="!commentaryEditor.media" x-text="t('commentaryAudioOptional')"></small>
+          <audio x-ref="commentaryAudio" controls preload="none" x-show="commentaryEditor.media"
+                 @timeupdate="commentaryAudioProgress($el)" @ended="commentaryAudioProgress($el)"
+                 @pause="commentaryAudioProgress($el)" @error="commentaryAudioFailed()"></audio>
+          <span class="num cc-position" x-show="commentaryEditor.media"
+                x-text="broadcastTime(commentaryEditor.position) + ' / ' + broadcastTime(commentaryEditor.duration)"></span>
+          <p x-show="commentaryEditor.audioError" class="cc-error" role="alert" x-text="commentaryEditor.audioError"></p>
+        </div>
+        <div class="cc-audio" x-show="weaponFiltered && commentaryEditor.rows.some(r => r.broadcast)">
+          <button type="button" class="btn small cc-match" @click="matchCommentaryWindows()"
+                  :disabled="commentaryEditor.matching || !!commentaryReview().error"
+                  x-text="t(commentaryEditor.matching ? 'commentaryMatching' : 'commentaryMatch')"></button>
+          <small x-text="t('commentaryMatchHelp')"></small>
+          <p x-show="commentaryEditor.matchError" class="cc-error" role="alert" x-text="commentaryEditor.matchError"></p>
+        </div>
+      </header>
+      <div class="cc-rounds">
+        <template x-for="(row, i) in commentaryEditor.rows" :key="row.key">
+          <section class="cc-round" :class="{changed:commentaryTiming(row).changed}" :aria-labelledby="'cc-row-' + i">
+            <div class="cc-round-info">
+              <b :id="'cc-row-' + i" x-text="commentarySegmentTitle(row) + ' · ' + row.name"></b>
+              <span class="cc-length" x-text="commentaryLength(row)"></span>
+              <small x-show="!row.broadcast" x-text="commentaryAutoWindow(row)"></small>
+            </div>
+            <div class="segmented cc-method" role="radiogroup" :aria-labelledby="'cc-row-' + i">
+              <button type="button" role="radio" class="cc-round-clock" :aria-checked="!row.broadcast"
+                      @click="setCommentaryClock(row, false)" x-text="t('commentaryByRound')"></button>
+              <button type="button" role="radio" class="cc-by-commentary" :aria-checked="row.broadcast"
+                      @click="setCommentaryClock(row, true)" x-text="t('commentaryByRecording')"></button>
+            </div>
+            <div class="cc-fields" x-show="!row.broadcast && row.max >= .25">
+              <label><span x-text="commentaryFieldLabel(row, true)"></span>
+                <input class="text-input inline cc-start" type="text" autocomplete="off" spellcheck="false"
+                       :inputmode="row.countdown ? 'text' : 'decimal'" :placeholder="t('commentaryAutoTime')"
+                       x-model="row.start" @input="row.warning=''" :aria-invalid="!!commentaryTiming(row).error" :aria-describedby="'cc-error-' + i">
+              </label>
+              <label><span x-text="commentaryFieldLabel(row, false)"></span>
+                <input class="text-input inline cc-end" type="text" autocomplete="off" spellcheck="false"
+                       :inputmode="row.countdown ? 'text' : 'decimal'" :disabled="row.keepOutro"
+                       :placeholder="t(row.keepOutro ? 'commentaryOutroUntil' : 'commentaryAutoTime')"
+                       x-model="row.end" @input="row.warning=''" :aria-invalid="!!commentaryTiming(row).error" :aria-describedby="'cc-error-' + i">
+              </label>
+              <button type="button" class="link small cc-reset" @click="resetCommentaryRow(row)"
+                      :disabled="!row.start && !row.end && !row.keepOutro && row.countdown" x-text="t('commentaryResetOne')"></button>
+            </div>
+            <div class="cc-options" x-show="!row.broadcast && row.max >= .25">
+              <label class="cc-keep">
+                <input type="checkbox" role="switch" class="switch cc-outro" x-model="row.keepOutro"
+                       :disabled="!!commentaryOutroBlock(row)" :aria-describedby="'cc-outro-note-' + i">
+                <span x-text="t('commentaryKeepOutro')"></span>
+              </label>
+              <details class="cc-advanced" :open="!row.countdown">
+                <summary x-text="t('commentaryAdvanced')"></summary>
+                <div>
+                  <select class="select cc-unit" :value="row.countdown ? 'clock' : 'elapsed'" :aria-label="t('commentaryUnit')"
+                          @change="switchCommentaryUnit(row, $el.value === 'clock'); $el.value = row.countdown ? 'clock' : 'elapsed'">
+                    <option value="clock" x-text="t('commentaryCountdown')"></option>
+                    <option value="elapsed" x-text="t('commentaryElapsed')"></option>
+                  </select>
+                  <small x-text="t('commentaryElapsedHelp')"></small>
+                </div>
+              </details>
+              <small class="cc-outro-note" :id="'cc-outro-note-' + i" x-show="commentaryOutroBlock(row)"
+                     x-text="commentaryOutroBlock(row)"></small>
+              <div class="cc-outro-options" x-show="row.keepOutro">
+                <label>
+                  <span x-text="t('commentaryOutroUntil')"></span>
+                  <input class="text-input inline cc-outro-seconds" type="text" inputmode="decimal" autocomplete="off"
+                         :placeholder="t('commentaryAutoTime')" x-model="row.outroSeconds"
+                         :aria-invalid="!!commentaryTiming(row).error" :aria-describedby="'cc-outro-help-' + i + ' cc-error-' + i">
+                  <span x-text="t('commentarySeconds')"></span>
+                </label>
+                <small :id="'cc-outro-help-' + i" x-text="t('commentaryOutroHelp')"></small>
+              </div>
+            </div>
+            <div class="cc-fields cc-broadcast" x-show="row.broadcast">
+              <label><span x-text="t('commentaryBroadcastStart')"></span>
+                <input class="text-input inline cc-broadcast-start" type="text" autocomplete="off" spellcheck="false" placeholder="18:35.42"
+                       x-model="row.broadcastStart" @input="if (commentaryEditor.playing === row.key) stopCommentaryPreview()"
+                       @blur="formatBroadcastInput(row, 'broadcastStart')" :aria-invalid="!!commentaryTiming(row).error" :aria-describedby="'cc-error-' + i">
+              </label>
+              <label><span x-text="t('commentaryBroadcastEnd')"></span>
+                <input class="text-input inline cc-broadcast-end" type="text" autocomplete="off" spellcheck="false" placeholder="19:46.77"
+                       x-model="row.broadcastEnd" @input="if (commentaryEditor.playing === row.key) stopCommentaryPreview()"
+                       @blur="formatBroadcastInput(row, 'broadcastEnd')" :aria-invalid="!!commentaryTiming(row).error" :aria-describedby="'cc-error-' + i">
+              </label>
+              <button type="button" class="link small cc-reset-broadcast" @click="resetCommentaryRow(row)"
+                      x-text="t('commentaryResetOne')"></button>
+            </div>
+            <div class="cc-audio-actions" x-show="row.broadcast && commentaryEditor.media">
+              <button type="button" class="btn small cc-mark-start" @click="useCommentaryPosition(row,'broadcastStart')"
+                      x-text="t('commentarySetStart')"></button>
+              <button type="button" class="btn small cc-mark-end" @click="useCommentaryPosition(row,'broadcastEnd')"
+                      x-text="t('commentarySetEnd')"></button>
+              <button type="button" class="btn small cc-play" :disabled="!!commentaryTiming(row).error"
+                      @click="playCommentaryCut(row)" x-text="t(commentaryEditor.playing===row.key ? 'commentaryAudioStop' : 'commentaryAudioPlay')"></button>
+            </div>
+            <p class="cc-error" role="alert" :id="'cc-error-' + i" x-show="commentaryTiming(row).error || row.warning"
+               x-text="commentaryTiming(row).error || row.warning"></p>
+          </section>
+        </template>
+      </div>
+      <footer>
+        <div aria-live="polite">
+          <b class="cc-estimate" x-text="commentaryReview().text"></b>
+          <span x-show="commentaryReview().count" x-text="t('commentaryEdited', {n:commentaryReview().count})"></span>
+        </div>
+        <button type="button" class="link small cc-reset-all" x-show="commentaryReview().count"
+                @click="commentaryEditor.rows.forEach(row => resetCommentaryRow(row))" x-text="t('commentaryResetAll')"></button>
+        <button type="button" class="btn cc-cancel" @click="closeCommentaryEditor()" x-text="t('cancel')"></button>
+        <button type="button" class="btn primary cc-confirm" :disabled="commentaryReview().invalid"
+                @click="confirmCommentaryEditor()" x-text="commentaryAction()"></button>
+      </footer>
+    </div>
+  </template>
+</dialog>
 
 <dialog class="sheet key-sheet" x-ref="keysDialog" aria-labelledby="keys-title" aria-describedby="keys-help" @cancel.prevent="closeKeyEditor()">
   <template x-if="keyEditor">

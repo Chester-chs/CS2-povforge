@@ -126,8 +126,9 @@ def test_last_kill_pov_shot_stays_eight_seconds_or_until_the_player_has_fallen(g
     data = SimpleNamespace(tickrate=64, players=[Player('a','A')], rounds=[Round(12,105000,107000)], deaths=deaths)
     view, = select_views([ReelItem('x','a',12,'kill_events',weapons=['awp'])], {'x':(data,{})}, 5, 3)
     assert view.end_tick == last + tail
-    assert view.kill_ticks == (last-100,last)
-    expected = tuple(sorted({last-100,last,last+gap})) if show_death else view.kill_ticks
+    assert last - 100 < view.start_tick <= last
+    assert view.kill_ticks == (last,)
+    expected = tuple(sorted({last,last+gap})) if show_death else view.kill_ticks
     assert view.event_ticks == expected
     if show_death and gap:
         from povforge.reel_events import cut_view

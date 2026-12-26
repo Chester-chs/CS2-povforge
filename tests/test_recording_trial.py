@@ -22,16 +22,18 @@ def source():
                      Death(2400, 'b', 'a', 'awp'), Death(2500, 'c', 'a', 'ak47')])
 
 
-def test_trial_uses_a_selected_weapon_and_does_not_record_the_full_round():
+@pytest.mark.parametrize('mode', ['kills', 'kill_events', 'kills_deaths'])
+def test_trial_uses_a_selected_weapon_and_does_not_record_the_full_round(mode):
     data = source()
-    items = [ReelItem('match.dem', 'a', 2, 'kill_events', weapons=('awp',))]
+    items = [ReelItem('match.dem', 'a', 2, mode, weapons=('awp',))]
     views, focus = trial.reel_views(items, {'match.dem': (data, {})})
     assert focus == 2400
     assert len(views) == 1
     shot = views[0]
     assert shot.start_tick <= focus < shot.end_tick
     assert shot.end_tick - shot.start_tick <= 10 * data.tickrate
-    assert 1200 not in shot.kill_ticks and 2400 in shot.kill_ticks
+    assert 1200 < shot.start_tick and shot.end_tick <= 2500
+    assert shot.kill_ticks == (2400,)
 
 
 def test_duel_trial_shows_both_povs_of_the_same_encounter_in_ten_seconds():
@@ -188,7 +190,7 @@ def test_trial_reuses_real_footage_and_applies_radar_audio_and_counter(tmp_path,
     assert movie.is_relative_to(pipeline.work_root(cfg)/trial.FOLDER)
     assert not list(cfg.output_dir.glob('*.mp4'))
     assert probe(movie).duration == pytest.approx(10,abs=.08)
-    assert any(e['kind']=='kill' for e in video_index.read(movie,pipeline.work_root(cfg)))
+    assert sum(e['kind']=='kill' for e in video_index.read(movie,pipeline.work_root(cfg))) == 1
     stat = subprocess.run(['ffmpeg','-v','error','-ss','4','-i',str(movie),'-frames:v','1','-f','rawvideo',
                            '-pix_fmt','rgb24','-'],capture_output=True,check=True).stdout
     assert stat[0] > 200

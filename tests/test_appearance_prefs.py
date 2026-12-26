@@ -75,7 +75,7 @@ def test_sidebar_order_uses_saved_ids_and_appends_new_modes(tmp_path, monkeypatc
     assert server.load_prefs()['mode_order'] == []
     server.save_prefs({'mode_order': ['auto', 'auto', None, {}, 'unknown', 'kills']})
     assert server.load_prefs()['mode_order'] == [
-        'auto', 'kills', 'match', 'kill_events', 'kills_deaths', 'duel', 'coop', 'assistant']
+        'auto', 'kills', 'match', 'kill_events', 'kills_deaths', 'duel', 'coop', 'commentary', 'assistant']
     server.save_prefs({'mode_order': 'kills'})
     assert server.load_prefs()['mode_order'] == []
 

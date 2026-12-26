@@ -4,6 +4,7 @@ image plus description for uploading (Bilibili / YouTube)."""
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from .compose import AUDIO_RATE, ComposeSettings, concat_line, encode_args, safe
 from .config import Config
 from .hlae import actual_starts, clip_id
 from .intro import pretty_map
-from .media import probe, bounded_size, bounded_fps
+from .media import probe, bounded_size, bounded_fps, frame_window
 from .model import Plan
 from .overlay import font
 
@@ -44,15 +45,41 @@ def kill_windows(plan: Plan, starts: dict[str, float], kills: list[tuple[int, bo
 
 def _cut(src: Path, a: float, b: float, out: Path, s: ComposeSettings,
          size: tuple[int, int] | None = None, fps: float | None = None, *, keyboard: Path | None = None,
-         captions: str = "") -> None:
-    d = b - a
-    fade = min(FADE, d / 4)
+         captions: str = "", hold: float = 0., align_start: bool = False, selected_kills=None) -> None:
+    live = b - a
+    d = live + hold
+    fade = min(FADE, live / 4)
     info = probe(src, s.ffmpeg)
     w, h = bounded_size(*(size or (info.width, info.height)))
     rate = bounded_fps(fps or info.fps or 60)
+    # A seek between frames can leave the first PTS a frame after zero.
+    # Keep picture, voice and key overlays on the same clock for manual cuts.
+    origin = ":start_time=0" if align_start else ""
     video = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={rate},"
-             f"fade=t=in:st=0:d={fade},fade=t=out:st={d - fade:.3f}:d={fade}")
+             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={rate}{origin},")
+    audio = f"afade=t=in:st=0:d={fade},afade=t=out:st={live - fade:.3f}:d={fade},aresample={AUDIO_RATE}"
+    seek, duration = f"{a:.3f}", f"{d:.3f}"
+    strict = selected_kills is not None
+    if strict:
+        offset, trim, atrim = frame_window(info, a, b, selected_kills)
+        seek, duration = str(offset), f"{max(1, math.ceil(d * rate - 1e-7)) / rate:.9f}"
+        video = f"{trim},{video}tpad=stop_mode=clone:stop_duration={2 / rate:.9f},"
+        audio = f"{atrim},{audio}"
+    if hold:
+        # Only the base picture holds. Do not repeat HUD keys, baked captions,
+        # or sound from the next spectator view while the speaker finishes.
+        video += f"trim=duration={live:.6f},tpad=stop_mode=clone:stop_duration={hold + .1:.6f},"
+        audio += f",atrim=duration={live:.6f},apad=pad_dur={hold + .1:.6f}"
+    if strict:
+        # Leave the first and last kill frames visible even between close neighbours.
+        fades = []
+        if live >= .5 and min(selected_kills, default=live) >= fade:
+            fades.append(f"fade=t=in:st=0:d={fade}")
+        if live >= .5 and live - max(selected_kills, default=0.) >= fade + 1 / rate:
+            fades.append(f"fade=t=out:st={d - fade:.9f}:d={fade}")
+        video += ",".join(fades) or "null"
+    else:
+        video += f"fade=t=in:st=0:d={fade},fade=t=out:st={d - fade:.3f}:d={fade}"
     if captions:
         # Burn in on the cut's own clock, in the same pass as the picture and key overlay.
         video += "," + captions
@@ -61,9 +88,9 @@ def _cut(src: Path, a: float, b: float, out: Path, s: ComposeSettings,
         from .overlay.reel_keys import cut_args
         video_args = cut_args(s, h, keyboard, video, clip=src)
     subprocess.run([
-        s.ffmpeg, "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-i", str(src),
-        *video_args, "-t", f"{d:.3f}",
-        "-af", f"afade=t=in:st=0:d={fade},afade=t=out:st={d - fade:.3f}:d={fade},aresample={AUDIO_RATE}",
+        s.ffmpeg, "-y", "-loglevel", "error", "-ss", seek, "-i", str(src),
+        *video_args, "-t", duration,
+        "-af", audio,
         *encode_args(s), str(out)], check=True)
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,7 +24,6 @@ def bounded_size(width: int, height: int) -> tuple[int, int]:
 
 
 def bounded_fps(fps: float) -> float:
-    import math
     if not math.isfinite(fps) or fps <= 0:
         raise ValueError("Frame rate must be positive and finite.")
     return min(fps, 240)
@@ -44,6 +44,30 @@ class VideoInfo:
     duration: float
     frames: int
     fps: float = 0.0
+
+
+def frame_window(info: VideoInfo, start: float, end: float, kills=()) -> tuple[int, str, str]:
+    """FFmpeg seek and filters for the half-open interval [start, end) of a CFR take.
+
+    Seeking or limiting after fps conversion can round an excluded frame into
+    the edit. Seek to a complete second on the recording's frame grid, then
+    trim by source frame number before any retiming, blending or overlays.
+    """
+    fps = info.fps
+    if not math.isfinite(fps) or fps <= 0:
+        raise ValueError("无法读取录制帧率。 Missing recording frame rate.")
+    seek = math.floor(start) if float(fps).is_integer() else 0
+    first = max(0, math.ceil(start * fps - 1e-7))
+    stop = min(info.frames, math.ceil(end * fps - 1e-7))
+    # A whole lead-in may be available even when there is no frame *after*
+    # the last selected kill and before its excluded neighbour.
+    if stop <= first or any(not first <= math.ceil((start + k) * fps - 1e-7) < stop for k in kills):
+        raise ValueError("两次击杀之间没有可单独保留的画面，请提高录制帧率或调整筛选。 "
+                         "No separable frame between kills. Increase the recording FPS or adjust the filter.")
+    base = int(seek * fps)
+    video = f"trim=start_frame={first - base}:end_frame={stop - base},setpts=PTS-STARTPTS"
+    audio = f"atrim=start={start - seek:.9f}:end={end - seek:.9f},asetpts=PTS-STARTPTS"
+    return seek, video, audio
 
 
 def probe(path: Path, ffmpeg: str = "ffmpeg", *, local_only: bool = False) -> VideoInfo:

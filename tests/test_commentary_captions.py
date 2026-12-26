@@ -28,6 +28,13 @@ def test_caption_bounds_names_and_missing_data():
     assert captions.lines([segment(0, 800, "QSK")], 1)[0].cue.original == "QSK"
 
 
+def test_spoken_callouts_are_not_english_prepositions():
+    assert captions.lines([segment(0, 1200, "那队友BY")], 2)[0].cue.original == "那队友 B 外"
+    assert captions.lines([segment(0, 1200, "队友必外")], 2)[0].cue.original == "队友 B 外"
+    assert captions.lines([segment(0, 1200, "看到那个包肥")], 2)[0].cue.original == "看到那个包匪"
+    assert captions.lines([segment(0, 1200, "HE WALKED BY")], 2)[0].cue.original == "HE WALKED BY"
+
+
 @pytest.mark.parametrize("text", [
     "这是个非常长的中文解说句子，我们得保证每段都可以放在画面当中。" * 2,
     "The flash has landed and NiKo pushes into the site. His teammate covers the angle.",
