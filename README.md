@@ -81,4 +81,6 @@ povforge gui
 
 ## 致谢与许可证
 
+特别感谢 **1amXuanZi** 为 POVForge 提出改进建议，并在新版本发布前帮忙测试和排查问题。
+
 基于 [demoparser2](https://github.com/LaihoE/demoparser)、[HLAE](https://github.com/advancedfx/advancedfx)、FFmpeg 和 [cs2-map-icons](https://github.com/MurkyYT/cs2-map-icons)，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本项目独立开发，与 Valve、FACEIT、HLTV 无关联。采用 [MIT 许可证](LICENSE)。

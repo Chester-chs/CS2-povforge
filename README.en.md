@@ -81,4 +81,6 @@ The command line and how to contribute are the last two sections of the user gui
 
 ## Credits and license
 
+Special thanks to **1amXuanZi** for suggesting improvements to POVForge and testing new builds to catch issues before release.
+
 Built on [demoparser2](https://github.com/LaihoE/demoparser), [HLAE](https://github.com/advancedfx/advancedfx), FFmpeg and [cs2-map-icons](https://github.com/MurkyYT/cs2-map-icons); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). An independent project, not affiliated with Valve, FACEIT or HLTV. [MIT license](LICENSE).
