@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 from .. import fsutil
+from ..key_bindings import normalize_bindings
 
 
 def app_dir() -> Path:
@@ -95,7 +96,7 @@ def load_prefs() -> dict:
     f = app_dir() / "app.json"
     prefs = {"output": str(default_output()), "demo_folders": [str(Path.home() / "Downloads")],
              "demo_order": [],
-             "intro": True, "keyboard": True, "lang": "",
+             "intro": True, "keyboard": False, "reel_keyboard": False, "key_bindings": {}, "lang": "",
              "upload": True, "appearance": "auto", "accent": "blue", "font": "system",
              **{key: new for key, (_, _, new) in SLIDERS.items()},
              **MUSIC_SWITCHES,
@@ -147,9 +148,15 @@ def load_prefs() -> dict:
     for key, (low, high, new) in SLIDERS.items():
         if type(prefs.get(key)) is not int or not low <= prefs[key] <= high:
             prefs[key] = new
-    for key, new in {**MUSIC_SWITCHES, **AGENT_SWITCHES, "close_to_tray": True}.items():
+    for key, new in {**MUSIC_SWITCHES, **AGENT_SWITCHES, "close_to_tray": True,
+                     "keyboard": False, "reel_keyboard": False}.items():
         if type(prefs.get(key)) is not bool:
             prefs[key] = new
+    try:
+        labels = prefs["key_bindings"]
+        prefs["key_bindings"] = normalize_bindings(labels) if labels else {}
+    except ValueError:
+        prefs["key_bindings"] = {}
     if type(prefs.get("agent_http_port")) is not int or not 1024 <= prefs["agent_http_port"] <= 65535:
         prefs["agent_http_port"] = AGENT_HTTP_PORT
     assistant_settings(prefs)

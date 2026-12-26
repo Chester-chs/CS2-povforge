@@ -9,6 +9,7 @@ from pathlib import Path
 from . import cut_rules
 from .compose import ComposeSettings
 from .hlae import RecordSettings
+from .key_bindings import keyboard_options, normalize_bindings
 from .planner import PlanOptions
 
 
@@ -17,7 +18,9 @@ class OverlaySettings:
     minimap: bool = True             # draw a map on placeholder previews; game captures include native radar
     minimap_size: int = 360          # pixels at 1080p; scaled with output height
     show_enemies: bool = False
-    keyboard: bool = True
+    keyboard: bool = True            # match recordings
+    reel_keyboard: bool = field(default=False, kw_only=True)  # all reel modes
+    key_bindings: dict[str, str] = field(default_factory=normalize_bindings, kw_only=True)
     keyboard_scale: float = 1.0      # 1.0 = sized for 1080p
     sync_offset_frames: float = 0.0  # shift overlays if a recording shows drift
     place_label: bool = False        # location name under the minimap
@@ -100,6 +103,13 @@ def load_config(path: str | Path | None) -> Config:
         cfg.output_dir = Path(data["output"]["dir"])
     if "output" in data and data["output"].get("videos"):
         cfg.video_dir = Path(data["output"]["videos"])
+    if "overlay" in data:
+        # Validate before _apply can coerce an array into a dict. A job always has concrete labels.
+        overlay = data["overlay"]
+        if not isinstance(overlay, dict):
+            raise ValueError("Expected a table for [overlay].")
+        overlay.update(keyboard_options(overlay))
+        overlay["key_bindings"] = overlay.get("key_bindings") or cfg.overlay.key_bindings
     for section in ("plan", "record", "overlay", "compose", "intro", "highlights", "upload"):
         if section in data:
             _apply(getattr(cfg, section), data[section], section)

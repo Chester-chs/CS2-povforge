@@ -182,11 +182,19 @@ def compose(plan: Plan, job_dir: Path, clips: list[Path], layers: list[dict[str,
     parts = []
     for i, (clip, lay) in enumerate(zip(clips, layers)):
         out = parts_dir / f"part_{i:03d}.mp4"
+        # Keep raw takes reusable across keycap changes. An overlay can also
+        # be disabled while an earlier composition still exists.
+        key_layer = lay.get("keyboard")
+        layout = out.with_suffix(".layers")
+        signature = json.dumps([s.keyboard_anchor, s.keyboard_margin,
+                                key_layer.stat().st_mtime_ns if key_layer else None,
+                                clip.stat().st_mtime_ns])
         compatible = False
-        if out.exists() and not plan.continuous_rounds:
+        if out.exists() and layout.is_file() and not plan.continuous_rounds:
             try:
                 cached = probe(out, s.ffmpeg)
-                compatible = ((cached.width, cached.height) == size and abs(cached.fps - fps) < 0.01)
+                compatible = ((cached.width, cached.height) == size and abs(cached.fps - fps) < 0.01
+                              and layout.read_text(encoding="utf-8") == signature)
             except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
                 pass
         if not compatible:
@@ -201,6 +209,7 @@ def compose(plan: Plan, job_dir: Path, clips: list[Path], layers: list[dict[str,
                     scale_to = size
             subprocess.run(overlay_command(clip, lay, tmp, s, scale_to, height, static_images, fps), check=True)
             tmp.replace(out)
+            layout.write_text(signature, encoding="utf-8")
         parts.append(out)
 
     all_parts = ([intro] if intro else []) + parts

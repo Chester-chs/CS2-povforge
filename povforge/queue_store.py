@@ -2,14 +2,18 @@
 import json
 from pathlib import Path
 
-SETTINGS = ('output','record_res','record_fps','keyboard',
+from .key_bindings import keyboard_options
+
+SETTINGS = ('output','record_res','record_fps',
             'intro','upload','by_player','player_folders','check_video','player_look','player_look_urls','player_pictures','own_fit')
 MAX_BYTES = 8*1024*1024
 MAX_ITEMS = 2000
 
 
 def settings(prefs):
-    return json.loads(json.dumps({k:prefs[k] for k in SETTINGS if k in prefs},allow_nan=False))
+    options = {k: prefs[k] for k in SETTINGS if k in prefs}
+    options.update(keyboard_options(prefs))
+    return json.loads(json.dumps(options, allow_nan=False))
 
 
 def load(path):

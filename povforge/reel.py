@@ -274,6 +274,14 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                   demo_sources=None, trial_replay_tick=None) -> list:
     """Plan around selected kills and batch independent victim POVs per demo."""
     from .video_index import index_order
+
+    def indexed(spans):
+        output = index_order(spans, windows, contexts, in_parts)
+        if cfg.overlay.reel_keyboard:
+            from .overlay.reel_keys import sources as key_sources
+            output.key_sources = key_sources(windows, contexts)
+        return output
+
     sources = (ordered_spans if ordered_spans is not None else
                [((it.demo, it.steamid, it.round), w) for it in items
                 for w in windows.get((it.demo, it.steamid, it.round), [])])
@@ -281,10 +289,10 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
     in_parts = fx.get("skip_quiet") is True and items[0].mode != "duel"
     choice = camera.normalize_camera(fx.get("camera"))
     if not choice["victim"]:
-        return index_order(order, windows, contexts, in_parts)
+        return indexed(order)
     if placeholder:
         _log("Camera shots skipped in placeholder mode (no CS2).")
-        return index_order(order, windows, contexts, in_parts)
+        return indexed(order)
 
     requests, groups = [], {}
     context_cache = {}
@@ -361,7 +369,7 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
                         at = b
                     insertions.append((at, replay))
         result.extend(camera.interleave_replays(span, insertions, cfg.record.fps))
-    return index_order(result + replays, windows, contexts, in_parts)
+    return indexed(result + replays)
 
 
 @contextmanager
@@ -392,7 +400,11 @@ def _plain_join(cfg: Config, title: str, order: list) -> Path:
     for n, (clip, a, b, _) in enumerate(order, 1):
         _log(f"Cutting the reel {n}/{len(order)}")
         piece = out_dir / f"piece_{n:03d}.mp4"
-        _cut(clip, a, b, piece, cfg.compose, (cfg.record.width, cfg.record.height), cfg.record.fps)
+        options = {}
+        if getattr(order, "key_sources", None):
+            from .overlay.reel_keys import render_cut
+            options["keyboard"] = render_cut(cfg, order, n - 1, piece.with_suffix(".keys.mov"))
+        _cut(clip, a, b, piece, cfg.compose, (cfg.record.width, cfg.record.height), cfg.record.fps, **options)
         pieces.append(piece)
     listing = out_dir / "list.txt"
     listing.write_text("".join(concat_line(p) for p in pieces), encoding="utf-8")
@@ -406,7 +418,9 @@ def _plain_join(cfg: Config, title: str, order: list) -> Path:
             from . import cut_review, video_index
             markers = getattr(order, 'markers', [])
             durations = [probe(p, cfg.compose.ffmpeg).duration for p in pieces]
-            cuts = cut_review.reel_cuts(order, durations, markers, pipeline.work_root(cfg), cfg.compose.ffmpeg, fade=True)
+            # An unprocessed source tail would lose the keyboard at the join.
+            cuts = (cut_review.joins(durations, markers) if getattr(order, "key_sources", None) else
+                    cut_review.reel_cuts(order, durations, markers, pipeline.work_root(cfg), cfg.compose.ffmpeg, fade=True))
             video_index.write(staged, video_index.flatten(markers, durations), cuts=cuts)
     shutil.rmtree(out_dir, ignore_errors=True)       # the pieces are cut again from the recordings if needed
     try:
@@ -456,6 +470,11 @@ def _with_effects(cfg: Config, title: str, order: list, fx: dict) -> Path:
         stats = colour_stats([(m.clip, m.start, m.length) for m in moments], cfg.compose.ffmpeg)
     work = pipeline.work_root(cfg) / "reel pieces" / safe_filename(title)
     shutil.rmtree(work, ignore_errors=True)
+    if getattr(order, "key_sources", None):
+        from .overlay.reel_keys import render_cut
+        work.mkdir(parents=True, exist_ok=True)
+        for i, moment in enumerate(moments):
+            moment.keyboard = render_cut(cfg, order, i, work / f"keys_{i:03d}.mov")
     pipeline.videos_dir(cfg).mkdir(parents=True, exist_ok=True)
     final = free_name(pipeline.videos_dir(cfg), safe_filename(title))
     _log("Joining the reel ...")

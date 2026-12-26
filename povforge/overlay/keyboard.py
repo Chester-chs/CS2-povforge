@@ -1,98 +1,101 @@
-"""Keyboard / mouse input display: SHIFT, CTRL, W A S D, SPACE and a mouse.
-
-Pressed keys light up green. Sized for 1080p; ``scale`` multiplies it.
-"""
+"""Compact movement keycaps for demo overlays, sized for 1080p."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import ceil
 
 from PIL import Image, ImageDraw
 
+from ..key_bindings import normalize_bindings
 from . import font
 
-# label, demo field, x, y, w, h (in key units)
-_KEYS = [
-    ("SHIFT", "WALK", 0.0, 0.0, 1.55, 1.0),
-    ("CTRL", "DUCK", 0.0, 1.1, 1.55, 1.0),
-    ("W", "FORWARD", 2.75, 0.0, 1.0, 1.0),
-    ("A", "LEFT", 1.65, 1.1, 1.0, 1.0),
-    ("S", "BACK", 2.75, 1.1, 1.0, 1.0),
-    ("D", "RIGHT", 3.85, 1.1, 1.0, 1.0),
-    ("SPACE", "JUMP", 1.65, 2.2, 3.2, 0.72),
-]
-_MOUSE = (5.15, 0.0, 1.35, 2.92)  # x, y, w, h
+_SS = 4  # Supersample each keycap just once in each of its two states.
 
 
 @dataclass
 class KeyboardStyle:
     unit: int = 46
-    radius: int = 8
-    off_fill: tuple = (16, 18, 24, 150)
-    off_border: tuple = (255, 255, 255, 70)
-    off_text: tuple = (255, 255, 255, 180)
-    on_fill: tuple = (60, 190, 110, 235)
-    on_border: tuple = (150, 255, 190, 255)
-    on_text: tuple = (255, 255, 255, 255)
+    radius: int = 9
+    off_fill: tuple = (19, 25, 35, 210)
+    off_border: tuple = (179, 195, 212, 150)
+    off_text: tuple = (245, 249, 255, 255)
+    on_fill: tuple = (108, 244, 183, 250)
+    on_border: tuple = (212, 255, 235, 255)
+    on_text: tuple = (9, 38, 31, 255)
 
 
 class KeyboardRenderer:
-    FIELDS = [k[1] for k in _KEYS] + ["FIRE", "RIGHTCLICK"]
+    FIELDS = ["FORWARD", "LEFT", "BACK", "RIGHT", "DUCK", "JUMP"]
 
-    def __init__(self, scale: float = 1.0, style: KeyboardStyle | None = None):
+    def __init__(self, scale: float = 1.0, style: KeyboardStyle | None = None,
+                 bindings: dict[str, str] | None = None):
         self.st = style or KeyboardStyle()
-        self.u = max(14.0, self.st.unit * scale)
-        right = max(x + w for _, _, x, _, w, _ in _KEYS + [("", "", *_MOUSE)])
-        bottom = max(y + h for _, _, _, y, _, h in _KEYS + [("", "", *_MOUSE)])
-        self.size = (int(right * self.u) + 2, int(bottom * self.u) + 2)
+        self.bindings = normalize_bindings(bindings)
+        u = self.u = max(14, round(self.st.unit * scale))
+        gap = max(2, round(u * 0.11))
+        bar = round(u * 0.76)
+        # Allow a long binding (e.g. ENTER on forward) to widen the columns
+        # equally so the forward key still sits directly above back.
+        fonts = {k: font(round(u * _SS * (0.51 if len(v) == 1 else 0.32)))
+                 for k, v in self.bindings.items()}
+        need = {k: ceil(fonts[k].getlength(v) / _SS + u * 0.34)
+                for k, v in self.bindings.items()}
+        key = max(u, *(need[k] for k in self.FIELDS[:4]),
+                  ceil((need["DUCK"] + need["JUMP"] - gap) / 3))
+        width = 3 * key + 2 * gap
+        duck = min(width - gap - need["JUMP"], max(need["DUCK"], round((width - gap) * 0.42)))
+        step, row = key + gap, u + gap
+        self.size = (width, 2 * row + bar)
+        boxes = {
+            "FORWARD": (step, 0, key, u),
+            "LEFT": (0, row, key, u),
+            "BACK": (step, row, key, u),
+            "RIGHT": (2 * step, row, key, u),
+            "DUCK": (0, 2 * row, duck, bar),
+            "JUMP": (duck + gap, 2 * row, width - duck - gap, bar),
+        }
+        self._caps = []
+        for field in self.FIELDS:
+            x, y, w, h = boxes[field]
+            faces = tuple(self._cap(w, h, self.bindings[field], fonts[field], on) for on in (False, True))
+            self._caps.append(((x, y), faces))
         self._cache: dict[tuple, bytes] = {}
 
-    def _box(self, d, x, y, w, h, on, label=None):
-        st, u = self.st, self.u
-        r = max(3, int(st.radius * u / st.unit))
-        box = (x * u, y * u, (x + w) * u - 1, (y + h) * u - 1)
-        d.rounded_rectangle(box, radius=r, fill=st.on_fill if on else st.off_fill,
-                            outline=st.on_border if on else st.off_border, width=2)
-        if label:
-            size = u * (0.42 if len(label) == 1 else 0.27)
-            d.text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), label, font=font(size),
-                   fill=st.on_text if on else st.off_text, anchor="mm")
+    def _cap(self, width, height, label, face, on):
+        st = self.st
+        w, h, u = width * _SS, height * _SS, self.u * _SS
+        im = Image.new("RGBA", (w, h))
+        d = ImageDraw.Draw(im)
+        radius = max(_SS, round(st.radius * u / st.unit))
+        edge = max(2, round(u / 46))
+        depth = max(2, round(u * 0.075))
+        # A dark lower lip stays anchored as the key face presses down.
+        top = depth // 2 if on else 0
+        bottom = h - depth + top - 1
+        fill = st.on_fill if on else st.off_fill
+        border = st.on_border if on else st.off_border
+        text = st.on_text if on else st.off_text
+        lip = tuple(c // 2 for c in fill[:3]) + fill[3:]
+        d.rounded_rectangle((0, top, w - 1, h - 1), radius, fill=lip)
+        d.rounded_rectangle((edge, top + edge, w - 1 - edge, bottom), radius - edge,
+                            fill=fill, outline=border, width=edge)
+
+        # Center capitals by their ink height, preserving punctuation baselines.
+        _, y0, _, y1 = face.getbbox("H", anchor="mm")
+        center = (w / 2, (top + edge + bottom + 1 - y0 - y1) / 2)
+        stroke = max(1, round(face.size / 32)) if label.isalnum() else 0  # keep '=' strokes separate
+        d.text(center, label, font=face, fill=text, stroke_width=stroke, anchor="mm")
+        return im.resize((width, height), Image.Resampling.LANCZOS)
 
     def render(self, keys: dict[str, bool]) -> bytes:
         state = tuple(bool(keys.get(f)) for f in self.FIELDS)
         hit = self._cache.get(state)
         if hit is not None:
             return hit
-        on = dict(zip(self.FIELDS, state))
-        im = Image.new("RGBA", self.size, (0, 0, 0, 0))
-        d = ImageDraw.Draw(im)
-        for label, field, x, y, w, h in _KEYS:
-            self._box(d, x, y, w, h, on[field], label)
-
-        # mouse: body, then left/right buttons on the top part
-        st, u = self.st, self.u
-        mx, my, mw, mh = (v * u for v in _MOUSE)
-        r = mw / 2
-        d.rounded_rectangle((mx, my, mx + mw - 1, my + mh - 1), radius=int(r),
-                            fill=st.off_fill, outline=st.off_border, width=2)
-        split = my + mh * 0.42
-        for side, field in ((0, "FIRE"), (1, "RIGHTCLICK")):
-            if on[field]:
-                x0 = mx + 3 if side == 0 else mx + mw / 2 + 1
-                x1 = mx + mw / 2 - 1 if side == 0 else mx + mw - 4
-                btn = Image.new("L", self.size, 0)
-                ImageDraw.Draw(btn).rounded_rectangle((mx + 3, my + 3, mx + mw - 4, my + mh - 4),
-                                                      radius=int(r) - 3, fill=255)
-                ImageDraw.Draw(btn).rectangle((0, split, self.size[0], self.size[1]), fill=0)
-                ImageDraw.Draw(btn).rectangle(
-                    (0, 0, x0 - 1, self.size[1]) if side == 1 else (x1 + 1, 0, self.size[0], self.size[1]),
-                    fill=0)
-                color = Image.new("RGBA", self.size, st.on_fill)
-                im.paste(color, (0, 0), btn)
-        d = ImageDraw.Draw(im)
-        d.line((mx + 4, split, mx + mw - 5, split), fill=st.off_border, width=2)
-        d.line((mx + mw / 2, my + 4, mx + mw / 2, split), fill=st.off_border, width=2)
-
+        im = Image.new("RGBA", self.size)
+        for on, (xy, faces) in zip(state, self._caps):
+            im.paste(faces[on], xy)
         data = im.tobytes()
         self._cache[state] = data
         return data

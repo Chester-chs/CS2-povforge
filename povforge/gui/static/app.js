@@ -2,6 +2,11 @@
 
 // The texts (TEXT) are in text.js, which index.html loads first.
 
+// Keep these six display labels in sync with povforge/key_bindings.py.
+const DEFAULT_KEYS = {FORWARD:'W', LEFT:'A', BACK:'S', RIGHT:'D', JUMP:'SPACE', DUCK:'CTRL'};
+const OVERLAY_KEYS = ['SPACE','CTRL','SHIFT','ALT','TAB','CAPS','ENTER','UP','DOWN','LEFT','RIGHT',
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', ...Array.from({length:12}, (_,i) => 'F' + (i+1)), ..."-=[]\\;',./`"];
+
 document.addEventListener("alpine:init", () => {
   Alpine.data("povforge", () => ({
     ...(typeof movieEditorState === 'function' ? movieEditorState() : {}),
@@ -12,6 +17,7 @@ document.addEventListener("alpine:init", () => {
     playerError: '', playerBusy: false, playerRequest: 0, playerSeek: 0, playerEventKind: 'all',
     profileName: '', profileSelected: '', profileBusy: false,
     recordChecks: null, recordChecking: false, diagnosticsBusy: false, diagnosticsPath: '',
+    keyEditor: null, keySaving: false, keyActions: Object.keys(DEFAULT_KEYS), keyChoices: OVERLAY_KEYS,
     csrfToken: document.querySelector?.('meta[name="povforge-token"]')?.content || "",
     version: "", lang: "zh", prefs: {}, setup: {}, job: { state: "idle", lines: [], recorded: [], planned: [], step: [0, 0] },
     demos: [], demosLoaded: false, offline: false, failures: 0, demo: null, inspecting: false, inspectError: "", upgradingDemo: "",
@@ -66,7 +72,7 @@ document.addEventListener("alpine:init", () => {
     referenceRequest: 0,
     accents: ["blue", "purple", "pink", "red", "orange", "yellow", "green", "white"],
     options: [
-      { key: "intro", label: "optIntro" }, { key: "keyboard", label: "optKeyboard" }, { key: "upload", label: "optUpload" },
+      { key: "intro", label: "optIntro" }, { key: "upload", label: "optUpload" },
     ],
     queue: { items: [], paused: false }, prefsNotice: null, auto: null, autoBusy: false, page: '', looks: {}, ownDisplays: {}, lookBusy: {}, lookUrlDraft: {}, update: null, showRun: false, viewId: null, toasts: [], toastSeq: 0,
 
@@ -324,11 +330,84 @@ document.addEventListener("alpine:init", () => {
       } catch(e) {this.toast(e.message);}
       finally {this.diagnosticsBusy=false;}
     },
-    async saveRecordingProfile() {
-      if(this.profileBusy || (this.reelOpen && this.weaponSelectionEmpty))return;
-      this.profileBusy=true;
+    keyName(code) {
+      return code.length > 1 ? code[0] + code.slice(1).toLowerCase() : code;
+    },
+    keyProblem(keys) {
+      if (!keys || Object.keys(keys).length !== this.keyActions.length) return this.t('keysMissing');
+      const used = new Map();
+      for (const action of this.keyActions) {
+        const key = keys[action];
+        if (!this.keyChoices.includes(key)) return this.t('keysMissing');
+        if (used.has(key)) return this.t('keysDuplicate', {key:this.keyName(key),
+          first:this.t('key_' + used.get(key)), second:this.t('key_' + action)});
+        used.set(key, action);
+      }
+      return '';
+    },
+    get keysConfirmed() { return !this.keyProblem(this.prefs.key_bindings); },
+    get keySummary() {
+      if (!this.keysConfirmed) return this.t('keysPending');
+      const keys = this.prefs.key_bindings;
+      return this.t('keysSummary', {moves:this.keyActions.slice(0,4).map(k => this.keyName(keys[k])).join(' '),
+        jump:this.keyName(keys.JUMP), duck:this.keyName(keys.DUCK)});
+    },
+    openKeyEditor(setting, resume=false) {
+      if (this.keyEditor || this.keySaving) return false;
+      return new Promise(resolve => {
+        this.keyEditor = {setting, resume, resolve, error:'', keys:{...(this.keysConfirmed ? this.prefs.key_bindings : DEFAULT_KEYS)}};
+        this.$nextTick?.(() => this.$refs.keysDialog.showModal());
+      });
+    },
+    resetKeyEditor() {
+      this.keyEditor.keys = {...DEFAULT_KEYS};
+      this.keyEditor.error = '';
+    },
+    closeKeyEditor(confirmed=false) {
+      if (!this.keyEditor || (this.keySaving && !confirmed)) return;
+      this.$refs?.keysDialog?.close();
+      this.keyEditor.resolve(confirmed);
+      this.keyEditor = null;
+    },
+    toggleKeys(setting, input) {
+      // The switch follows saved preferences, never the unconfirmed selection.
+      input.checked = this.prefs[setting] === true;
+      if (input.checked) return this.saveKeys(setting, false);
+      return this.openKeyEditor(setting);
+    },
+    async saveKeys(setting, enabled) {
+      if (this.keySaving || (enabled && this.keyProblem(this.keyEditor?.keys))) return;
+      const before = { [setting]:this.prefs[setting] === true, key_bindings:this.prefs.key_bindings || {} };
+      this.keySaving = true;
+      this.prefs[setting] = enabled;
+      if (enabled) this.prefs.key_bindings = {...this.keyEditor.keys};
       try {
         await this.savePrefs();
+        if (this.prefs[setting] !== enabled || (enabled &&
+            this.keyActions.some(k => this.prefs.key_bindings?.[k] !== this.keyEditor.keys[k]))) {
+          throw new Error(this.t('keysSaveError'));
+        }
+        this.closeKeyEditor(true);
+      } catch (e) {
+        Object.assign(this.prefs, before);
+        if (this.keyEditor) this.keyEditor.error = this.t('keysSaveError');
+        else this.toast(this.t('keysSaveError'));
+      } finally { this.keySaving = false; }
+    },
+    async prepareRecordingPrefs(selection) {
+      // A promoted sample retains its own immutable settings. Check new jobs,
+      // including batches and samples, before the server snapshots preferences.
+      const setting = selection?.kind === 'reel' ? 'reel_keyboard' : 'keyboard';
+      if (selection && !selection.trial_source && this.prefs[setting] === true && !this.keysConfirmed)
+        return this.openKeyEditor(setting, true);
+      await this.savePrefs();
+      return !selection || !!selection.trial_source || !this.prefs[setting] || this.keysConfirmed;
+    },
+    async saveRecordingProfile() {
+      if(this.profileBusy || this.keySaving || this.keyEditor || (this.reelOpen && this.weaponSelectionEmpty))return;
+      this.profileBusy=true;
+      try {
+        if (!await this.prepareRecordingPrefs({kind:this.reelOpen ? 'reel' : 'match'})) return;
         this.prefs=await this.post('/api/profiles/save',{name:this.profileName.trim(),
           mode:this.reelOpen?this.reel.content:'match',weapons:this.reelOpen?(this.reel.weapons || []):[],
           traits:this.reelOpen && this.reel.content !== 'coop'?(this.reel.traits || []):[]});
@@ -362,10 +441,10 @@ document.addEventListener("alpine:init", () => {
       finally {this.profileBusy=false;}
     },
     async checkRecording(body=null) {
-      if(this.recordChecking)return false;
+      if(this.recordChecking || this.profileBusy || this.keySaving || this.keyEditor)return false;
       this.recordChecking=true;
       try {
-        await this.savePrefs();
+        if (!await this.prepareRecordingPrefs(Array.isArray(body) ? body[0] : body)) return false;
         const task=body || (this.reelOpen?{kind:'reel',items:this.reel.items.map(c=>({steamid:c.steamid,name:c.name}))}
           :{kind:'match',steamid:this.player?.steamid || '',name:this.player?.name || ''});
         for (const selection of Array.isArray(task) ? task : [task]) {
@@ -2114,11 +2193,14 @@ document.addEventListener("alpine:init", () => {
     estimateResources(estimate, mode) {
       if (!estimate.seconds) return '';
       const size = String(this.videoPlan.frame);      // videos made before v1.0.6 were all 1080P
+      const keyboard = this.prefs[mode === 'match' ? 'keyboard' : 'reel_keyboard'] === true;
+      const keys = this.keysConfirmed ? this.prefs.key_bindings : DEFAULT_KEYS;
       const samples = this.libraryVideos.filter(v => !v.missing && v.duration > 0 && v.elapsed > 0 && v.profile?.mode === mode &&
         String(v.profile.frame || [1920, 1080]) === size &&
         v.profile.fps === (this.prefs.record_fps || 60) && v.profile.native_radar === true &&
-        (mode !== 'match' || (v.profile.keyboard === !!this.prefs.keyboard &&
-          (v.profile.continuous_match ?? false) === this.continuousSelection))).slice(0,10);
+        (v.profile.keyboard ?? false) === keyboard &&
+        (!keyboard || this.keyActions.every(k => (v.profile.key_bindings ?? DEFAULT_KEYS)[k] === keys[k])) &&
+        (mode !== 'match' || (v.profile.continuous_match ?? false) === this.continuousSelection)).slice(0,10);
       if (samples.length < 3) return this.lang === 'zh' ? '本机完成 3 次同类录制后，可估算制作耗时和成片大小。' : 'Time and output-size estimates become available after 3 similar recordings on this PC.';
       const rates = samples.map(v => v.elapsed/v.duration).sort((a,b)=>a-b), sizes = samples.map(v=>v.size/v.duration).sort((a,b)=>a-b);
       const low = estimate.seconds*rates[0]*.8, high = estimate.seconds*rates[rates.length-1]*1.2;

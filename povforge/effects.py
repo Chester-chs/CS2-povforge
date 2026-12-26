@@ -185,6 +185,7 @@ class Moment:
     events: list[dict] = field(default_factory=list)
     game: tuple[int, int] | None = None      # recorded CS2 window, or the whole output frame
     fit: str = "pad"
+    keyboard: Path | None = None
 
     def counter_position(self, size: tuple[int, int]) -> tuple[float, float, float] | None:
         """Radar-relative x, y and game height in output pixels. None keeps the original drawtext."""
@@ -511,6 +512,13 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
         d = min(1.2, total / 3)
         af += f",afade=t=out:st={_f(total - d)}:d={_f(d)}"
     fc = f"[0:v]{','.join(vf)}[v];{af}[a]"
+    if m.keyboard:
+        from .overlay.reel_keys import overlay_filter
+        cmd += ["-i", str(m.keyboard)]
+        # Apply the same source-to-movie time map without shaking or grading the keycaps.
+        timing = setpts_expr(parts) if len(parts) > 1 else "PTS-STARTPTS"
+        fc = (f"[0:v]{','.join(vf)}[pov];[2:v]setpts='{timing}',fps={fps}[keys];"
+              f"[pov][keys]{overlay_filter(s, h)}[v];{af}[a]")
     wav = out.parent / (out.name + ".wav")
     hd, body, tl = _write_video(cmd, fc, ["-map", "[a]", "-c:a", "pcm_s16le", "-ar", str(AUDIO_RATE), "-ac", "2",
                                           str(wav)], out, head, tail, total, fps, s)
@@ -724,7 +732,7 @@ def build(moments: list[Moment], fx: dict, out: Path, work: Path, size: tuple[in
     markers = [moments[v].events if kind == 'moment' else [] for kind, v in seq]
     cuts = cut_review.joins(durations, markers, crossings)
     # For a straight game-audio reel the raw tail can reproduce the outgoing POV, including its K counter.
-    if source_root is not None and is_plain({**fx, 'camera': None, 'kill_counter': False}):
+    if source_root is not None and not any(m.keyboard for m in moments) and is_plain({**fx, 'camera': None, 'kill_counter': False}):
         order = [(m.clip, m.start, m.end, m.kills) for m in moments]
         running, counters = 0, []
         for m in moments:

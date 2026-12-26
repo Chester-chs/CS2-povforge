@@ -71,6 +71,18 @@
     </button>
   </template>
 </template>
+<template x-ref="keyControls">
+  <label class="row-main" :for="switchId">
+    <b x-text="t('optKeyboard')"></b>
+    <small x-text="prefs[keySetting] ? keySummary : t('optKeyboardHelp')"></small>
+  </label>
+  <button type="button" class="btn small key-edit" x-show="prefs[keySetting]" :disabled="keySaving || recordChecking || profileBusy"
+          aria-haspopup="dialog" @click="openKeyEditor(keySetting)" x-text="t(keysConfirmed ? 'keysEdit' : 'keysConfirm')"></button>
+  <span class="liquid-track">
+    <input type="checkbox" class="switch" :id="switchId" :checked="prefs[keySetting] === true"
+           :disabled="keySaving || recordChecking || profileBusy" @change="toggleKeys(keySetting, $el)">
+  </span>
+</template>
 <template id="media-transport-template">
   <div class="media-transport glass-surface" role="group" data-label="controls">
     <button type="button" class="media-play" data-label="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="play-glyph" d="M7 4.8 19 12 7 19.2Z" fill="currentColor"/><path class="pause-glyph" d="M8.5 5v14M15.5 5v14" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg></button>
@@ -301,6 +313,7 @@
             </div>
           </template>
         </div>
+        <div class="group row key-option" x-data="{keySetting:'keyboard', switchId:'opt-batch-keyboard'}" x-html="$refs.keyControls.innerHTML"></div>
         <p class="hint" x-show="whyNotSetup" x-text="whyNotSetup"></p>
         <button class="btn primary queue-matches" :disabled="!batchReady" @click="queueMatchBatch()"><span x-text="t('batchQueue',{n:matchBatch.sources.length})"></span></button>
       </section>
@@ -449,6 +462,7 @@
 
     <template x-if="player">
       <div class="after-pick">
+        <div class="group row key-option" x-data="{keySetting:'keyboard', switchId:'opt-keyboard'}" x-html="$refs.keyControls.innerHTML"></div>
         <div class="group-title with-control">
           <h3 x-text="t('roundsTitle')"></h3>
           <div class="segmented" role="radiogroup" :aria-label="t('roundsTitle')">
@@ -533,6 +547,7 @@
 
     <h3 class="group-title" x-text="t('reelName')"></h3>
     <div class="group"><input class="text-input" x-model="reel.title" @input="reel.titleEdited = true" :aria-label="t('reelName')"></div>
+    <div class="group row key-option" x-data="{keySetting:'reel_keyboard', switchId:'opt-reel-keyboard'}" x-html="$refs.keyControls.innerHTML"></div>
 
     <div class="group-title with-control"><h3 x-text="t('reelSources')"></h3><span class="hint" x-text="t('reelSourcesHelp')"></span></div>
     <ul class="group workspace-sheet">
@@ -1669,6 +1684,41 @@
 </section>
 </main>
 </div>
+
+<dialog class="sheet key-sheet" x-ref="keysDialog" aria-labelledby="keys-title" aria-describedby="keys-help" @cancel.prevent="closeKeyEditor()">
+  <template x-if="keyEditor">
+    <div class="key-form">
+      <h2 id="keys-title" x-text="t('keysQuestion')"></h2>
+      <p id="keys-help" x-text="t('keysHelp')"></p>
+      <div class="key-fields">
+        <template x-for="action in keyActions" :key="action">
+          <label :class="{'key-wide':action === 'JUMP' || action === 'DUCK'}">
+            <span x-text="t('key_' + action)"></span>
+            <select class="select" :data-action="action" :disabled="keySaving"
+                    @change="keyEditor.keys[action] = $el.value; keyEditor.error = ''">
+              <template x-for="key in keyChoices" :key="key">
+                <option :value="key" :selected="keyEditor.keys[action] === key" x-text="keyName(key)"></option>
+              </template>
+            </select>
+          </label>
+        </template>
+      </div>
+      <div class="key-note">
+        <p x-text="t('keysScope')"></p>
+        <button type="button" class="link small key-reset" @click="resetKeyEditor()" :disabled="keySaving" x-text="t('keysReset')"></button>
+      </div>
+      <p class="key-error" role="alert" x-show="keyEditor.error || keyProblem(keyEditor.keys)" x-text="keyEditor.error || keyProblem(keyEditor.keys)"></p>
+      <div class="key-actions">
+        <button type="button" class="btn key-cancel" @click="closeKeyEditor()" :disabled="keySaving" x-text="t('cancel')"></button>
+        <button type="button" class="btn key-disable" x-show="keyEditor.resume" :disabled="keySaving"
+                @click="saveKeys(keyEditor.setting, false)" x-text="t('keysDisable')"></button>
+        <button type="button" class="btn primary key-confirm" :disabled="keySaving || !!keyProblem(keyEditor.keys)"
+                @click="saveKeys(keyEditor.setting, true)"
+                x-text="t(keyEditor.resume ? 'keysContinue' : prefs[keyEditor.setting] ? 'keysConfirm' : 'keysEnable')"></button>
+      </div>
+    </div>
+  </template>
+</dialog>
 
 <div class="sheet-backdrop" x-show="referenceWizard.open" x-cloak @click.self="closeReference()" @keydown.escape.window="if (referenceWizard.open) closeReference()">
   <div class="sheet reference-sheet" role="dialog" aria-modal="true" :aria-label="lang === 'zh' ? '选择要复现的特效' : 'Choose a reference effect'">

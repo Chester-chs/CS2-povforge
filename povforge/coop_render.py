@@ -17,6 +17,7 @@ from .demo import event_round_end
 from .media import probe
 from .model import Plan
 from .overlay import font
+from .overlay.reel_keys import KeyTrack, layer_args
 
 
 @dataclass
@@ -151,7 +152,8 @@ def _placeholder(cfg, path, duration):
                     "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(path)], check=True)
 
 
-def _write_part(cfg, path, inputs, frames, samples, scaling="native", *, pad_rounding=False):
+def _write_part(cfg, path, inputs, frames, samples, scaling="native", *, pad_rounding=False,
+                keyboard: Path | None = None):
     """Emit an exact number of video frames and PCM samples, without AAC priming at cuts."""
     width, height, fps = cfg.record.width, cfg.record.height, cfg.record.fps
     geometry = f"scale={width}:{height}"
@@ -162,7 +164,8 @@ def _write_part(cfg, path, inputs, frames, samples, scaling="native", *, pad_rou
     rounding = ",tpad=stop=1:stop_mode=clone" if pad_rounding else ""
     video = f"{geometry},setsar=1,fps={fps}{rounding},trim=end_frame={frames},setpts=PTS-STARTPTS"
     audio = f"aresample={AUDIO_RATE},apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS"
-    subprocess.run([cfg.compose.ffmpeg, "-y", "-v", "error", *inputs, "-vf", video, "-af", audio,
+    video_args = layer_args(cfg, keyboard, video) if keyboard is not None else ["-vf", video]
+    subprocess.run([cfg.compose.ffmpeg, "-y", "-v", "error", *inputs, *video_args, "-af", audio,
                     "-c:v", "libx264", "-preset", cfg.compose.preset, "-crf", str(cfg.compose.crf),
                     "-pix_fmt", "yuv420p", "-video_track_timescale", "90000", "-c:a", "pcm_s16le",
                     "-ar", str(AUDIO_RATE), "-ac", "2", str(path)], check=True)
@@ -245,6 +248,7 @@ def run_coop(cfg, title, items, placeholder, fx, *, trial=False):
 
         frame_cursor = 0
         parts = []
+        tracks: dict[tuple[Path, str], KeyTrack | None] = {}
         for i, piece in enumerate(pieces):
             reel._log(f"Cutting the reel {i + 1}/{len(pieces)}")
             scaling = "native"
@@ -289,7 +293,20 @@ def run_coop(cfg, title, items, placeholder, fx, *, trial=False):
             frame_cursor += frames
             samples = round(frame_cursor * AUDIO_RATE / cfg.record.fps) - start_sample
             part = Path(tmp) / f"piece_{i:04d}.mov"
-            _write_part(cfg, part, inputs, frames, samples, scaling,
+            keyboard = None
+            if piece.player and cfg.overlay.reel_keyboard:
+                # Replays can rewind time or follow an opponent. Only the demo
+                # and current POV identify a track, never the output cursor.
+                key = (data.path, piece.player)
+                if key not in tracks:
+                    tracks[key] = KeyTrack.from_demo(data.path, piece.player, data.tickrate)
+                track = tracks[key]
+                if track is not None:
+                    first = piece.start + piece.frame_offset * data.tickrate
+                    handoff = piece.death if piece.death is not None else piece.result_from
+                    keyboard = track.layer(cfg, Path(tmp) / f"keys_{i:04d}.mov", first, frames,
+                                           death_tick=handoff)
+            _write_part(cfg, part, inputs, frames, samples, scaling, keyboard=keyboard,
                         pad_rounding=piece.player is not None and piece.death is None)
             parts.append(part)
         return _publish(cfg, title, pieces, parts, Path(tmp))

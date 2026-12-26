@@ -11,6 +11,8 @@ import subprocess
 import threading
 import time
 
+from .key_bindings import normalize_bindings
+
 _lock = threading.RLock()
 LIMIT = 2000
 EXTENSIONS = {'.mp4', '.mkv', '.mov'}
@@ -63,7 +65,9 @@ def continuous_task(item):
 def signature(prefs, mode, *, item=None):
     profile = {'fps': prefs.get('record_fps', 60), 'mode': mode,
                'native_radar': True,
-               'keyboard': bool(prefs.get('keyboard')) if mode == 'match' else False}
+               'keyboard': prefs.get('keyboard' if mode == 'match' else 'reel_keyboard') is True}
+    if profile['keyboard']:
+        profile['key_bindings'] = normalize_bindings(prefs.get('key_bindings'))
     if mode == 'match':
         profile['continuous_match'] = continuous_task(item or {})
     return profile

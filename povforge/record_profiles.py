@@ -1,8 +1,10 @@
 """Small named recording profiles; destinations and player identities stay local to tasks."""
 import copy
 
+from .key_bindings import keyboard_options
+
 MODES = ('match', 'kill_events', 'kills_deaths', 'duel', 'coop', 'kills')
-FLAGS = ('intro', 'keyboard', 'upload', 'check_video')
+FLAGS = ('intro', 'upload', 'check_video')
 RATES = (24, 30, 60, 120, 144, 240)
 
 
@@ -22,8 +24,12 @@ def normalize(row):
         raise ValueError('Invalid recording frame rate.')
     item = ReelItem(demo='profile', steamid='profile', round=1, weapons=row.get('weapons', []),
                     traits=row.get('traits', []))
+    keys = keyboard_options(options)
+    if 'keyboard' in keys:  # old presets saved only the match switch
+        keys.setdefault('reel_keyboard', False)
+        keys.setdefault('key_bindings', {})
     return {'name': name.strip(), 'mode': row['mode'], 'weapons': list(item.weapons), 'traits': list(item.traits),
-            'options': {'record_fps': fps, **{k: options[k] for k in FLAGS if type(options.get(k)) is bool}}}
+            'options': {'record_fps': fps, **keys, **{k: options[k] for k in FLAGS if type(options.get(k)) is bool}}}
 
 
 def saved(prefs):
@@ -39,8 +45,7 @@ def saved(prefs):
 
 
 def save(prefs, name, mode, weapons, traits=()):
-    row = normalize({'name': name, 'mode': mode, 'weapons': weapons, 'traits': traits,
-                     'options': {k: prefs[k] for k in ('record_fps', *FLAGS) if k in prefs}})
+    row = normalize({'name': name, 'mode': mode, 'weapons': weapons, 'traits': traits, 'options': prefs})
     rows = [r for r in saved(prefs) if r['name'] != row['name']]
     if len(rows) >= 20:
         raise ValueError('Keep at most 20 recording profiles.')

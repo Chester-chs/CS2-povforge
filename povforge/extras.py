@@ -43,7 +43,7 @@ def kill_windows(plan: Plan, starts: dict[str, float], kills: list[tuple[int, bo
 
 
 def _cut(src: Path, a: float, b: float, out: Path, s: ComposeSettings,
-         size: tuple[int, int] | None = None, fps: float | None = None) -> None:
+         size: tuple[int, int] | None = None, fps: float | None = None, *, keyboard: Path | None = None) -> None:
     d = b - a
     fade = min(FADE, d / 4)
     info = probe(src, s.ffmpeg)
@@ -52,9 +52,13 @@ def _cut(src: Path, a: float, b: float, out: Path, s: ComposeSettings,
     video = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
              f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={rate},"
              f"fade=t=in:st=0:d={fade},fade=t=out:st={d - fade:.3f}:d={fade}")
+    video_args = ["-vf", video]
+    if keyboard:
+        from .overlay.reel_keys import cut_args
+        video_args = cut_args(s, h, keyboard, video)
     subprocess.run([
-        s.ffmpeg, "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-i", str(src), "-t", f"{d:.3f}",
-        "-vf", video,
+        s.ffmpeg, "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-i", str(src),
+        *video_args, "-t", f"{d:.3f}",
         "-af", f"afade=t=in:st=0:d={fade},afade=t=out:st={d - fade:.3f}:d={fade},aresample={AUDIO_RATE}",
         *encode_args(s), str(out)], check=True)
 

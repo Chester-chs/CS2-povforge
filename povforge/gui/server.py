@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .. import __version__, cut_rules, fsutil
+from ..key_bindings import keyboard_options, normalize_bindings
 from .demos import (DEMO_SUFFIXES, MATCH_PACK_SUFFIXES, _inspection_file, _inspection_key, _known_demos,
                     _remember_demo, demo_source, is_demo, scan_demos)
 from .prefs import (AGENT_SWITCHES, FRAME_RATES, MUSIC_SWITCHES, SIDEBAR_MODES, WORK_DIR_NAME, app_dir, load_prefs,
@@ -78,8 +79,10 @@ def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None
     if videos is not None:
         videos.mkdir(parents=True, exist_ok=True)
         lines.append(f"videos = {_toml_str(str(videos))}")
-    lines += ["",
-             "[overlay]", f"keyboard = {str(bool(prefs['keyboard'])).lower()}", "",
+    labels = normalize_bindings(prefs.get("key_bindings"))
+    lines += ["", "[overlay]", f"keyboard = {str(prefs.get('keyboard') is True).lower()}",
+             f"reel_keyboard = {str(prefs.get('reel_keyboard') is True).lower()}", "",
+             "[overlay.key_bindings]", *(f"{key} = {_toml_str(label)}" for key, label in labels.items()), "",
              "[intro]", f"enabled = {str(bool(prefs['intro'])).lower()}", "",
              "[highlights]", "enabled = false", "",      # highlights are made as a reel now
              "[upload]", f"enabled = {str(bool(prefs.get('upload', True))).lower()}"]
@@ -1381,7 +1384,9 @@ class Queue:
             item["state"] = "running"
             from ..recordings import signature
             from ..queue_store import settings
-            task_prefs = {**self.prefs, **settings(item.get('settings', {}))}
+            # Tasks saved before reel overlays and custom labels must keep their original look.
+            task_prefs = {**self.prefs, "reel_keyboard": False, "key_bindings": {},
+                          **settings(item.get('settings', {}))}
             mode = (item.get('reel') or [{}])[0].get('mode', 'kills') if item.get('kind') == 'reel' else 'match'
             item['_record_profile'] = signature(task_prefs, mode, item=item)
             self._save()
@@ -2218,6 +2223,12 @@ def make_handler(app: App):
                     save_prefs(app.prefs)
                     return self._json(app.prefs)
                 if url.path == "/api/prefs":
+                    if not isinstance(b, dict):
+                        return self._json({"error": "Invalid preferences."}, 400)
+                    try:
+                        keys = keyboard_options(b)
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
                     if "close_to_tray" in b and type(b["close_to_tray"]) is not bool:
                         return self._json({"error": "Invalid close-to-tray setting."}, 400)
                     if "mode_order" in b:
@@ -2230,7 +2241,7 @@ def make_handler(app: App):
                         if not isinstance(order, list) or not all(isinstance(path, str) and path for path in order):
                             return self._json({"error": "Invalid match order."}, 400)
                         app.prefs["demo_order"] = list(dict.fromkeys(order))
-                    for k in ("intro", "keyboard", "lang", "upload"):
+                    for k in ("intro", "lang", "upload"):
                         if k in b:
                             app.prefs[k] = b[k]
                     if isinstance(b.get("music_library"), list):
@@ -2277,9 +2288,16 @@ def make_handler(app: App):
                     if "close_to_tray" in b:
                         previous_tray = app.prefs.get("close_to_tray", True)
                         app.prefs["close_to_tray"] = b["close_to_tray"]
+                    previous_keys = {key: app.prefs.get(key) for key in keys}
+                    app.prefs.update(keys)
                     try:
                         save_prefs(app.prefs)
                     except OSError:
+                        for key, previous in previous_keys.items():
+                            if previous is None:
+                                app.prefs.pop(key, None)
+                            else:
+                                app.prefs[key] = previous
                         if "mode_order" in b:
                             app.prefs["mode_order"] = previous_modes
                         if "close_to_tray" in b:

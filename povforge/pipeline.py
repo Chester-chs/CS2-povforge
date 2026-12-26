@@ -537,7 +537,7 @@ def _renderers(cfg: Config, plan: Plan, *, placeholder: bool):
         except RuntimeError as e:
             _log(f"Minimap disabled: {e}")
     if o.keyboard:
-        keyboard = KeyboardRenderer(scale=o.keyboard_scale * scale)
+        keyboard = KeyboardRenderer(scale=o.keyboard_scale * scale, bindings=o.key_bindings)
     if o.hud and cfg.record.game_hud == "killfeed":
         hud = HudRenderer(cfg.record.width, scale)
     elif o.player_bar and cfg.record.game_hud == "full":
@@ -567,6 +567,9 @@ def make_overlays(cfg: Config, job: Path, clips: list[Path] | None = None) -> li
     plan, track = load_plan(job), load_track(job)
     placeholder = hlae.quality_matches(job, cfg.record, placeholder=True)
     minimap, keyboard, hud = _renderers(cfg, plan, placeholder=placeholder)
+    if keyboard is not None and not track.has_keys:
+        keyboard = None
+        _log("No input data for this POV. 已略过没有动作数据的按键层。")
     kf = job / "kills.json"
     kills = [(int(t), bool(hs)) for t, hs in json.loads(kf.read_text())] if kf.exists() else []
     starts = hlae.actual_starts(job)
@@ -580,8 +583,10 @@ def make_overlays(cfg: Config, job: Path, clips: list[Path] | None = None) -> li
             frames = probe(clips[i], cfg.compose.ffmpeg).frames
         done = out_dir / f"{cid}.done"
         stem = out_dir / cid
-        stamp = f"{start}+{frames}@{cfg.record.fps}/{cfg.record.height} {cfg.overlay} {cfg.record.game_hud} {placeholder} v4"
-        if done.exists() and done.read_text() == stamp:
+        stamp = (f"{start}+{frames}@{cfg.record.fps}/{cfg.record.height} {cfg.overlay} "
+                 f"{cfg.record.game_hud} {placeholder} {keyboard is not None} v5")
+        if (done.exists() and done.read_text() == stamp
+                and (keyboard is None or Path(f"{stem}_keyboard.mov").is_file())):
             renderers = {"minimap": minimap, "keyboard": keyboard, "hud": hud}
             layers = {k: Path(f"{stem}_{k}.mov") for k, renderer in renderers.items()
                       if renderer is not None and Path(f"{stem}_{k}.mov").exists()}
