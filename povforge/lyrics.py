@@ -159,7 +159,7 @@ def filter_for(file: Path) -> str:
     return "ass=filename='" + path.replace("'", r"'\''") + "'"
 
 
-def ass_filter(lines: list[Line], folder: Path, size: tuple[int, int], *, letterbox=False) -> str:
+def ass_filter(lines: list[Line], folder: Path, size: tuple[int, int], *, letterbox=False, spoken=False) -> str:
     """Two fixed baselines above the HUD. Scale with the output instead of resizing gameplay."""
     if not lines:
         return ''
@@ -182,9 +182,12 @@ def ass_filter(lines: list[Line], folder: Path, size: tuple[int, int], *, letter
             continue
         cue = line.cue
         prefix = f'Dialogue: 0,{begin},{finish},Lyric,,0,0,0,,'
+        if spoken:
+            rows.append(prefix + r'{\bord3.3\shad1.5}' + _draw(cue.original, x, 846, 52, 1.42 * x))
+            continue
         rows.append(prefix + _draw(cue.original, x, y - 20 if cue.translation else y, 40))
         if cue.translation:
             rows.append(prefix + _draw(cue.translation, x, y + 20, 34))
-    file = folder / 'lyrics.ass'
+    file = folder / ('commentary.ass' if spoken else 'lyrics.ass')
     file.write_text('\n'.join(rows) + '\n', encoding='utf-8')
     return filter_for(file)

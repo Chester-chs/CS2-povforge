@@ -209,6 +209,24 @@ Opponent replays start **5 seconds before death** and follow the fall for **up t
 
 Opponent replays soften the white flash when a player is blinded. The timing of the flash, the player's brightness setting and the smoke remain visible as recorded.
 
+### Match commentary
+
+Select one map in Highlight reel, then choose a local MP4 or MKV of the same match or paste a public Bilibili BV link. For a series, m1, m2 or m3 in the demo filename selects the episode. Add `?p=3` to override it. Links must work without signing in. Use recordings you have permission to use.
+
+The broadcast needs a readable round clock, a round number or score and an upper-right kill feed. Matching is per round and works independently of the spoken language. On first use, the app downloads a voice isolation model of about 78 MB. It processes the recording locally and mixes speech with the player's game audio at reduced volume. Other voices and game sounds can bleed through, and some speech may be lost. Unmatched clips retain game audio. If no round matches, capture stops before CS2 starts.
+
+**Commentary subtitles are on by default.** After selecting a source, choose its spoken language. Auto-detect is the default except for Bilibili links in the Chinese interface, which default to Chinese. Choose English for English speech or Off for voice only. Captions are transcribed from each isolated voice cut in the original language and burned into the picture. Names and game terms can be misheard.
+
+The local recogniser requires a one-time download of about 557 MB unless lyric recognition is already installed. No audio or video goes to a transcription service. Leave enough free space for the complete broadcast episode and working files when using a Bilibili link.
+
+Commentary uses straight cuts at normal speed. Clear the commentary to restore trial recording, replays, music and effects. Broadcasts and alignment data are cached in the output folder's work directory. To check the planned times without running CS2, choose a new output filename and run the following command.
+
+```powershell
+povforge match-commentary "match.rar" "broadcast.mp4" --map 3 --player NiKo --out "match-times.json"
+```
+
+To produce a video from the command line, set the top-level `commentary` field of the `reel` JSON to the local path or Bilibili URL. Set `commentary_subtitles` to `auto`, `zh`, `en` or `off`. The separate `match-commentary` command checks timings only.
+
 ## Video options
 
 - **Videos of yourself follow your CS2 resolution, videos of other people are 1080P; 24, 30, 60, 120, 144 or 240 FPS selectable from a menu.** Higher frame rates require more processing time and disk space. The game's HUD is kept and demo playback controls are hidden. Choose where finished videos are saved; by default a folder named after the player's in-game ID is created on first use and reused later.

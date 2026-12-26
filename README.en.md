@@ -1,74 +1,105 @@
-[简体中文](README.md) | English
+<p align="center">
+  <img src="docs/images/hero-en.webp" width="100%" alt="POVForge · Turn CS2 demos into player POV videos">
+</p>
 
-# CS2 POVForge
+<p align="center">
+  <a href="https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-Setup.exe"><img src="docs/images/win-en.png" height="42" alt="Download the Windows installer"></a>
+  &nbsp;
+  <a href="https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip"><img src="docs/images/zip-en.png" height="42" alt="Portable ZIP"></a>
+</p>
 
-Turn CS2 demos into a player's first-person videos: full-match POVs, kill reels, clutches and duels. PovForge opens CS2 to play the demo, records, edits and exports an MP4 on its own.
+<p align="center">
+  <a href="#quick-start">Quick start</a>
+  &nbsp; · &nbsp; <a href="#recording-modes">Recording modes</a>
+  &nbsp; · &nbsp; <a href="docs/guide.en.md">User guide</a>
+  &nbsp; · &nbsp; <a href="https://github.com/Chester-chs/CS2-povforge/releases">Releases</a>
+  &nbsp; · &nbsp; <a href="README.md">简体中文</a>
+</p>
 
-![The match list](docs/images/library.png)
+Choose the player and rounds. **POVForge** plays the demo in CS2, records the first-person view and exports an MP4. Follow one player for an entire match, or combine highlights from up to 20 matches.
 
-## Download
+## Keys, commentary and captions
 
-**[Download the installer, PovForge-Setup.exe](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-Setup.exe)** (Windows 10/11)
+**Follow the movement.** Turn on the key overlay for a match or a reel. Confirm W, A, S, D, Space and Ctrl or choose your own labels. They light up above the money counter based on the actions in the demo.
 
-Prefer not to install? Use the [portable zip](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip): extract all of it and run `PovForge.exe`. The app checks for updates by itself.
+**Hear the original call.** In Highlight reel, select one map and add a recording of the same match or a public Bilibili BV link. POVForge uses the clock and kill feed to match the original call to the player's view. It isolates the commentary locally and mixes it with the game's audio.
 
-You need Steam and Counter-Strike 2. FFmpeg, which encodes the video, is built in; HLAE, which drives CS2, is one click away the first time you open the app.
+**Keep the words on screen.** Choose the spoken language under Commentary subtitles. Chinese and English captions are burned into the video. You can also use auto-detect or turn them off. [How matching works](docs/guide.en.md#match-commentary)
 
-POVForge briefly shows its icon and name at startup. Click or press Esc to skip. The animation is skipped when reduced motion is enabled or when restoring the window from the system tray.
+<p align="center"><a href="docs/images/controls-en.webp"><img src="docs/images/controls-en.webp" width="100%" alt="Confirm the key labels and select the commentary language"></a></p>
 
-For **Perfect World and 5E**, choose **Add demo files** and select the ZIP or the extracted `.dem`. Keep the original 5E filename because some demos can only be identified by their match ID. POVForge disables TrueView prediction when recording recognized matches to reduce camera jumps. Close the platform and its anti-cheat client before recording and keep Steam running.
+## Quick start
 
-## Windows system tray
+You need **Windows 10 or 11**, Steam and Counter-Strike 2. FFmpeg is included. The app offers to download HLAE on first launch.
 
-Click **×** to hide the window in the system tray by default. Active recordings and automatic matchmaking capture, if enabled, keep running. Minimize keeps the window on the taskbar.
+1. **Install and import.** Run the [installer](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-Setup.exe) or extract the [portable ZIP](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip) and open `PovForge.exe`. Choose folders for demos and videos. POVForge unpacks RAR and ZIP match archives.
+2. **Pick a view.** Choose a mode in the sidebar, then a match and a player. Before adding commentary, try a 10-second sample to check the crosshair, framing and display options.
+3. **Record.** Keep Steam running and close CS2 and any FACEIT, 5E or Perfect World anti-cheat client. Start recording or add the task to the queue. The default destination is `Videos/职业选手POV`, organized by player.
 
-- Double-click the orange icon near the clock or launch POVForge again to restore the same window. Check the hidden icons under **∧** if needed.
-- Right-click to check the recording status, open the video folder or exit after the current task finishes.
-- To exit with **×**, turn off **Close to the system tray** in general settings. The browser fallback and windows without a working tray keep their previous close behavior.
+> POVForge plays the demo in CS2 with `-insecure`. Stay off online servers and avoid playing other games during capture. The app restores your CS2 settings after recording. If a session is interrupted, use the restore button in Settings.
 
-When upgrading from an older version, 1.0.2 updates the icon path for standard installer shortcuts and preserves custom icons and launch arguments.
+## Recording modes
 
-## What it does
+| What to watch | What the video keeps |
+| --- | --- |
+| Full match | Every round, buy time, timeout and death. The native view continues until the player respawns. Queue multiple matches for one file per match. |
+| Skip waiting | Shorter rounds with less downtime. Pick individual rounds when you only want part of the match. |
+| Kills · Kills and deaths | Continuous footage from the first kill to the last in each round. Include the player's death if you want to see how the fight ended. |
+| Highlight reel | Rounds with three or more kills or a won clutch. Add a double kill by hand, drop a round or drag it into a new position. |
+| Duels · Clutches | Follow two opponents through their encounters or watch teammates finish a round together. |
 
-- **Whole match** records continuously from the first competitive round to the end, including buy time, pauses, kills and deaths. After death the native replay continues until the player returns. Queue several matches for one video each.
-- **Skip waiting** keeps the previous round-by-round cut. You can also select individual rounds. Saved tasks retain their original behavior.
-- **Kills / kills and deaths** play each round uncut by default. The first runs from the round's first kill to its last, and the second includes the player's death as well.
-- **Sidebar order** can be changed by dragging a mode handle or pressing Alt + Up / Down with the mode button focused. The order also applies to library filters, survives a restart and can be reset at the bottom of the sidebar.
-- **Highlight reels** automatically select rounds with three or more kills or a won clutch across up to 20 matches. Add, remove and reorder rounds. By default every selected round, including a manually added double kill, plays continuously from first to last kill, with at least 10 seconds of lead-in when available.
-- **Skip 10 s without a kill** (optional, off by default): in Kills, Kills and deaths and Highlight reels, when two kills in a round are more than 10 seconds apart, the waiting and angle-holding between them is left out, except 3 seconds after the first and 5 seconds before the second.
-- **Weapon and kill-type filters**: only AK kills, say, or only kills through smoke, no-scopes, wallbangs, while flashed, in the air or from long range.
-- **Clutches and duels**: two teammates closing out a round together, or every fight between two opponents.
-- **The player's own look**: everyone is recorded with their own crosshair and viewmodel, you at your CS2 resolution and pros with their published settings; your CS2 settings come back afterwards. If you play 4:3 on a 16:9 screen, your video is pulled wide to fill the picture, as you see it when you play stretched; if your own screen shows black bars, choose “Black bars”.
-- **Music**: music synced to the kills, the best fit from your own tracks, free music for commercial use found online, and lyrics on screen; when no lyrics can be found online, an AI on your PC listens to the song and writes them down.
-- **Matchmaking autopilot**: download a matchmaking replay in CS2, quit the game, and your video gets recorded.
-- **Video library**: every video in one place, playable by round and kill, to edit again or give an intro and music.
-- **Old demos converted**: demos today's CS2 can no longer play (recorded with CS2 1.39.4.8 to 1.41.4.1, such as 2024 tournament demos) are converted into a compatible copy with one click and then recorded; the original stays as it was.
-- **AI assistant (ask inside the app)**: pick a model provider in Settings (DeepSeek, Qwen, Kimi, Zhipu GLM, Doubao, MiniMax, SiliconFlow, OpenAI, Gemini, Claude, OpenRouter or a local Ollama), save its API key, and chat inside PovForge to find demos and highlights and queue work. The key is stored encrypted on your PC; recording never starts without your click.
-- **AI assistants (MCP)**: in Claude Code, Codex, Cursor, Cherry Studio and other clients, ask DeepSeek, Qwen, Gemini, GPT, Claude or another model to find demos and highlights, queue work and start recording. Off until you turn it on in Settings.
+<p align="center">
+  <a href="docs/images/library.png"><img src="docs/images/library.png" width="49%" alt="Match library"></a>
+  <a href="docs/images/reel.png"><img src="docs/images/reel.png" width="49%" alt="Highlight editor"></a>
+</p>
 
-![Setting up a reel](docs/images/reel.png)
+## More options
 
-## Your first video in three steps
+<details>
+<summary><strong>Filters, player settings and editing</strong></summary>
 
-1. Open the app and choose your demo folder and where videos go. RAR and ZIP match archives in the folder are extracted for you.
-2. Pick a mode on the left, then a match and a player in the match list. **Try a 10s sample** shows a sample first.
-3. Press **Make the reel** (or **Add to queue**). CS2 opens, records and closes by itself; don't play games on the PC meanwhile.
+- **Find a shot.** Filter by weapon, smoke kill, no-scope, wallbang, blinded attacker, airborne kill or distance. Highlight rounds start at least ten seconds before the first kill when footage allows.
+- **Cut the wait.** The kill modes and highlight reels can skip gaps over ten seconds. Keep three seconds after the earlier kill and five before the next.
+- **Match the setup.** Record at your own CS2 resolution or use a pro's published crosshair and viewmodel. Choose stretched 4:3 or black bars.
+- **Finish the edit.** Jump to a round or kill in the library, trim a cut or change the intro. For reels without commentary, sync kills to music, search for tracks cleared for commercial use or add lyrics.
 
-Videos go to `Videos/职业选手POV` by default, in a folder per player; change it under **Settings › Saving & folders**.
+</details>
 
-In **Settings → Appearance**, choose a theme, accent color, font, glass transparency and dialog corner radius. Primary buttons, switches and segmented controls show a liquid glass effect as you use them. They revert to their standard appearance if your PC uses software rendering or the interface keeps stuttering. The recording toolbar leaves room for the scrollbar. The effect stays in the app and never appears in exported MP4s.
+<details>
+<summary><strong>Make it yours</strong></summary>
 
-![Appearance settings](docs/images/settings.png)
+Drag sidebar modes or use Alt + ↑ / ↓ to reorder them. The library follows the same order. Adjust the theme, accent, font, glass transparency and corner radius under **Settings → Appearance**. The visual effects stay in the app.
 
-## Good to know
+<p align="center"><a href="docs/images/settings.png"><img src="docs/images/settings.png" width="100%" alt="Appearance and recording settings in POVForge"></a></p>
 
-- Before recording, quit CS2 and anti-cheat clients such as FACEIT, 5E or Perfect World, and keep Steam running. CS2 starts with `-insecure` to play the demo only; don't join online servers with it.
-- PovForge changes CS2 settings while it records and puts them back afterwards; if a recording is cut short, one click in the app restores them.
-- It goes online only when needed: update checks, the recording tools, players' settings, the music and lyrics searches you start, and the one-time download of the lyric recogniser (recognition itself runs on your PC).
-- Video length is not waiting time: CS2 really plays and records the demo, so try a round or two first to see how fast your PC is.
-- If something goes wrong, export a diagnostics report in Settings. Paths and player identities are hidden, and nothing is uploaded.
+</details>
 
-The details are in the **[user guide](docs/guide.en.md)**.
+<details>
+<summary><strong>Demo compatibility and automatic recording</strong></summary>
+
+For Perfect World and 5E, import a ZIP or a `.dem` file. Keep the original 5E filename so the match ID is available. For recognized recordings, POVForge disables TrueView prediction to reduce camera jumps. Older demos from CS2 1.39.4.8 to 1.41.4.1 can be converted to a compatible copy while keeping the original.
+
+Enable matchmaking autopilot, download a replay in CS2 and quit the game to start recording. A real capture takes time, so try one or two rounds first.
+
+</details>
+
+<details>
+<summary><strong>System tray, startup and updates</strong></summary>
+
+Closing the window normally hides it in the system tray. Recordings keep running. Double-click the orange icon or reopen the app to restore the window. Right-click the icon to check progress, open the output folder or quit when idle. You can turn off **Close to the system tray** in Settings. Browser mode and systems without a tray retain their usual close behavior.
+
+Click or press Esc to skip the startup animation. Reduced motion and tray restores skip it automatically. The app checks for updates. Version 1.0.2 refreshes standard installer shortcut icons and keeps custom icons and launch arguments.
+
+</details>
+
+<details>
+<summary><strong>AI assistants, network access and diagnostics</strong></summary>
+
+Find demos and highlights, then queue recordings in the built-in chat. Choose DeepSeek, Qwen, Kimi, Zhipu GLM, Doubao, MiniMax, SiliconFlow, OpenAI, Gemini, Claude, OpenRouter or local Ollama. The app encrypts API keys locally and asks before starting a recording in chat. MCP support for Claude Code, Codex, Cursor and Cherry Studio is off by default.
+
+Online features include update checks, recording tools, player settings, optional music and lyric searches, reading broadcast links and the first model downloads. Voice isolation and caption recognition run locally. Cloud chat sends requests to the selected provider. Export a diagnostics report from Settings to hide local paths and player identities. Nothing is uploaded automatically by the report tool.
+
+</details>
 
 ## Source and command line
 
@@ -77,10 +108,10 @@ python -m pip install git+https://github.com/Chester-chs/CS2-povforge
 povforge gui
 ```
 
-The command line and how to contribute are the last two sections of the user guide.
+See the last two sections of the [user guide](docs/guide.en.md) for CLI examples and contribution instructions.
 
 ## Credits and license
 
 Special thanks to **1amXuanZi** for suggesting improvements to POVForge and testing new builds to catch issues before release.
 
-Built on [demoparser2](https://github.com/LaihoE/demoparser), [HLAE](https://github.com/advancedfx/advancedfx), FFmpeg and [cs2-map-icons](https://github.com/MurkyYT/cs2-map-icons); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). An independent project, not affiliated with Valve, FACEIT or HLTV. [MIT license](LICENSE).
+Built on [demoparser2](https://github.com/LaihoE/demoparser), [HLAE](https://github.com/advancedfx/advancedfx), FFmpeg and [cs2-map-icons](https://github.com/MurkyYT/cs2-map-icons). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). An independent project, not affiliated with Valve, FACEIT or HLTV. [MIT license](LICENSE).

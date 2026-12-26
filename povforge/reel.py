@@ -187,8 +187,13 @@ def log_skipped(stretches: int) -> None:
 
 
 def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = False,
-        fx: dict | None = None) -> Path:
+        fx: dict | None = None, commentary: str = "", commentary_subtitles: str = "auto") -> Path:
     cfg.record.limit_output()
+    if commentary:
+        if len({it.demo for it in items}) != 1 or any(it.mode != "kills" for it in items):
+            raise ValueError("解说集锦仅支持同一场 Demo 的高光回合。 Commentary requires kills from one demo.")
+        if effects.normalize(fx) != effects.normalize({}):
+            raise ValueError("使用解说时请恢复默认剪辑设置。 Commentary requires the default reel settings.")
     if any(it.mode == "coop" for it in items):
         if any(it.mode != "coop" for it in items):
             raise ValueError("Use one content mode per reel.")
@@ -212,6 +217,11 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
                        for d in first_person_kills(deaths))
         items=[it for it in items if matches(it)]
         if not items: raise ValueError('No kills match the selected weapon and kill type filter.')
+    alignment = None
+    if commentary:
+        # Verify the selected rounds before spending a recording session on them.
+        from .commentary.service import prepare_reel
+        alignment = prepare_reel(cfg, items, commentary, _log, subtitles=commentary_subtitles)
     h = cfg.highlights
     fx = effects.normalize(fx)
     pace = effects.pace_seconds(fx, h.before, h.after)
@@ -257,6 +267,11 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
         log_skipped(sum(map(len, windows.values())) - whole)
     camera_work = pipeline.work_root(cfg) / "camera pieces" / safe_filename(title)
     try:
+        if alignment is not None:
+            spans = _selected_spans(items, windows)
+            order = _camera_order(cfg, title, items, windows, contexts, fx, placeholder, ordered_spans=spans)
+            return _plain_join(cfg, title, order, alignment=alignment,
+                               commentary_starts=_commentary_starts(spans, contexts))
         order = _camera_order(cfg, title, items, windows, contexts, fx, placeholder)
         if not effects.is_plain(fx):
             return _with_effects(cfg, title, order, fx)
@@ -267,6 +282,30 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
         for temporary in (camera_work, reel_work):
             if temporary.is_dir():
                 shutil.rmtree(temporary)
+
+
+def _selected_spans(items: list[ReelItem], windows: dict) -> list:
+    """Preserve the selection order and repeated rounds, skipping absent takes."""
+    result = []
+    for item in items:
+        source = (item.demo, item.steamid, item.round)
+        result.extend((source, span) for span in windows.get(source, ()))
+    return result
+
+
+def _commentary_starts(spans: list, contexts: dict) -> list[tuple[int, float]]:
+    """Translate each selected cut from recording seconds to absolute demo ticks."""
+    starts, result = {}, []
+    for source, (_, a, _, _) in spans:
+        job, plan = contexts[source]
+        if job not in starts:
+            starts[job] = actual_starts(job)
+        number = source[2]
+        take = plan.segments[0] if plan.continuous_rounds else next(
+            s for s in plan.segments if s.round_number == number)
+        first = starts[job].get(clip_id(take), float(take.start_tick))
+        result.append((number, first + a * plan.tickrate))
+    return result
 
 
 def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
@@ -282,9 +321,7 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
             output.key_sources = key_sources(windows, contexts)
         return output
 
-    sources = (ordered_spans if ordered_spans is not None else
-               [((it.demo, it.steamid, it.round), w) for it in items
-                for w in windows.get((it.demo, it.steamid, it.round), [])])
+    sources = ordered_spans if ordered_spans is not None else _selected_spans(items, windows)
     order = [span for _, span in sources]
     in_parts = fx.get("skip_quiet") is True and items[0].mode != "duel"
     choice = camera.normalize_camera(fx.get("camera"))
@@ -389,14 +426,20 @@ def _reel_destination(final: Path, work: Path):
         sidecar(staged).unlink(missing_ok=True)
 
 
-def _plain_join(cfg: Config, title: str, order: list) -> Path:
+def _plain_join(cfg: Config, title: str, order: list, *, alignment=None,
+                commentary_starts: list[tuple[int, float]] | None = None) -> Path:
     """Keep the original quick join path when there are no visual/audio effects."""
     cfg.record.limit_output()
+    if alignment is not None and (commentary_starts is None or len(commentary_starts) != len(order)):
+        raise ValueError("Commentary timing does not match the reel cuts.")
     out_dir = pipeline.work_root(cfg) / "reel pieces" / safe_filename(title)
     out_dir.mkdir(parents=True, exist_ok=True)
     for f in out_dir.glob("piece_*.mp4"):
         f.unlink()
     pieces = []
+    mixed = False
+    captioned = False
+    size = (cfg.record.width, cfg.record.height)
     for n, (clip, a, b, _) in enumerate(order, 1):
         _log(f"Cutting the reel {n}/{len(order)}")
         piece = out_dir / f"piece_{n:03d}.mp4"
@@ -404,8 +447,27 @@ def _plain_join(cfg: Config, title: str, order: list) -> Path:
         if getattr(order, "key_sources", None):
             from .overlay.reel_keys import render_cut
             options["keyboard"] = render_cut(cfg, order, n - 1, piece.with_suffix(".keys.mov"))
-        _cut(clip, a, b, piece, cfg.compose, (cfg.record.width, cfg.record.height), cfg.record.fps, **options)
+        if alignment is None:
+            _cut(clip, a, b, piece, cfg.compose, size, cfg.record.fps, **options)
+        else:
+            from .commentary.audio import mix_voice
+            number, tick = commentary_starts[n - 1]
+            with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
+                track = alignment.for_cut(number, tick, b - a, Path(tmp), size)
+                if track and track.subtitle_filter:
+                    options["captions"] = track.subtitle_filter
+                    captioned = True
+                _cut(clip, a, b, piece, cfg.compose, size, cfg.record.fps, **options)
+                if track:
+                    mix_voice(piece, track.audio, cfg.compose.ffmpeg)
+                    mixed = True
+                else:
+                    _log(f"第 {number} 回合未匹配到解说，保留游戏原声。 Round {number} kept its game audio.")
         pieces.append(piece)
+    if alignment is not None and not mixed:
+        raise ValueError("所有片段均未匹配到解说，未生成集锦。 No reel cuts matched the commentary.")
+    if alignment is not None and alignment.subtitles != "off" and not captioned:
+        raise ValueError("所选片段未识别到解说字幕，请核对语言或关闭字幕。 No captions found. Check the language or turn off subtitles.")
     listing = out_dir / "list.txt"
     listing.write_text("".join(concat_line(p) for p in pieces), encoding="utf-8")
     pipeline.videos_dir(cfg).mkdir(parents=True, exist_ok=True)
@@ -418,8 +480,8 @@ def _plain_join(cfg: Config, title: str, order: list) -> Path:
             from . import cut_review, video_index
             markers = getattr(order, 'markers', [])
             durations = [probe(p, cfg.compose.ffmpeg).duration for p in pieces]
-            # An unprocessed source tail would lose the keyboard at the join.
-            cuts = (cut_review.joins(durations, markers) if getattr(order, "key_sources", None) else
+            # An unprocessed source tail would lose the keyboard or the aligned voice.
+            cuts = (cut_review.joins(durations, markers) if alignment is not None or getattr(order, "key_sources", None) else
                     cut_review.reel_cuts(order, durations, markers, pipeline.work_root(cfg), cfg.compose.ffmpeg, fade=True))
             video_index.write(staged, video_index.flatten(markers, durations), cuts=cuts)
     shutil.rmtree(out_dir, ignore_errors=True)       # the pieces are cut again from the recordings if needed

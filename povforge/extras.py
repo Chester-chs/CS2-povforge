@@ -43,7 +43,8 @@ def kill_windows(plan: Plan, starts: dict[str, float], kills: list[tuple[int, bo
 
 
 def _cut(src: Path, a: float, b: float, out: Path, s: ComposeSettings,
-         size: tuple[int, int] | None = None, fps: float | None = None, *, keyboard: Path | None = None) -> None:
+         size: tuple[int, int] | None = None, fps: float | None = None, *, keyboard: Path | None = None,
+         captions: str = "") -> None:
     d = b - a
     fade = min(FADE, d / 4)
     info = probe(src, s.ffmpeg)
@@ -52,6 +53,9 @@ def _cut(src: Path, a: float, b: float, out: Path, s: ComposeSettings,
     video = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
              f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={rate},"
              f"fade=t=in:st=0:d={fade},fade=t=out:st={d - fade:.3f}:d={fade}")
+    if captions:
+        # Burn in on the cut's own clock, in the same pass as the picture and key overlay.
+        video += "," + captions
     video_args = ["-vf", video]
     if keyboard:
         from .overlay.reel_keys import cut_args

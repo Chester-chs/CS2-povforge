@@ -18,6 +18,18 @@ hidden += ["webview.platforms.winforms", "webview.platforms.edgechromium", "clr"
 for package in ("pywebview", "pythonnet", "clr_loader"):
     datas += copy_metadata(package)
 
+# RapidOCR resolves its entry point dynamically and reads YAML and ONNX files
+# relative to __file__. PyInstaller's cv2, shapely and onnxruntime hooks gather
+# their extension modules and DLLs. Hidden imports do not load them on startup.
+hidden += ["rapidocr.main", "cv2", "onnxruntime", "voxlock"]
+datas += collect_data_files("rapidocr", includes=["**/*.yaml", "models/*.onnx"])
+datas += collect_data_files("onnxruntime", includes=["LICENSE", "ThirdPartyNotices.txt"])
+datas += collect_data_files("cv2", includes=["LICENSE*.txt"])
+datas.append((str(Path(SPECPATH).parent / "THIRD_PARTY_NOTICES.md"), "."))
+for package in ("rapidocr", "voxlock", "requests", "shapely", "pyclipper", "omegaconf",
+                "PyYAML", "colorlog", "six", "tqdm"):
+    datas += copy_metadata(package)  # wheel licences, including GEOS
+
 # demoparser2 is a compiled extension that imports polars and pyarrow at run time
 # (to build its tables), so PyInstaller can't see them: collect them explicitly.
 # polars 1.3x+ keeps its compiled core in a separate _polars_runtime_* package.
@@ -32,13 +44,19 @@ for pkg in ("polars", "_polars_runtime_32", "_polars_runtime_64", "_polars_runti
 
 # Read the checkout even when development dependencies were installed editable.
 common = dict(pathex=[str(Path(SPECPATH).parent)], binaries=binaries, datas=datas, hiddenimports=hidden,
-              excludes=["matplotlib", "IPython", "pytest", "scipy", "pyarrow.tests"],
+              # VoxLock always receives a verified local model_dir.
+              excludes=["matplotlib", "IPython", "pytest", "scipy", "pyarrow.tests", "huggingface_hub"],
               # code as separate .pyc files instead of one archive inside each .exe: a code
               # change then alters only the files it touches, so updates stay tiny
               noarchive=True)
 
 a_app = Analysis(["app_main.py"], **common)
 a_cli = Analysis(["cli_main.py"], **common)
+
+# OpenCV only processes images. POVForge decodes video with its own FFmpeg.
+for analysis in (a_app, a_cli):
+    analysis.binaries = [entry for entry in analysis.binaries
+                         if not Path(entry[0]).match("opencv_videoio_ffmpeg*.dll")]
 
 app_icon = str(Path(SPECPATH).parent / "povforge/gui/static/povforge.ico")
 # File Explorer, the installer, the CLI and the UI all use the same source.

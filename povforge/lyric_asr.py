@@ -176,6 +176,33 @@ def recognize(media: Path, progress=None, *, language: str = "auto", ffmpeg: str
             "lines": sum(1 for row in text.splitlines() if not row.endswith("]"))}
 
 
+def transcribe_voice(wav: Path, language: str, prompt: str) -> list[dict]:
+    """Transcribe an already isolated, mono 16 kHz commentary cut. Times are relative to that cut."""
+    if language not in ("zh", "en", "auto"):
+        raise ValueError("Unsupported commentary language.")
+    if not ready():
+        raise NotInstalled("请先安装本地字幕识别组件。 The speech recogniser is missing.")
+    flags = (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if sys.platform == "win32" else 0
+    with _LOCK, tempfile.TemporaryDirectory(prefix="povforge-voice-") as temp:
+        out = Path(temp) / "speech"
+        args = [str(engine_exe()), "-m", str(model_dir() / MODEL[0]), "-f", str(wav.resolve()), "-l", language,
+                "-ojf", "-of", str(out), "--vad", "-vm", str(model_dir() / VAD[0]), "-vsd", "320", "-vp", "140",
+                "-vmsd", "14", "-mc", "0", "-sns", "-nf",
+                "-t", str(max(1, min(8, (os.cpu_count() or 4) - 1))), "-np"]
+        if prompt:
+            args += ["--prompt", prompt]
+        try:
+            _run(args, None, flags)
+            result = json.loads(out.with_suffix(".json").read_text(encoding="utf-8", errors="replace"))
+            segments = result["transcription"]
+            if not isinstance(segments, list):
+                raise ValueError
+            return segments
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            raise RuntimeError("本地解说字幕识别失败。请重试或关闭解说字幕。 "
+                               "Could not transcribe commentary. Retry or turn off subtitles.") from None
+
+
 def _run(cmd: list[str], progress, flags: int) -> None:
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             text=True, encoding="utf-8", errors="replace", creationflags=flags)

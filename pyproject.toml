@@ -17,6 +17,12 @@ dependencies = [
     "numpy>=1.24",
     "pillow>=10.1",
     "zstandard>=0.22",
+    # Broadcast commentary. The OCR wheel includes its models. VoxLock's
+    # int8 model revision and checksums are pinned in commentary/voice.py.
+    "rapidocr==3.10.1",
+    "onnxruntime>=1.20,<2",
+    "requests>=2.32,<3",
+    "voxlock==1.4.0",
     "pywebview==6.2.1; sys_platform == 'win32'",
     "mcp>=2.3,<3",      # AI assistants (MCP server, stdio and local HTTP); MIT
     "openai>=3.66,<4",  # the in-app chat with OpenAI-compatible providers; Apache-2.0

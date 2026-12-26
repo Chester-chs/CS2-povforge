@@ -936,6 +936,31 @@ def rounds_spec(rounds: list[int]) -> str:
     return ",".join(parts)
 
 
+def _reel_commentary(source: str, item: dict) -> str:
+    """Validate on admission and again before a recovered or waiting task starts."""
+    from .. import effects
+    from ..commentary.inputs import normalize_source
+    from ..commentary.captions import language
+
+    if not isinstance(source, str):
+        raise ValueError("Invalid commentary source.")
+    language(item.get("commentary_subtitles", "auto"))
+    rows = item.get("reel") or []
+    if (item.get("kind") != "reel" or item.get("trial") or len({r["demo"] for r in rows}) != 1
+            or any(r.get("mode", "kills") != "kills" for r in rows)):
+        raise ValueError("赛事解说仅支持单场 Demo 的高光集锦，不能试录。 "
+                         "Commentary requires a highlight reel from one demo, without a trial.")
+    if effects.normalize(item.get("effects")) != effects.normalize({}):
+        raise ValueError("请关闭特效、回放和音乐，保留正常速度。 "
+                         "Use the default reel settings without effects, replays or music.")
+    normalized = normalize_source(source)
+    # The picker already returned a resolved path. If a parent directory has
+    # since been redirected, the new target was never picked.
+    if not normalized.startswith("https://") and normalized != source:
+        raise ValueError("The commentary video moved. Select it again.")
+    return normalized
+
+
 class Job:
     """One `povforge run` child process and what it has reported so far."""
 
@@ -1018,6 +1043,9 @@ class Job:
             raise
 
     def _launch(self, item: dict, prefs: dict, kind: str) -> None:
+        source = item.get("commentary", "")
+        if source != "" and _reel_commentary(source, item) != source:
+            raise ValueError("The commentary source changed. Select the video again.")
         checks = recording_storage(prefs, item)
         if any(row['state'] == 'error' for row in checks):
             raise RuntimeError('Output/work folder is not writable, is not a directory, or has less than 512 MB free. Check Recording & saving.')
@@ -1037,9 +1065,11 @@ class Job:
         if kind == "reel":
             spec = app_dir() / "reels" / f"reel-{item.get('id', 0)}.json"
             spec.parent.mkdir(parents=True, exist_ok=True)
-            spec.write_text(json.dumps({"title": item["name"], "items": item["reel"],
-                                        "effects": item.get("effects") or {}}, ensure_ascii=False),
-                            encoding="utf-8")
+            payload = {"title": item["name"], "items": item["reel"], "effects": item.get("effects") or {}}
+            if source:
+                payload["commentary"] = source
+                payload["commentary_subtitles"] = item.get("commentary_subtitles", "auto")
+            spec.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             args = ["--config", str(cfg), "reel", str(spec)]
         else:
             args = ["--config", str(cfg), "run", item["path"], item["steamid"]]
@@ -1280,7 +1310,7 @@ class Queue:
         self._add_many(fields, batch_id=batch_id)
 
     def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False,
-                 hold=False) -> dict:
+                 hold=False, commentary: str = "", commentary_subtitles: str = "auto") -> dict:
         """A highlight reel: items are {demo, steamid, round} in the order they appear;
         ``fx`` the effects chosen for it (see effects.py)."""
         from .. import effects
@@ -1315,9 +1345,14 @@ class Queue:
             from ..coop import normalize_camera
             options["camera"] = normalize_camera((fx or {}).get("camera"),
                                                  automatic=any(row["auto_director"] for row in reel))
-        return self._add({"kind": "reel", "name": title or "Highlights", "reel": reel, "rounds": [],
-                          "path": "", "steamid": "", "map": summary, "effects": options, "trial": trial is True},
-                         hold=hold)
+        task = {"kind": "reel", "name": title or "Highlights", "reel": reel, "rounds": [],
+                "path": "", "steamid": "", "map": summary, "effects": options, "trial": trial is True}
+        if commentary != "":
+            task["commentary_subtitles"] = commentary_subtitles
+            task["commentary"] = _reel_commentary(commentary, task)
+        elif commentary_subtitles != "auto":
+            raise ValueError("请先添加赛事解说。 Choose a commentary source first.")
+        return self._add(task, hold=hold)
 
     def record_trial_selection(self, item_id: int) -> dict:
         """Queue the original selection and the exact options used for its trial."""
@@ -1700,6 +1735,10 @@ def make_handler(app: App):
     from .movie_editor import MovieEditor, IMAGE_LIMIT
     player=LibraryPlayer()
     editor = MovieEditor()
+    # A path typed or posted by the page is not a local file selection. Grants live
+    # for this server session; an admitted queue item keeps its own resolved source.
+    commentary_files: set[str] = set()
+
     class Handler(BaseHTTPRequestHandler):
         csrf_token = secrets.token_urlsafe(32)
 
@@ -2145,6 +2184,9 @@ def make_handler(app: App):
                         return self._json({"paths": paths})
                     return self._json({"path": pick_file(folder)})
                 if url.path == "/api/pick":
+                    commentary = b.get("purpose") == "commentary"
+                    if commentary and (b.get("kind") != "video" or b.get("multiple") or "path" in b):
+                        return self._json({"error": "Select one commentary video in the file dialog."}, 400)
                     kind = b.get("kind") if b.get("kind") in FILE_KINDS else "video"
                     start = str(Path(app.prefs["output"]) if kind == "video" else Path.home() / "Music")
                     if kind == "audio":     # open where the last track of the music list came from
@@ -2155,7 +2197,15 @@ def make_handler(app: App):
                         start = str(Path.home())
                     if kind == "audio" and b.get("multiple") is True:
                         return self._json({"paths": pick_file(start, kind, multiple=True) or []})
-                    return self._json({"path": pick_file(start, kind)})
+                    chosen = pick_file(start, kind)
+                    if commentary and chosen:
+                        from ..commentary.inputs import normalize_source
+                        try:
+                            chosen = normalize_source(chosen)
+                        except ValueError as e:
+                            return self._json({"error": str(e)}, 400)
+                        commentary_files.add(chosen)
+                    return self._json({"path": chosen})
                 if url.path == "/api/style/analyze":
                     _count_inspection(app, 1)
                     try:
@@ -2314,6 +2364,9 @@ def make_handler(app: App):
                     if url.path == "/api/agent/renew":
                         app.agent.renew_http_token()
                     return self._json(app.agent.info())
+                if (url.path in ("/api/run", "/api/queue/add", "/api/queue/add-matches")
+                        and isinstance(b, dict) and b.get("commentary")):
+                    return self._json({"error": "Commentary is only available for a highlight reel."}, 400)
                 if url.path == "/api/queue/add-matches":
                     if not isinstance(b, dict):
                         return self._json({"error": "Invalid match selection."}, 400)
@@ -2328,8 +2381,22 @@ def make_handler(app: App):
                                   trial=b.get('trial') is True, continuous_match=b.get("continuous_match", True) is True)
                     return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
                 if url.path == "/api/queue/add-reel":
-                    app.queue.add_reel(b.get("title", ""), b.get("items") or [], b.get("summary", ""),
-                                       b.get("effects"), trial=b.get('trial') is True)
+                    if not isinstance(b, dict) or not isinstance(b.get("commentary", ""), str):
+                        return self._json({"error": "Invalid reel or commentary source."}, 400)
+                    source = b.get("commentary", "").strip()
+                    if source and type(b.get("trial", False)) is not bool:
+                        return self._json({"error": "Invalid trial flag."}, 400)
+                    if source and not source.lower().startswith("https://") and source not in commentary_files:
+                        return self._json({"error": "请用文件选择框选择赛事录像。 "
+                                           "Choose the broadcast in the video file dialog."}, 400)
+                    try:
+                        app.queue.add_reel(b.get("title", ""), b.get("items") or [], b.get("summary", ""),
+                                           b.get("effects"), trial=b.get('trial') is True, commentary=source,
+                                           commentary_subtitles=b.get("commentary_subtitles", "auto"))
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
+                    except (TypeError, KeyError, AttributeError):
+                        return self._json({"error": "Invalid reel selection."}, 400)
                     return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
                 if url.path == "/api/trial/play":
                     from ..trial import FOLDER

@@ -78,14 +78,107 @@ def _cmd_run(args, cfg) -> None:
 
 
 def _cmd_reel(args, cfg) -> None:
+    import json
     from . import reel
 
-    title, items = reel.load_spec(Path(args.spec))
+    spec = Path(args.spec)
+    title, items = reel.load_spec(spec)
+    data = json.loads(spec.read_text(encoding="utf-8"))
+    commentary = data.get("commentary", "")
+    subtitles = data.get("commentary_subtitles", "auto")
+    if not isinstance(commentary, str):
+        raise ValueError("The commentary source must be a video path or Bilibili link.")
+    if subtitles != "auto":
+        from .commentary.captions import language
+        language(subtitles)
+        if not commentary.strip():
+            raise ValueError("Choose a commentary source first.")
     if args.trial:
+        if commentary.strip():
+            raise ValueError("Commentary is unavailable with --trial.")
         from .trial import run_reel
-        run_reel(cfg, args.title or title, items, reel.load_effects(Path(args.spec)), args.placeholder)
+        run_reel(cfg, args.title or title, items, reel.load_effects(spec), args.placeholder)
         return
-    reel.run(cfg, args.title or title, items, placeholder=args.placeholder, fx=reel.load_effects(Path(args.spec)))
+    reel.run(cfg, args.title or title, items, placeholder=args.placeholder, fx=reel.load_effects(spec),
+             **({"commentary": commentary, "commentary_subtitles": subtitles} if commentary.strip() else {}))
+
+
+def _commentary_rounds(spec: str | None) -> set[int] | None:
+    import re
+    from .pipeline import parse_rounds
+
+    if spec is None:
+        return None
+    # parse_rounds expands each range into a set. Bound the endpoints and list first.
+    if len(spec) > 4096:
+        raise ValueError("Too many --rounds entries.")
+    for part in spec.split(","):
+        match = re.fullmatch(r"\s*([0-9]{1,3})(?:\s*-\s*([0-9]{1,3}))?\s*", part)
+        if not match or not 1 <= int(match[1]) <= int(match[2] or match[1]):
+            raise ValueError("Use --rounds 1,4-7 with ascending ranges from 1 to 999.")
+    return parse_rounds(spec)
+
+
+def _commentary_demos(path: Path, source: str, number: int | None) -> list[Path]:
+    from urllib.parse import parse_qs, urlsplit
+    from .archive_library import archive_demos
+    from .gui.demos import MATCH_PACK_SUFFIXES, _map_in_series, is_demo
+    from .gui.prefs import app_dir
+
+    if is_demo(path):
+        demos = [path]
+    elif path.is_file() and path.suffix.lower() in MATCH_PACK_SUFFIXES:
+        demos = archive_demos(path, app_dir() / "match-archives", extract=True)
+    else:
+        raise ValueError("Choose an existing CS2 demo, RAR or ZIP file.")
+    if not demos:
+        raise ValueError("No CS2 demos in the archive.")
+    numbered = [(_map_in_series(demo.name, packed=True)[1], demo) for demo in demos]
+    if len(demos) == 1:
+        if number is not None and numbered[0][0] not in (None, number):
+            raise ValueError("The demo map number does not match --map.")
+        return demos
+    if number is None:
+        if not source.startswith("https://"):
+            raise ValueError("For one local video and multiple demos, select a map with --map.")
+        part = parse_qs(urlsplit(source).query).get("p")
+        if part:
+            number = int(part[0])
+    if number is not None:
+        selected = [demo for n, demo in numbered if n == number]
+        if len(selected) != 1:
+            raise ValueError(f"Expected one demo for map {number}, found {len(selected)}. Select a demo directly.")
+        return selected
+    numbers = {n for n, _ in numbered}
+    if None in numbers or len(numbers) != len(demos):
+        raise ValueError("Missing or duplicate map numbers. Select one demo or specify a unique --map.")
+    return [demo for _, demo in sorted(numbered)]
+
+
+def _cmd_match_commentary(args, cfg) -> None:
+    import json
+    from .commentary.inputs import normalize_source
+    from .commentary.service import analyze
+
+    def log(message: str) -> None:
+        print(message, file=sys.stderr, flush=True)
+
+    if args.out and (args.out.exists() or args.out.is_symlink()):
+        raise ValueError("--out must be a new file. Existing files will not be overwritten.")
+    rounds = _commentary_rounds(args.rounds)
+    source = normalize_source(args.video)
+    try:
+        demos = _commentary_demos(args.demo, source, args.map)
+        reports = [analyze(cfg, demo, source, player=args.player, rounds=rounds, log=log) for demo in demos]
+        result = reports[0] if len(reports) == 1 else {"maps": reports}
+        text = json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2)
+        if args.out:
+            with args.out.open("x", encoding="utf-8") as output:
+                print(text, file=output)
+        else:
+            print(text)
+    except OSError as exc:
+        raise RuntimeError(f"Cannot read commentary inputs or write the report: {exc.strerror}") from None
 
 
 def _cmd_analyze_style(args, cfg) -> None:
@@ -428,11 +521,22 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=_cmd_run)
 
     s = sub.add_parser("reel", help="highlight reel: the kills of chosen rounds, from one or more demos")
-    s.add_argument("spec", help='JSON file: {"title": "...", "items": [{"demo": path, "steamid": id, "round": n}, ...]}')
+    s.add_argument("spec", help='JSON file: {"title": "...", "items": [{"demo": path, "steamid": id, "round": n}, ...]}. '
+                   'Optional top-level "commentary" takes a local broadcast video or Bilibili link (no --trial).')
     s.add_argument("--title", help="file name for the reel (default: the title in the spec)")
     s.add_argument("--placeholder", action="store_true", help="grey test clips instead of recording in CS2")
     s.add_argument("--trial", action="store_true", help="record a short sample using the reel settings")
     s.set_defaults(func=_cmd_reel)
+
+    s = sub.add_parser("match-commentary", help="match highlight times to a broadcast without recording")
+    s.add_argument("demo", type=Path, help="CS2 demo, compressed demo, or tournament RAR/ZIP")
+    s.add_argument("video", help="local broadcast video or public Bilibili BV link")
+    s.add_argument("--map", type=int, choices=range(1, 10), metavar="N",
+                   help="map number in the archive (default: explicit Bilibili part, else all numbered maps)")
+    s.add_argument("--player", help="player name or Steam ID")
+    s.add_argument("--rounds", help="only these rounds, e.g. 1,4-7")
+    s.add_argument("--out", type=Path, metavar="JSON", help="new JSON report file (default: stdout)")
+    s.set_defaults(func=_cmd_match_commentary)
 
     s = sub.add_parser("analyze-style", help="work out the effects of a finished highlight video")
     s.add_argument("video", help="a video file, or a link to one (Bilibili, YouTube, a direct .mp4 ...)")

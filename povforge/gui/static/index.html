@@ -579,6 +579,52 @@
       </li>
     </ul>
 
+    <div class="reel-commentary" x-show="reel.content === 'kills'">
+      <div class="group-title with-control">
+        <h3 x-text="t('commentaryTitle')"></h3>
+        <span class="title-tools" x-show="commentarySource">
+          <button class="btn small" type="button" x-show="commentary" @click="setCommentaryUrl('')"
+                  :disabled="!!commentarySource?.pickingCommentary" x-text="t('commentaryClear')"></button>
+          <button class="btn small" type="button" @click="pickCommentary()" :disabled="!!commentarySource?.pickingCommentary">
+            <svg><use href="#i-film"/></svg><span x-text="t('commentaryPick')"></span>
+          </button>
+        </span>
+      </div>
+      <p class="hint below" x-show="!commentarySource" x-text="t('commentarySingle')"></p>
+      <div x-show="commentarySource">
+        <div class="group">
+          <input type="url" class="text-input" x-show="!commentarySource?.commentaryPath" autocomplete="off" spellcheck="false"
+                 :value="commentarySource?.commentaryUrl || ''" @input="setCommentaryUrl($event.target.value)"
+                 :placeholder="t('commentaryLink')" :aria-label="t('commentaryLink')" :aria-invalid="!!commentaryError"
+                 :disabled="!!commentarySource?.pickingCommentary" aria-describedby="commentary-help">
+          <div class="row" x-show="commentarySource?.commentaryPath">
+            <span class="row-main" :title="commentarySource?.commentaryPath"><b x-text="sourceFilename(commentarySource?.commentaryPath || '')"></b></span>
+          </div>
+        </div>
+        <p id="commentary-help" class="hint below" :class="{err:commentaryError}" aria-live="polite"
+           x-text="commentaryError || t(commentarySource?.commentaryPath ? 'commentaryLocal' : 'commentaryHelp')"></p>
+        <p class="hint below" x-text="t('commentaryMix')"></p>
+        <template x-if="commentary && !commentaryError">
+          <div class="group">
+            <label class="row" for="commentary-subtitles">
+              <span class="row-main">
+                <b x-text="t('commentarySubtitles')"></b>
+                <small x-text="t(commentarySubtitles === 'off' ? 'commentaryNoText' : 'commentaryTextHelp')"></small>
+              </span>
+              <select id="commentary-subtitles" class="select" :value="commentarySubtitles"
+                      @change="commentarySource.subtitles = $el.value" :disabled="recordChecking">
+                <option value="auto" x-text="t('commentaryAuto')"></option>
+                <option value="zh">中文</option>
+                <option value="en">English</option>
+                <option value="off" x-text="t('commentaryOff')"></option>
+              </select>
+            </label>
+          </div>
+        </template>
+        <p class="hint below" x-show="commentary && !commentaryError" x-text="t('commentaryMode')"></p>
+      </div>
+    </div>
+
     <div class="group-title with-control" x-show="reel.content === 'coop'">
       <h3 x-text="t('coopDirector')"></h3>
       <div class="segmented" role="radiogroup" :aria-label="t('coopDirector')">
@@ -799,7 +845,7 @@
     </details>
 
     <!-- style copied from finished videos; nothing imported = the rounds are simply joined -->
-    <div class="reel-style" x-show="reel.content === 'kills'">
+    <div class="reel-style" x-show="reel.content === 'kills' && !commentary">
     <div class="group-title with-control">
       <h3 x-text="t('styleTitle')"></h3>
       <span class="title-tools">
@@ -894,7 +940,7 @@
     </template>
 
     </div>
-    <template x-if="fx && fx.camera && reel.content !== 'duel' && reel.content !== 'coop'">
+    <template x-if="fx && fx.camera && reel.content !== 'duel' && reel.content !== 'coop' && !commentary">
       <div class="camera-options">
         <div class="group-title"><h3 x-text="t('fxCamera')"></h3></div>
         <p class="hint below" x-text="t('cameraHelp')"></p>
@@ -924,7 +970,7 @@
     </template>
 
     <!-- background music: the user's own files, remembered for next time -->
-    <template x-if="fx">
+    <template x-if="fx && !commentary">
       <div>
         <div class="group-title with-control">
           <h3 x-text="t('fxMusic')"></h3>
@@ -1055,7 +1101,7 @@
         <small x-text="reel.items.length ? t('reelCount', { n: reel.items.length, s: reelSeconds(reel.items) }) : ''"></small>
       </div>
       <p class="why-not" x-show="reelWhyNot" x-text="reelWhyNot"></p>
-      <button class="btn sample-reel" @click="startReel(true,true)" :disabled="!!reelWhyNot" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
+      <button class="btn sample-reel" x-show="!commentary" @click="startReel(true,true)" :disabled="!!commentary || !!reelWhyNot" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
       <button class="btn" x-show="job.state !== 'running'" @click="startReel(false)" :disabled="!!reelWhyNot" x-text="t('reelQueue')"></button>
       <button class="btn primary" @click="startReel(true)" :disabled="!!reelWhyNot"><span x-text="job.state === 'running' ? t('reelQueue') : t('reelMake')"></span></button>
     </div>

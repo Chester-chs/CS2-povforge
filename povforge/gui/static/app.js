@@ -2026,7 +2026,7 @@ document.addEventListener("alpine:init", () => {
       const events = this.rawItemEvents(item,info,mode).slice().sort((a,b)=>a.time-b.time);
       const end = info?.recording_details?.rounds.find(r => r.number === item.round)?.end || 0;
       const rules = this.cutRules;
-      const [before,after] = (mode === 'kills' && rules.paces[this.fx?.pace]) || rules.paces.normal;
+      const [before,after] = (mode === 'kills' && rules.paces[this.reelPace]) || rules.paces.normal;
       // A round is one uncut shot from its first event to its last. The pace only sets the edges.
       const solo = mode === 'kill_events' || mode === 'kills_deaths';
       // End on select_views' tick; older indexes without a tickrate use demo.DEFAULT_TICKRATE.
@@ -2094,7 +2094,7 @@ document.addEventListener("alpine:init", () => {
           // A highlight round's footage stops post_death seconds after the player dies (pipeline.make_plan):
           // a kill their fire makes later than that is not in the video.
           const death = this.itemDeath(item, info), stop = death == null ? Infinity : death + rules.post_death;
-          const after = (rules.paces[this.fx?.pace] || rules.paces.normal)[1];
+          const after = (rules.paces[this.reelPace] || rules.paces.normal)[1];
           windows = windows.map(w => ({...w, events: w.events.filter(e => e.time < stop)})).filter(w => w.events.length)
             .map(w => ({...w, end: Math.min(w.end, stop, w.events.at(-1).time + after)}));
         }
@@ -2113,7 +2113,7 @@ document.addEventListener("alpine:init", () => {
       return shots;
     },
     // "Skip 10 s without a kill", the user's choice and off by default. Duels and clutches have no such option.
-    get canSkipQuiet() { return ['kills','kill_events','kills_deaths'].includes(this.reel.content); },
+    get canSkipQuiet() { return !this.commentary && ['kills','kill_events','kills_deaths'].includes(this.reel.content); },
     get skipsQuiet() { return this.canSkipQuiet && this.fx?.skip_quiet === true; },
     // The parts of a round's shot that stay then, each with its own events (cut_rules.without_quiet).
     withoutQuiet(shot) {
@@ -2207,10 +2207,54 @@ document.addEventListener("alpine:init", () => {
       return this.lang === 'zh' ? `按本机 ${samples.length} 次记录估算：制作约 ${this.clock(low)}–${this.clock(high)}；成片约 ${this.gb(estimate.seconds*sizes[0]*.8)}–${this.gb(estimate.seconds*sizes[sizes.length-1]*1.2)}。`
         : `Based on ${samples.length} local jobs: processing ≈ ${this.clock(low)}–${this.clock(high)}; output ≈ ${this.gb(estimate.seconds*sizes[0]*.8)}–${this.gb(estimate.seconds*sizes[sizes.length-1]*1.2)}.`;
     },
+    // Keep the broadcast on its own demo draft. Never carry it over to another match or preset.
+    get commentarySource() {
+      return this.activeMode === 'kills' && !this.libraryOpen && !this.runVisible && this.reel.sources.length === 1
+        ? this.reel.sources[0] : null;
+    },
+    get commentary() {
+      const src = this.commentarySource;
+      return src?.commentaryPath || src?.commentaryUrl?.trim() || "";
+    },
+    get commentarySubtitles() {
+      const src = this.commentarySource;
+      return src?.subtitles || (this.lang === 'zh' && src?.commentaryUrl ? 'zh' : 'auto');
+    },
+    get commentaryError() {
+      if (!this.commentary || this.commentarySource.commentaryPath) return "";
+      const link = /^https:\/\/(?:www\.)?bilibili\.com\/video\/BV[a-zA-Z0-9]{10}\/?(?:\?([^\s#]*))?(?:#[^\s]*)?$/.exec(this.commentary);
+      if (!link || this.commentary.length > 4096 || link[1]?.split('&').length > 100) return this.t('commentaryInvalid');
+      const parts = link[1] ? new URLSearchParams(link[1]).getAll('p') : [];
+      return parts.length > 1 || (parts.length && !/^[1-9][0-9]{0,3}$/.test(parts[0])) ? this.t('commentaryPart') : '';
+    },
+    get reelPace() { return this.commentary ? "normal" : this.fx?.pace; },
+    setCommentaryUrl(url) {
+      const src = this.commentarySource;
+      if (!src) return;
+      if (url && this.musicPreviewing) this.stopMusicPreview();
+      src.commentaryPath = "";
+      src.commentaryUrl = url;
+    },
+    async pickCommentary() {
+      const src = this.commentarySource, request = this.inspectRequest;
+      if (!src || src.pickingCommentary) return;
+      const current = () => this.inspectRequest === request && this.commentarySource === src;
+      src.pickingCommentary = true;
+      try {
+        const r = await this.post("/api/pick", { kind: "video", purpose: "commentary" });
+        if (!r.path || !current()) return;
+        if (this.musicPreviewing) this.stopMusicPreview();
+        src.commentaryUrl = "";
+        src.commentaryPath = r.path;
+      } catch (e) { if (current()) this.toast(e.message); }
+      finally { src.pickingCommentary = false; }
+    },
     get reelWhyNot() {
       const w = this.whyNotSetup;
       if (!w && this.reel.sources.some(s => s.loading)) return this.t('sourcesReading');
       if (!w && this.reel.sources.some(s => s.error)) return this.t('sourceFailed');
+      if (!w && this.commentarySource?.pickingCommentary) return this.t('commentaryPicking');
+      if (!w && this.commentaryError) return this.commentaryError;
       if (!w && this.weaponSelectionEmpty) return this.lang==='zh'?'请选择武器或道具。':'Select a weapon or utility.';
       if (!w && this.reel.content === 'coop' && !this.reel.items.length) return this.t(this.reel.autoDirector ? 'coopRounds' : 'coopNoRound');
       if (!w && this.reel.content === "duel" && this.reel.sources.some(x => !x.opponent))
@@ -2219,6 +2263,13 @@ document.addEventListener("alpine:init", () => {
     },
     async startReel(watch, trial=false) {
       if (this.weaponSelectionEmpty || this.reel.sources.some(s => s.loading || s.error)) return;
+      const source = this.commentarySource, commentary = this.commentary, request = this.inspectRequest;
+      const subtitles = this.commentarySubtitles;
+      if (source?.pickingCommentary || (commentary && (trial || this.commentaryError || this.reel.items.some(c => c.path !== source.path)))) return;
+      // A key confirmation or preflight can finish after a mode switch or a source edit.
+      const current = () => this.inspectRequest === request && this.commentarySource === source &&
+        !source?.pickingCommentary && this.commentary === commentary &&
+        (!commentary || this.commentarySubtitles === subtitles);
       const wasRunning = this.job.state === "running";
       const effects = this.chronologicalReel ? { ...this.fxDefaults(),
         ...Object.fromEntries(["camera", "music", "music_volume", "music_start", "music_sync", "lyrics", "game_audio", "kill_counter", "skip_quiet"]
@@ -2240,11 +2291,18 @@ document.addEventListener("alpine:init", () => {
                        traits: c.mode === 'coop' ? [] : this.reel.traits || [],
                        ...(c.mode === 'coop' ? {teammate:c.teammate, teammate_name:c.teammate_name, switches:c.switches,
                          auto_director:!!c.auto_director} : {}) })), effects };
+      if (commentary) {
+        body.commentary = commentary;
+        body.commentary_subtitles = subtitles;
+        body.effects = {};
+      }
       if (trial) body.trial = true;
-      if(!await this.checkRecording({kind:'reel',items:body.items,trial}))return;
-      const j = await this.post("/api/queue/add-reel", body);
+      if (!await this.checkRecording({kind:'reel',items:body.items,trial}) || !current()) return;
+      let j;
+      try { j = await this.post("/api/queue/add-reel", body); }
+      catch (e) { this.toast(e.message); return; }
       this.queue = j.queue; this.job = j;
-      if (watch && !wasRunning && !j.queue?.paused) { this.viewId = null; this.reelOpen = false; this.showRun = true; }
+      if (watch && !wasRunning && !j.queue?.paused && current()) { this.viewId = null; this.reelOpen = false; this.showRun = true; }
       else this.toast(this.t("queuedNote", { name: body.title }));
     },
     // --- reel effects ---

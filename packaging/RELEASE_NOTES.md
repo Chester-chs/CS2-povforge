@@ -1,15 +1,11 @@
-## PovForge v1.0.7
+## PovForge v1.1.0
 
-- 新开关：10 秒没击杀就跳过。在击杀视角、击杀和死亡视角、高光集锦里，同一回合两次击杀隔了超过 10 秒，就跳过中间等人、架枪的画面，只留前一杀后 3 秒和后一杀前 5 秒。默认关闭，在“集锦内容”下面打开，打开后会写这条视频会跳过几处、大约短多少。
-- 录像里跳过的部分照样保留，只在拼接时跳过。想要完整版，关掉开关再做一次就行。
-- AI 助手也能用这个选项；你没特别说时，按软件里的开关来。
-- 4:3 的说明更清楚了。拉伸铺满：画面左右拉宽、占满屏幕，人物看着胖一点。两侧黑边：画面不变形，左右两边是黑的。你在 16:9 屏幕上玩 4:3，默认按拉伸铺满录；如果你的屏幕上是黑边，就在“录制与保存”的“你平时的画面”里改成“两侧黑边”。用 16:9 玩的人不用管这一项。
-- 修复：高光集锦里，选手阵亡 2 秒后才被燃烧弹等烧死的敌人，不再算进预计时长和配乐推荐（这种画面本来就录不到）。
-- 修复：Claude、Codex 等 AI 软件一直连着 PovForge 时，软件内更新可能失败，重新打开还是旧版本。装上这个版本以后就不会了，更新留下的旧文件也会自动清掉；这一次更新要是碰到，先关掉 AI 软件再更新一次。
+- **赛事解说**　打开「高光集锦」，只选一张地图，粘贴同场比赛的 B 站公开 BV 链接或选择本地录像。多分集可用 ?p=3 指定第三集。软件按比赛时钟和击杀记录配对，从录播中提取解说人声，再与第一视角游戏声混音。
+- **解说字幕**　选择解说后默认开启。在「解说字幕」里可以选中文、英文、自动识别或关闭。字幕直接显示在成片中。首次使用会下载约 78 MB 的人声分离模型，字幕组件约 557 MB，已安装歌词识别组件的用户可以复用。
+- **按键可视化**　整场录制和集锦可以分别开关。确认或修改移动、跳跃和蹲下的六个键，画面会在左下角金额上方显示对应动作。
+- 解说模式使用原速直切。个别片段无法匹配时保留游戏原声。若整场无法匹配，会在启动 CS2 前提示。自动字幕可能听错人名、术语，分离后也可能残留背景声。
 
-- New switch: skip 10 s without a kill. In Kill POV, Kills and deaths and Highlight reels, when two kills in a round are more than 10 seconds apart, the waiting and angle-holding between them is left out, except 3 seconds after the first and 5 seconds before the second. It is off by default; turn it on under “In the reel”, where you then see how many gaps this video leaves out and about how much shorter it gets.
-- The recording still holds the skipped parts; they are only left out when the video is joined. For the full version, turn the switch off and make the video again.
-- AI assistants can use the option too; unless you say otherwise they follow the switch in the app.
-- 4:3 is explained more clearly. Stretched: the picture is pulled wide to fill the screen, so players look a little wider. Black bars: nothing is distorted, and the left and right are black. If you play 4:3 on a 16:9 screen, your videos are stretched by default; if your own screen shows black bars, choose “Black bars” for “How your game looks” under Recording & saving. If you play in 16:9, there is nothing to set.
-- Fixed: in highlight reels, an enemy who burns to death more than 2 seconds after the player died no longer counts in the length estimate and the music recommendation (such a moment was never in the footage).
-- Fixed: while an AI app such as Claude or Codex stayed connected to PovForge, the in-app update could fail and open the old version again. Once this version is installed that no longer happens, and the old files an update leaves behind are cleaned up; if this very update runs into it, close the AI app and update once more.
+- **Match commentary**. In Highlight reel, select one map. Paste a public Bilibili BV link or choose a local recording of the same match. Use ?p=3 for the third part of a series. POVForge checks the clock and kill feed, isolates speech and mixes it with the POV game audio.
+- **Commentary subtitles** are on by default. Choose Chinese, English, auto-detect or Off. Captions are burned into the video. Voice isolation needs a one-time download of about 78 MB. Captions reuse the lyric recogniser or download about 557 MB on first use.
+- **Key overlay**. Enable it separately for full matches and reels. Confirm or remap the six movement, jump and crouch labels above the money counter in the bottom left.
+- Commentary uses normal-speed cuts. Unmatched clips keep their original audio. If no rounds match, capture stops before CS2 starts. Names and game terms can be misheard, and some background sound may remain.
