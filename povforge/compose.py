@@ -31,8 +31,8 @@ AUDIO_RATE = 48000
 class ComposeSettings:
     minimap_anchor: str = "top-left"
     minimap_margin: int = 24        # pixels at 1080p
-    keyboard_anchor: str = "bottom-center"
-    keyboard_margin: int = 135      # just above the kill icons of the bottom HUD
+    keyboard_anchor: str = "bottom-left"
+    keyboard_margin: int = 96       # vertical clearance above the money display at 1080p
     crf: int = 18
     preset: str = "veryfast"
     ffmpeg: str = "ffmpeg"
@@ -45,6 +45,26 @@ def _xy(anchor: str, margin: float) -> tuple[str, str]:
     x, y = ANCHORS[anchor]
     m = str(int(round(margin)))
     return x.format(m=m), y.format(m=m)
+
+
+def keyboard_xy(settings: ComposeSettings, height: int, *, game=None, clip: Path | None = None):
+    """Align the six keys to the active game's left edge, inside any black bars."""
+    if settings.keyboard_anchor != "bottom-left":
+        return _xy(settings.keyboard_anchor, settings.keyboard_margin * height / 1080)
+    if clip is not None:
+        try:
+            meta = (clip.parent.parent / "record-quality.json").read_text(encoding="utf-8")
+            look = json.loads(meta)["look"]
+            if look["fit"] == "pad":
+                game = look["game"]
+        except (OSError, KeyError, ValueError, TypeError):
+            pass
+    left, bottom = str(round(48 * height / 1080)), str(round(settings.keyboard_margin * height / 1080))
+    if (isinstance(game, (list, tuple)) and len(game) == 2
+            and all(type(n) is int and 2 <= n <= 8192 for n in game)):
+        w, h = game
+        return (f"'{left}+max(0,(W-H*{w}/{h})/2)'", f"'H-h-{bottom}-max(0,(H-W*{h}/{w})/2)'")
+    return left, f"H-h-{bottom}"
 
 
 def encode_args(s: ComposeSettings) -> list[str]:
@@ -87,7 +107,10 @@ def overlay_command(clip: Path, layers: dict[str, Path], out: Path, s: ComposeSe
         parts.append(f"[0:v]scale={scale_to[0]}:{scale_to[1]}:flags=lanczos,setsar=1[v0]")
         prev = "[v0]"
     for i, (_, anchor, margin, enable) in enumerate(inputs, start=1):
-        x, y = _xy(anchor, margin)
+        if "keyboard" in layers and i == len(inputs):
+            x, y = keyboard_xy(s, height, clip=clip)
+        else:
+            x, y = _xy(anchor, margin)
         opts = f"x={x}:y={y}:eof_action=pass"
         if enable:
             opts += f":enable='{enable}'"

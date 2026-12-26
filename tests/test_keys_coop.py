@@ -98,9 +98,9 @@ def test_encoded_clutch_changes_key_and_hides_on_both_handoffs(tmp_path, monkeyp
     # Locate the bright green key against the neutral placeholder for each frame.
     green = (rgb[..., 1] > 170) & (rgb[..., 0] < 160)
     assert green.any(axis=(1, 2)).tolist() == [True] * 16 + [False] * 4 + [True] * 6 + [False] * 4
-    assert np.where(green[9])[1].mean() < 150
-    assert np.where(green[10])[1].mean() > 170
-    assert np.where(green[20])[1].mean() == pytest.approx(160, abs=3)
+    assert np.where(green[9])[1].mean() < 25
+    assert np.where(green[10])[1].mean() > 60
+    assert np.where(green[20])[1].mean() == pytest.approx(45, abs=3)
     pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(movie),
                                    "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"])
     assert len(pcm) // 2 == pytest.approx(72000, abs=1024)  # AAC can pad the last packet.

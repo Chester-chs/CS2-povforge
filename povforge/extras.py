@@ -55,7 +55,7 @@ def _cut(src: Path, a: float, b: float, out: Path, s: ComposeSettings,
     video_args = ["-vf", video]
     if keyboard:
         from .overlay.reel_keys import cut_args
-        video_args = cut_args(s, h, keyboard, video)
+        video_args = cut_args(s, h, keyboard, video, clip=src)
     subprocess.run([
         s.ffmpeg, "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-i", str(src),
         *video_args, "-t", f"{d:.3f}",

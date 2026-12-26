@@ -482,6 +482,8 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
     if fx["kill_counter"]:
         times = [mapped(k, parts) for k in m.kills if 0 <= k < m.length]
         vf.extend(_counter_filters(initial_kills, times, fps, h, m.counter_position(size)))
+    # The overlay moves with the HUD when the picture is placed inside a matte.
+    keyboard_at = len(vf)
     matte = letterbox_filter(size) if fx["letterbox"] else ""
     if matte:
         vf.append(matte)
@@ -517,8 +519,9 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
         cmd += ["-i", str(m.keyboard)]
         # Apply the same source-to-movie time map without shaking or grading the keycaps.
         timing = setpts_expr(parts) if len(parts) > 1 else "PTS-STARTPTS"
-        fc = (f"[0:v]{','.join(vf)}[pov];[2:v]setpts='{timing}',fps={fps}[keys];"
-              f"[pov][keys]{overlay_filter(s, h)}[v];{af}[a]")
+        overlay = overlay_filter(s, h, game=m.game if m.fit == "pad" else None)
+        fc = (f"[0:v]{','.join(vf[:keyboard_at])}[pov];[2:v]setpts='{timing}',fps={fps}[keys];"
+              f"[pov][keys]{overlay},{','.join(vf[keyboard_at:])}[v];{af}[a]")
     wav = out.parent / (out.name + ".wav")
     hd, body, tl = _write_video(cmd, fc, ["-map", "[a]", "-c:a", "pcm_s16le", "-ar", str(AUDIO_RATE), "-ac", "2",
                                           str(wav)], out, head, tail, total, fps, s)

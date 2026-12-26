@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from .. import demo, hlae
-from ..compose import _xy
+from ..compose import keyboard_xy
 from ..timeline import Track, frame_to_tick
 from .keyboard import KeyboardRenderer
 from .render import _Sink
@@ -47,18 +47,14 @@ class KeyTrack:
         return output_path
 
 
-def overlay_filter(settings, height):
-    x, y = _xy(settings.keyboard_anchor, settings.keyboard_margin * height / 1080)
+def overlay_filter(settings, height, *, clip=None, game=None):
+    x, y = keyboard_xy(settings, height, clip=clip, game=game)
     return f"overlay=x={x}:y={y}:eof_action=pass"
 
 
-def layer_args(cfg, path: Path, base: str, input_index: int = 1) -> list[str]:
-    return cut_args(cfg.compose, cfg.record.height, path, base, input_index)
-
-
-def cut_args(settings, height: int, path: Path, base: str, input_index: int = 1) -> list[str]:
-    overlay = overlay_filter(settings, height)
-    graph = f"[0:v]{base}[pov];[pov][{input_index}:v]{overlay}[keyboard_video]"
+def cut_args(settings, height: int, path: Path, base: str, *, clip=None, game=None) -> list[str]:
+    overlay = overlay_filter(settings, height, clip=clip, game=game)
+    graph = f"[0:v]{base}[pov];[pov][1:v]{overlay}[keyboard_video]"
     return ["-i", str(path), "-filter_complex", graph, "-map", "[keyboard_video]", "-map", "0:a?"]
 
 

@@ -67,7 +67,7 @@ def test_hidden_at_death_even_with_negative_input_offset(tmp_path, monkeypatch):
 
 def pixels(path, second):
     data = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(second), "-i", str(path),
-                                    "-frames:v", "1", "-vf", "crop=120:64:260:260",
+                                    "-frames:v", "1", "-vf", "crop=120:64:0:264",
                                     "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
     return np.frombuffer(data, np.uint8).reshape(-1, 3).astype(int)
 
@@ -85,6 +85,14 @@ def test_rendered_keys_on_plain_effects_and_toggled_match_cache(tmp_path):
     plain = reel._plain_join(cfg, "plain", order)
     assert probe(plain).frames == 45
     assert green(plain, 0.25) and not green(plain, 1.25)
+    # A 4:3 picture padded to 640x360 has 80 pixels of black on each side.
+    layer = reel_keys.render_cut(cfg, order, 0, tmp_path / "test-keys.mov")
+    args = reel_keys.cut_args(cfg.compose, 360, layer, "null", game=(4, 3))
+    frame = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(clip), *args,
+                                     "-an", "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+    image = np.frombuffer(frame, np.uint8).reshape(360, 640, 3)
+    y, x = np.where(image[:, :, 1] > 120)
+    assert 96 <= x.min() < 110 and 314 < y.max() <= 328
     fx = effects.normalize({"kill_slowmo": True, "slowmo_speed": 0.5})
     slow = reel._with_effects(cfg, "slow", order, fx)
     assert probe(slow).frames > 45

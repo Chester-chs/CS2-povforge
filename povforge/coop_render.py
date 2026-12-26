@@ -17,7 +17,7 @@ from .demo import event_round_end
 from .media import probe
 from .model import Plan
 from .overlay import font
-from .overlay.reel_keys import KeyTrack, layer_args
+from .overlay.reel_keys import KeyTrack, cut_args
 
 
 @dataclass
@@ -164,7 +164,13 @@ def _write_part(cfg, path, inputs, frames, samples, scaling="native", *, pad_rou
     rounding = ",tpad=stop=1:stop_mode=clone" if pad_rounding else ""
     video = f"{geometry},setsar=1,fps={fps}{rounding},trim=end_frame={frames},setpts=PTS-STARTPTS"
     audio = f"aresample={AUDIO_RATE},apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS"
-    video_args = layer_args(cfg, keyboard, video) if keyboard is not None else ["-vf", video]
+    video_args = ["-vf", video]
+    if keyboard is not None:
+        game = None
+        if scaling == "black_bars":
+            info = probe(Path(inputs[-1]), cfg.compose.ffmpeg)
+            game = (info.width, info.height)
+        video_args = cut_args(cfg.compose, height, keyboard, video, game=game)
     subprocess.run([cfg.compose.ffmpeg, "-y", "-v", "error", *inputs, *video_args, "-af", audio,
                     "-c:v", "libx264", "-preset", cfg.compose.preset, "-crf", str(cfg.compose.crf),
                     "-pix_fmt", "yuv420p", "-video_track_timescale", "90000", "-c:a", "pcm_s16le",
