@@ -15,6 +15,8 @@ def test_caption_and_workspace_share_one_accent_and_light_arc(workspace_site, tm
             page.call('Emulation.setDeviceMetricsOverride', width=1260, height=820, deviceScaleFactor=1, mobile=False)
             page.call('Page.navigate', url=url)
             assert page.wait_for("window.Alpine && Alpine.$data(document.body).booted", 12)
+            # Wait for the workspace itself before measuring the panel outlines.
+            assert page.wait_for("!document.querySelector('.launch')", 5)
             page.evaluate("document.documentElement.setAttribute('data-native-frame','')")
             assert page.wait_for("document.querySelector('[data-window-titlebar]').checkVisibility()", 5)
             for theme in ('light', 'dark'):

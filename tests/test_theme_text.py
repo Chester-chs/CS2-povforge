@@ -39,6 +39,8 @@ def test_black_white_text_across_all_pages_and_dialogs(clutch_site):
         try:
             page.call('Page.enable');page.call('Page.navigate',url=url)
             assert page.wait_for("document.querySelectorAll('.demo-card').length===5",15)
+            # A populated library can still sit behind the animated launch layer.
+            assert page.wait_for("!document.querySelector('.launch')", 5)
             # Freeze only background health/job polling after boot. Otherwise a
             # successful tick clears the intentionally simulated offline state.
             # View-specific reads and real Alpine rendering still run normally.
@@ -54,6 +56,8 @@ def test_black_white_text_across_all_pages_and_dialogs(clutch_site):
                     app.reel.steamid='1';app.reel.sources[0].teammate='2';app.recompute();
                     if(!app.reel.items.length)app.toggleCoopRound(app.reelCandidates[0]);
                 """,'.coop-cut-controls'),
+                ('Match utility', "app.openAnalysis('utility')", '.utility-page.utility'),
+                ('Team executes', "app.openAnalysis('execute')", '.utility-page.execute'),
                 ('Auto matchmaking','app.openAuto()', '.auto-page'),
                 ('First-use notes','app.openNotes()', '.notes-page'),
                 ('Video library','await app.openVideos()', '.finished-library'),
@@ -93,6 +97,8 @@ def test_primary_button_text_stays_readable_for_all_accent_colors(workspace_site
         try:
             page.call('Page.enable');page.call('Page.navigate',url=url)
             assert page.wait_for("document.querySelectorAll('.demo-card').length===5",15)
+            # A populated library can still sit behind the animated launch layer.
+            assert page.wait_for("!document.querySelector('.launch')", 5)
             page.evaluate("window.app=Alpine.$data(document.body);app.openSettings();app.settingsTab='about'",await_promise=True)
             for theme in ('light','dark'):
                 page.evaluate(f'app.setAppearance({json.dumps(theme)})',await_promise=True)
