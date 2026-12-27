@@ -27,10 +27,14 @@ def _broadcast(path, *, delay=0., offset=0., gap=False, muted=False):
                    check=True, timeout=30)
 
 
-def _play(path):
+def _play(path, *, duration=None):
     # Do not seek on the first packet: AAC priming starts before time zero.
+    # FFmpeg 8 can emit the final AAC frame's padding on a raw pipe. Use the
+    # file's independently checked playback duration for audition, but still
+    # compare the entire unbounded decode when testing stream copies.
+    limit = ["-t", duration] if duration is not None else []
     raw = subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-vn",
-                                   "-ac", "1", "-ar", str(voice.RATE), "-f", "f32le", "-"], timeout=30)
+                                   *limit, "-ac", "1", "-ar", str(voice.RATE), "-f", "f32le", "-"], timeout=30)
     return np.frombuffer(raw, "<f4")
 
 
@@ -44,11 +48,22 @@ def test_seek_delay_nonzero_clock_and_dropped_packets(tmp_path, suffix, delay, o
     result, duration = preview.prepare_audio(source, tmp_path / "cache", "ffmpeg")
     assert result.suffix == ".m4a" and duration == pytest.approx(3., abs=.001)
     assert audio.validate_broadcast(source, "ffmpeg") == pytest.approx(duration, abs=.001)
-    assert len(preview._inspect(result, "ffmpeg")["streams"]) == 1
+    info = preview._inspect(result, "ffmpeg")
+    assert len(info["streams"]) == 1
+    track = info["streams"][0]
+    assert int(track["sample_rate"]) == 48_000
+    assert float(track["start_time"]) == float(info["format"]["start_time"]) == 0.
+    assert float(track["duration"]) == float(info["format"]["duration"]) == 3.
     rate = voice.RATE
-    original, actual = voice._decode("ffmpeg", source, 0, 3 * rate), _play(result)
+    original = voice._decode("ffmpeg", source, 0, 3 * rate)
+    actual = _play(result, duration=track["duration"])
+    assert len(original) == 3 * rate
     assert len(actual) == 3 * rate
     assert np.corrcoef(original, actual)[0, 1] > .99
+    # A small timing error or premature silence at the tail can hide in the
+    # whole-track correlation. Check the last 50 ms on their own.
+    tail = rate // 20
+    assert np.corrcoef(original[-tail:], actual[-tail:])[0, 1] > .99
     if delay:
         assert np.flatnonzero(abs(actual) > .01)[0] / rate == pytest.approx(delay, abs=.001)
     if gap:
@@ -56,7 +71,12 @@ def test_seek_delay_nonzero_clock_and_dropped_packets(tmp_path, suffix, delay, o
     # Seek past any gap and give the decoder one packet to warm up.
     first = 2 * rate + 135
     sought = voice._decode("ffmpeg", result, first, rate // 2)
+    assert len(sought) == rate // 2
     assert np.corrcoef(sought[800:], original[first + 800:first + rate // 2])[0, 1] > .99
+    # End a sub-millisecond seek exactly on the last playable sample.
+    last = voice._decode("ffmpeg", result, first, 3 * rate - first)
+    assert len(last) == 3 * rate - first
+    assert np.corrcoef(last[-tail:], original[-tail:])[0, 1] > .99
 
 
 @_MEDIA

@@ -125,16 +125,16 @@ def main(app_url: str) -> int:
     if len(seen) != 2 or seen[1]["body"]["messages"][-1].get("role") != "tool":
         raise SystemExit("the OpenAI-format stand-in did not get the tool result back")
 
-    info = post("/api/assistant/key", {"provider": "claude", "key": KEY})
+    url, seen = provider("anthropic", anthropic_replies())
+    post("/api/assistant/settings", {"provider": "claude", "url": url, "model": "claude-opus-5-5"})
+    info = post("/api/assistant/key", {"provider": "claude", "url": url, "key": KEY})
     claude = next(p for p in info["providers"] if p["id"] == "claude")
     if claude["saved"] != "••••abcd" or KEY in json.dumps(info):
         raise SystemExit(f"the key was not sealed as expected: {ascii(claude)}")
-    url, seen = provider("anthropic", anthropic_replies())
-    post("/api/assistant/settings", {"provider": "claude", "url": url, "model": "claude-opus-5-5"})
     ask("status?", "ok-claude")
     if len(seen) != 2 or seen[1]["body"]["messages"][-1]["content"][0]["type"] != "tool_result":
         raise SystemExit("the Anthropic stand-in did not get the tool result back")
-    post("/api/assistant/key/delete", {"provider": "claude"})
+    post("/api/assistant/key/delete", {"provider": "claude", "url": url})
     post("/api/assistant/reset")
     print("Assistant OK: OpenAI format and Claude, key sealed and removed")
     return 0

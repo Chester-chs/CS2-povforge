@@ -60,7 +60,8 @@ document.addEventListener("alpine:init", () => {
     // The chat inside PovForge: what /api/assistant says (providers, which keys are saved, the
     // conversation). A key typed here is sent once and never comes back.
     assistantInfo: null, assistantChat: { id: "", busy: false, items: [], version: 0 },
-    assistantText: "", assistantKeyDraft: "", assistantBusy: false, assistantFetched: {},
+    assistantText: "", assistantKeyDraft: "", assistantBusy: false, assistantFetched: {}, assistantChanging: false,
+    displayRequest: 0, scopedDisplays: false, assistantRevision: 0,
     assistantTest: { state: "", text: "" }, assistantPolling: false,
     musicSearch: { query: "", asked: "", length: "", page: 1, pages: 1, wide: false, results: [], state: "idle", error: "" },
     // Openverse is mostly described in English and matches every word, so the
@@ -123,6 +124,7 @@ document.addEventListener("alpine:init", () => {
       setTimeout(tick, 1000);
       this.$watch("job.lines", () => this.$nextTick(() => { const el = this.$refs.log; if (el) el.scrollTop = el.scrollHeight; }));
       this.$watch("musicPlanKey", () => { this.musicScores = {}; });      // scores belong to one planned video
+      this.$watch("displayPlayers", () => this.loadDisplays());
       this.$watch("reelOpen", open => { if (!open) this.stopMusicPreview(); });
     },
 
@@ -209,7 +211,7 @@ document.addEventListener("alpine:init", () => {
       this.closeVideo(); this.leaveInspection();
       this.page = 'auto';
       this.scrollContentTop();
-      this.setAuto({refresh: true});      // CS2 or Steam may have changed since last time
+      if (this.auto?.enabled) this.setAuto({refresh: true});
     },
     openNotes() { this.closeVideo(); this.leaveInspection(); this.page = 'notes'; this.scrollContentTop(); },
     async ackNotes() {
@@ -593,9 +595,28 @@ document.addEventListener("alpine:init", () => {
         headers: { Authorization: `Bearer ${http.token || ""}` } } } }, null, 2);
     },
     // --- the chat inside PovForge (povforge.assistant) ---
+    get assistantTarget() {
+      const { provider, url, model, settings_revision } = this.assistantInfo || {};
+      return { provider, url, model, settings_revision };
+    },
+    clearAssistantDraft() {
+      this.assistantKeyDraft = "";
+      this.assistantFetched = {};
+      this.assistantTest = { state: "", text: "" };
+    },
+    applyAssistantInfo(info) {
+      if (info?.provider !== this.assistantInfo?.provider || info?.url !== this.assistantInfo?.url)
+        this.clearAssistantDraft();
+      this.assistantInfo = info;
+      if (info) this.takeChat(info.chat);
+    },
     async loadAssistant() {
-      try { const info = await this.post("/api/assistant", {}); this.assistantInfo = info; this.takeChat(info.chat); }
-      catch (e) { this.assistantInfo = null; }
+      if (this.assistantChanging) return;
+      const revision = ++this.assistantRevision;
+      try {
+        const info = await this.post("/api/assistant", {});
+        if (revision === this.assistantRevision) this.applyAssistantInfo(info);
+      } catch (e) { if (revision === this.assistantRevision) this.applyAssistantInfo(null); }
     },
     get assistantProvider() {
       const info = this.assistantInfo;
@@ -603,7 +624,7 @@ document.addEventListener("alpine:init", () => {
     },
     get assistantReady() {
       const p = this.assistantProvider, info = this.assistantInfo;
-      return !!p && !!info.model && !!info.url && (p.key !== true || !!p.saved);
+      return !this.assistantChanging && !!p && !!info.model && !!info.url && (p.key !== true || !!p.saved);
     },
     get assistantWho() { const p = this.assistantProvider; return p ? `${p.name} · ${this.assistantInfo.model || "—"}` : ""; },
     get assistantModelChoices() {
@@ -613,7 +634,9 @@ document.addEventListener("alpine:init", () => {
     get assistantPrivacy() {
       const p = this.assistantProvider;
       if (!p) return "";
-      return p.id === "ollama" ? this.t("assistantPrivacyLocal") : this.t("assistantPrivacy", { name: p.name });
+      if (!this.assistantInfo.url) return this.t("assistantUrlHelp");
+      return this.t(this.assistantInfo.loopback === true ? "assistantPrivacyLocal" : "assistantPrivacy",
+        { name: p.name, url: this.assistantInfo.url });
     },
     get assistantExamples() {
       return this.lang === "zh"
@@ -626,37 +649,60 @@ document.addEventListener("alpine:init", () => {
       return names[["running", "done", "error", "waiting", "declined", "cancelled"].indexOf(state)] || "";
     },
     async setAssistant(values) {
+      if (this.assistantChanging || this.assistantBusy) return;
+      this.assistantChanging = true;
+      ++this.assistantRevision;
+      if ("provider" in values || "url" in values) this.clearAssistantDraft();
       this.assistantTest = { state: "", text: "" };
-      try { this.assistantInfo = await this.post("/api/assistant/settings", values); this.takeChat(this.assistantInfo.chat); }
-      catch (e) { this.toast(e.message); await this.loadAssistant(); }
+      try { this.applyAssistantInfo(await this.post("/api/assistant/settings", { ...values, expected: this.assistantTarget })); }
+      catch (e) {
+        this.toast(e.message);
+        try { this.applyAssistantInfo(await this.post("/api/assistant", {})); }
+        catch { this.applyAssistantInfo(null); }
+      }
+      finally { this.assistantChanging = false; }
     },
     async saveAssistantKey() {
       const key = this.assistantKeyDraft.trim();
-      if (!key || !this.assistantInfo) return;
+      if (!key || !this.assistantInfo?.url || this.assistantChanging) return;
+      const target = this.assistantTarget;
+      ++this.assistantRevision;
+      this.assistantChanging = true;
+      this.clearAssistantDraft();
       try {
-        this.assistantInfo = await this.post("/api/assistant/key", { provider: this.assistantInfo.provider, key });
-        this.assistantKeyDraft = "";
+        this.applyAssistantInfo(await this.post("/api/assistant/key", { ...target, key }));
         this.toast(this.t("assistantKeyStored"));
       } catch (e) { this.toast(e.message); }
+      finally { this.assistantChanging = false; }
     },
     async deleteAssistantKey() {
-      try { this.assistantInfo = await this.post("/api/assistant/key/delete", { provider: this.assistantInfo.provider }); }
+      if (this.assistantChanging || !this.assistantInfo) return;
+      ++this.assistantRevision;
+      this.assistantChanging = true;
+      this.clearAssistantDraft();
+      try { this.applyAssistantInfo(await this.post("/api/assistant/key/delete", this.assistantTarget)); }
       catch (e) { this.toast(e.message); }
+      finally { this.assistantChanging = false; }
     },
     async fetchAssistantModels() {
+      const target = this.assistantTarget;
       this.assistantBusy = true;
       try {
-        const r = await this.post("/api/assistant/models", {}, 40000);
+        const r = await this.post("/api/assistant/models", target, 40000);
+        if (target.settings_revision !== this.assistantInfo?.settings_revision || target.provider !== this.assistantInfo?.provider || target.url !== this.assistantInfo?.url) return;
         this.assistantFetched = { ...this.assistantFetched, [this.assistantInfo.provider]: r.models };
         this.toast(this.t("assistantModelsFound", { n: r.models.length }));
       } catch (e) { this.toast(e.name === "AbortError" ? this.t("assistantTimeout") : e.message); }
       finally { this.assistantBusy = false; }
     },
     async testAssistant() {
+      const target = this.assistantTarget;
       this.assistantBusy = true;
       this.assistantTest = { state: "working", text: this.t("assistantTesting") };
-      try { await this.post("/api/assistant/test", {}, 40000); this.assistantTest = { state: "ok", text: this.t("assistantTestOk") }; }
-      catch (e) { this.assistantTest = { state: "error", text: e.name === "AbortError" ? this.t("assistantTimeout") : e.message }; }
+      const active = () => target.settings_revision === this.assistantInfo?.settings_revision &&
+        target.provider === this.assistantInfo?.provider && target.url === this.assistantInfo?.url;
+      try { await this.post("/api/assistant/test", target, 40000); if (active()) this.assistantTest = { state: "ok", text: this.t("assistantTestOk") }; }
+      catch (e) { if (active()) this.assistantTest = { state: "error", text: e.name === "AbortError" ? this.t("assistantTimeout") : e.message }; }
       finally { this.assistantBusy = false; }
     },
     openAssistant() {
@@ -666,7 +712,7 @@ document.addEventListener("alpine:init", () => {
     },
     // The conversation as the app has it; while an answer arrives, ask again until it is done.
     takeChat(chat) {
-      if (!chat) return;
+      if (!chat || chat.version < this.assistantChat.version) return;
       const log = this.$refs.chatLog;
       const follow = !log || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
       const changed = chat.id !== this.assistantChat.id || chat.version !== this.assistantChat.version;
@@ -692,7 +738,7 @@ document.addEventListener("alpine:init", () => {
       const text = this.assistantText.trim();
       if (!text || this.assistantChat.busy || !this.assistantReady) return;
       this.assistantText = "";
-      try { this.takeChat(await this.post("/api/assistant/send", { text })); this.scrollChat(false); }
+      try { this.takeChat(await this.post("/api/assistant/send", { text, ...this.assistantTarget })); this.scrollChat(false); }
       catch (e) { this.assistantText = text; this.toast(e.message); }
     },
     async stopAssistant() {
@@ -991,6 +1037,22 @@ document.addEventListener("alpine:init", () => {
         }
       return out;
     },
+    get displayPlayers() {
+      return this.scopedDisplays ? [...new Set(this.lookPlayers.map(p => String(p.steamid))
+        .filter(id => /^\d{17}$/.test(id)))].slice(0, 256).join(",") : "";
+    },
+    async loadDisplays() {
+      if (!this.scopedDisplays) return;
+      const key = this.displayPlayers, request = ++this.displayRequest;
+      if (!key) { this.ownDisplays = {}; return; }
+      try {
+        const d = await this.post("/api/own-displays", {players: key.split(",")});
+        if (this.scopedDisplays && request === this.displayRequest && this.displayPlayers === key)
+          this.ownDisplays = d || {};
+      } catch (e) {
+        if (request === this.displayRequest) this.ownDisplays = {};
+      }
+    },
     // The finished video, as the recorder will size it (task_sizes in server.py): the user's own
     // CS2 picture unless a pro is in it, and always 16:9 when other people are.
     get videoPlan() {
@@ -1038,6 +1100,8 @@ document.addEventListener("alpine:init", () => {
       const crosshair = zh ? '准星：本场 demo 里选手自己的准星' : 'Crosshair: the player’s own, from this demo';
       if (l.state === 'own') return zh ? '这是你自己：按你 CS2 的分辨率录制，准星和持枪视角是你当场用的。不查网站，也不改你的任何设置。'
         : 'This is you: recorded at your CS2 resolution, with the crosshair and viewmodel you used in this match. Nothing is looked up and none of your settings are changed.';
+      if (l.state === 'local') return zh ? '使用 Demo 里的准星和持枪视角。点击「按昵称查询」才会把昵称用于 ProSettings 查询。'
+        : 'Using the crosshair and viewmodel from the demo. Search by nickname sends the name to ProSettings.';
       if (l.state !== 'found') return {off: zh ? '用 TA 自己的画面。' : 'Recorded in their own look.',
           missing: zh ? 'prosettings.net 上没有这位选手，用 TA 自己的画面。' : 'Not on prosettings.net, so recorded in their own look.',
           error: zh ? '暂时连不上 prosettings.net，先用 TA 自己的画面。' : 'prosettings.net is unreachable, so recorded in their own look for now.'}[l.state]
@@ -2904,7 +2968,8 @@ document.addEventListener("alpine:init", () => {
       // A new object with the same values would plan every clip on the page again.
       if (s.cut_rules && JSON.stringify(s.cut_rules) !== JSON.stringify(this.cutRules)) this.cutRules = s.cut_rules;
       this.queue = s.queue; this.prefsNotice = s.prefs_notice || null; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
-      if (JSON.stringify(s.own_displays || {}) !== JSON.stringify(this.ownDisplays)) {
+      this.scopedDisplays = s.own_displays === null;
+      if (!this.scopedDisplays && JSON.stringify(s.own_displays || {}) !== JSON.stringify(this.ownDisplays)) {
         const accounts = Object.keys(this.ownDisplays).join();
         this.ownDisplays = s.own_displays || {};
         // Somebody else signed in to Steam here, so who "you" are may have changed.

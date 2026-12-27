@@ -217,8 +217,8 @@ def _reserve(folder: Path, stem: str) -> Path:
     raise RuntimeError("No free file name for the video with lyrics. 找不到可用的文件名。")
 
 
-def add_to_video(video: Path, *, song: Path | None = None, query: str = "", method: str = "auto",
-                 translate: bool = True, progress=None, ffmpeg: str = "ffmpeg", install: bool = False) -> dict:
+def add_to_video(video: Path, *, song: Path | None = None, query: str = "", method: str = "recognize",
+                 translate: bool = False, progress=None, ffmpeg: str = "ffmpeg", install: bool = False) -> dict:
     """Make "<video> 歌词版.mp4" beside the video. The answer says what was done, without the lyrics."""
     video = Path(video)
     if not video.is_file() or video.suffix.lower() not in VIDEO_EXT:

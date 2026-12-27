@@ -24,13 +24,28 @@ def test_extract_strips_the_top_folder(tmp_path):
     assert (tmp_path / "ffmpeg" / "bin" / "ffmpeg.exe").read_text() == "x"
 
 
-def test_extract_refuses_paths_outside_the_folder(tmp_path):
+@pytest.mark.parametrize("entry", ["../evil.txt", r"..\evil.txt", "C:/evil.txt", "/evil.txt",
+                                   r"\\host\share\evil.txt", "file:evil.txt", "folder./evil.txt", "bin/tool?.exe"])
+def test_extract_refuses_paths_outside_the_folder(tmp_path, entry):
     z = tmp_path / "bad.zip"
     with zipfile.ZipFile(z, "w") as f:
-        f.writestr("../evil.txt", "x")
+        f.writestr(entry, "x")
     with pytest.raises(RuntimeError):
         tools._extract(z, tmp_path / "out", strip_top=False)
     assert not (tmp_path / "evil.txt").exists()
+
+
+def test_extract_does_not_merge_distinct_members_on_windows(tmp_path):
+    target = tmp_path / "tool"
+    target.mkdir()
+    (target / "keep").write_bytes(b"prior")
+    archive = tmp_path / "duplicate.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("bin/Tool.exe", "first")
+        z.writestr("bin/tool.exe", "second")
+    with pytest.raises(RuntimeError, match="Unsafe"):
+        tools._extract(archive, target, strip_top=False)
+    assert (target / "keep").read_bytes() == b"prior"
 
 
 def test_downloaded_ffmpeg_is_used_when_none_on_path(tmp_path, monkeypatch):

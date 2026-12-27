@@ -468,7 +468,7 @@ def launches(monkeypatch):
         raise OSError("Test ends before starting a process.")
 
     monkeypatch.setattr(server.subprocess, "Popen", intercept)
-    monkeypatch.setattr(server, "own_displays", lambda prefs: {"pc": None})
+    monkeypatch.setattr(server, "own_displays", lambda prefs, selected=(): {"pc": None})
     monkeypatch.setattr(server, "recording_storage", lambda *args: [])
     return calls
 

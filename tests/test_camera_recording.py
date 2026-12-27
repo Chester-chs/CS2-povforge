@@ -325,7 +325,7 @@ def test_shots_only_records_and_caches_without_recording_regular_clips(tmp_path,
     assert hlae.actual_starts(job)["shot_victim"] == 1020.5
     assert settings.read_bytes() == b"original settings"
     assert cfg.read_bytes() == b"existing cfg"
-    assert not (user / "new.vcfg").exists()
+    assert (user / "new.vcfg").read_bytes() == b"new"
     assert not settings_guard.pending()
     hlae.record(plan, job, hlae.RecordSettings(), extra_shots=[shot()], shots_only=True)
     assert state["launched"] == 1
@@ -373,7 +373,32 @@ def test_settings_restored_for_setup_failure_and_cancellation(tmp_path, monkeypa
         hlae.record(plan, tmp_path / "job", hlae.RecordSettings(), extra_shots=[shot()], shots_only=True)
     assert settings.read_bytes() == b"original settings"
     assert cfg.read_bytes() == b"existing cfg"
-    assert not (user / "new.vcfg").exists()
+    if failure == "cancel":
+        assert (user / "new.vcfg").read_bytes() == b"new"
+    else:
+        assert not (user / "new.vcfg").exists()
+    assert not settings_guard.pending()
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_recording_protects_player_console_log_and_ignores_old_events(tmp_path, monkeypatch, cancel):
+    plan = plan_at(tmp_path)
+    _, _, _, cfg = fake_game(tmp_path, monkeypatch, cancel=cancel)
+    console = cfg.parent.parent / "console.log"
+    original = b"private log\r\n[povforge] START r01 tick=77.0\n[povforge] END r01 tick=9999 why=end_tick\n"
+    console.write_bytes(original)
+    job = tmp_path / "job"
+    saved = job / "cs2_console.log"
+
+    if cancel:
+        with pytest.raises(KeyboardInterrupt):
+            hlae.record(plan, job, hlae.RecordSettings())
+        assert not saved.exists()
+    else:
+        hlae.record(plan, job, hlae.RecordSettings())
+        assert b"private log" not in saved.read_bytes()
+        assert hlae.read_console_log(saved) == {"r01": {"START": 1000.5, "END": 1200.0}}
+    assert console.read_bytes() == original
     assert not settings_guard.pending()
 
 

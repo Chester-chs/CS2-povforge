@@ -40,11 +40,15 @@ class OpenAIChat:
         self.sdk = openai
         self.model, self.system, self.key, self.label = model, system, key, label
         self.extra = dict(extra) if extra else None
-        # This PC (Ollama, LM Studio) is reached directly, never through the system proxy.
-        http = openai.DefaultHttpxClient(trust_env=False) if providers.loopback(url) else None
+        # Never forward credentials or a conversation to redirect targets.
+        url = providers.check_url(url, with_key=bool(key))
+        http = openai.DefaultHttpxClient(trust_env=not providers.loopback(url), follow_redirects=False)
         # The SDK would add OPENAI_ORG_ID and OPENAI_PROJECT_ID from the environment to every request,
         # whichever company it goes to: only what the chosen provider needs is sent.
-        sent = {"OpenAI-Organization": openai.Omit(), "OpenAI-Project": openai.Omit(), **(headers or {})}
+        sent = {**providers.isolated_headers(openai, "OPENAI_CUSTOM_HEADERS", key),
+                "OpenAI-Organization": openai.Omit(), "OpenAI-Project": openai.Omit(), **(headers or {})}
+        # The SDK validates an omitted Authorization header on each request, not in defaults.
+        self._request_headers = {} if key else {"Authorization": openai.Omit()}
         self.client = openai.OpenAI(api_key=key or "none", base_url=url, max_retries=2,
                                     timeout=openai.Timeout(timeout, connect=min(20, timeout)),
                                     default_headers=sent, http_client=http)
@@ -55,6 +59,7 @@ class OpenAIChat:
 
     def _create(self, **kw):
         """A request, sent again without the provider's extra fields if it refuses them."""
+        kw["extra_headers"] = self._request_headers
         try:
             return self.client.chat.completions.create(**kw, **({"extra_body": self.extra} if self.extra else {}))
         except self.sdk.BadRequestError:
@@ -189,7 +194,7 @@ class OpenAIChat:
         sdk = self.sdk
         try:
             names = []
-            for m in self.client.models.list():
+            for m in self.client.models.list(extra_headers=self._request_headers):
                 if isinstance(getattr(m, "id", None), str):
                     names.append(m.id)
                 if len(names) >= MODELS_MAX:

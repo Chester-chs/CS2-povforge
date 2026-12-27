@@ -59,11 +59,9 @@ def episode(source: str, demo: Path) -> str:
 def _formats(link: str) -> dict:
     # No user-supplied extractor flags, cookies, playlists or saved yt-dlp configuration.
     try:
-        exe = [str(tools.ytdlp_exe())] if tools.ytdlp_exe().is_file() else tools.find_ytdlp()
-        args = [*exe, "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-cookies",
-                "--no-cookies-from-browser", "--no-playlist", "--no-warnings", "--socket-timeout", "20",
+        args = [*tools.find_ytdlp(), *tools.YTDLP_OPTIONS,
                 "--simulate", "--print", "%(.{id,duration,requested_formats})j",
-                "-f", "bv[height<=1080][vcodec^=hev]+ba/bv[height<=1080]+ba", link]
+                "-f", "bv[height<=1080][vcodec^=hev]+ba/bv[height<=1080]+ba", "--", link]
         result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 check=True, timeout=120, creationflags=_NO_WINDOW)
         info = json.loads(result.stdout)

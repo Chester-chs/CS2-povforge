@@ -23,6 +23,9 @@ DefaultDirName={localappdata}\Programs\PovForge
 DefaultGroupName=PovForge
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+; Older installs recorded a recursive delete of {app}. Do not carry it forward.
+; Rebuild the log from the files in this installation only.
+UninstallLogMode=overwrite
 OutputDir=dist
 OutputBaseFilename=PovForge-Setup
 SetupIconFile=..\povforge\gui\static\povforge.ico
@@ -37,8 +40,8 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
-Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"; InfoBeforeFile: "privacy.zh-CN.txt"
+Name: "english"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "privacy.en.txt"
 
 [CustomMessages]
 chinesesimplified.LaunchApp=打开 PovForge
@@ -50,15 +53,9 @@ english.DesktopIcon=Put a PovForge icon on the desktop
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"
 
 [Files]
+Source: "privacy.zh-CN.txt"; DestDir: "{app}"; DestName: "PovForge-privacy-v2.txt"; Languages: chinesesimplified; Flags: ignoreversion
+Source: "privacy.en.txt"; DestDir: "{app}"; DestName: "PovForge-privacy-v2.txt"; Languages: english; Flags: ignoreversion
 Source: "dist\PovForge\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[UninstallDelete]
-; files put in by an in-app update aren't in the installer's list: remove the whole folder
-Type: filesandordirs; Name: "{app}"
-
-[InstallDelete]
-; files from an older version that the new one no longer ships
-Type: filesandordirs; Name: "{app}\_internal"
 
 [Icons]
 Name: "{autodesktop}\PovForge"; Filename: "{app}\PovForge.exe"; WorkingDir: "{app}"; IconFilename: "{app}\_internal\povforge\gui\static\brand\povforge.ico"; AppUserModelID: "ChesterChs.PovForge"; Tasks: desktopicon

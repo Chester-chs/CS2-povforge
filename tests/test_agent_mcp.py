@@ -64,12 +64,33 @@ def test_every_tool_has_a_simple_schema_that_function_calling_models_accept():
 
 def test_tools_say_which_only_read_and_which_stop_work():
     hints = {t["name"]: t["annotations"] for t in mcp_server.tools("mcp")}
+    assert hints["add_lyrics"]["openWorldHint"] is True
     for name in ("povforge_status", "povforge_guide", "list_demos", "inspect_demo", "find_highlights", "list_videos"):
         assert hints[name]["readOnlyHint"] is True and hints[name]["destructiveHint"] is False, name
     for name in ("add_match_recording", "add_reel", "start_queue", "pause_queue"):
         assert hints[name]["readOnlyHint"] is False and hints[name]["destructiveHint"] is False, name
     for name in ("cancel_recording", "remove_queued"):
         assert hints[name]["destructiveHint"] is True, name
+
+
+def test_lyrics_require_separate_search_and_translation_choices():
+    tool = next(t["function"] for t in mcp_server.tools("openai") if t["function"]["name"] == "add_lyrics")
+    params = tool["parameters"]["properties"]
+    assert params["method"]["default"] == "recognize" and params["translate"]["default"] is False
+    assert "LRCLIB" in params["method"]["description"] and "MyMemory" in params["translate"]["description"]
+    assert "LRCLIB" in mcp_server.GUIDE and "MyMemory" in mcp_server.GUIDE
+    app = StandIn()
+    args = {"video": "clip.mp4", "song": "song.wav", "query": "test"}
+
+    async def go():
+        async with Client(mcp_server.build(app)) as c:
+            for choices in ({}, {"method": "online"}, {"translate": True}):
+                result = await c.call_tool("add_lyrics", {**args, **choices})
+                assert not result.is_error
+
+    run(go())
+    assert app.calls == [("add_lyrics", {**args, "method": method, "translate": translate})
+                         for method, translate in (("recognize", False), ("online", False), ("recognize", True))]
 
 
 def test_tools_pass_the_arguments_to_the_app_and_its_answer_back():

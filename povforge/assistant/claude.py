@@ -39,8 +39,10 @@ class ClaudeChat:
         import anthropic
         self.sdk = anthropic
         self.model, self.system, self.key, self.official, self.label = model, system, key, official, label
-        http = anthropic.DefaultHttpxClient(trust_env=False) if providers.loopback(url) else None
+        url = providers.check_url(url, with_key=True)
+        http = anthropic.DefaultHttpxClient(trust_env=not providers.loopback(url), follow_redirects=False)
         self.client = anthropic.Anthropic(api_key=key, base_url=url, max_retries=2,
+                                          default_headers=providers.isolated_headers(anthropic, "ANTHROPIC_CUSTOM_HEADERS", key),
                                           timeout=anthropic.Timeout(timeout, connect=min(20, timeout)), http_client=http)
         eager = {"eager_input_streaming": True} if official else {}
         self.tools = [{"name": t["name"], "description": t["description"], "input_schema": t["schema"], **eager}

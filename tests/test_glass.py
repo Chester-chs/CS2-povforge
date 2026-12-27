@@ -139,6 +139,8 @@ def test_library_and_source_sheets_show_the_workspace_through_their_rows(workspa
         try:
             page.call("Page.navigate", url=url)
             assert page.wait_for("document.querySelectorAll('.demo-card').length === 80", 15)
+            # The list can be ready underneath the opaque launch screen.
+            assert page.wait_for("!document.querySelector('.launch')", 5)
             page.evaluate("document.querySelectorAll('.modes button')[1].click()")
             for stage, selector in [("library", ".library-list"), ("sources", ".reel .workspace-sheet")]:
                 if stage == "sources":

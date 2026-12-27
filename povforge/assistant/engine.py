@@ -13,7 +13,7 @@ import re
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .. import __version__
 from . import providers
@@ -95,9 +95,10 @@ def explain(sdk, error: Exception, label: tuple[str, str], key: str = "") -> Pro
     """An SDK exception of openai or anthropic (same class names) as a message for the user;
     label is the provider's name in Chinese and English."""
     zh, en = label
-    detail = str(getattr(error, "message", "") or error)[:300]
+    detail = str(getattr(error, "message", "") or error)
     if key:
         detail = detail.replace(key, "••••")
+    detail = detail[:300]
     if isinstance(error, sdk.AuthenticationError):
         return ProviderError(f"{zh} 不认这个 API Key，请在设置里检查或重新填写。",
                              f"{en} rejected the API key; check it in settings.")
@@ -164,7 +165,6 @@ class _Chat:
         self.id = uuid.uuid4().hex[:12]
         self.provider, self.model, self.url, self.adapter, self.key = provider, model, url, adapter, key
         self.items: list[dict] = []
-        self.next_id = 1
         self.busy = False
         self.cancel = threading.Event()
         self.pending: dict | None = None
@@ -178,6 +178,8 @@ class Assistant:
         self._lock = threading.RLock()
         self._chat: _Chat | None = None
         self.version = 0
+        self._settings_revision = 0
+        self._next_item = 1  # A confirmation in another window may outlive a chat reset.
 
     # --- settings ------------------------------------------------------------------------
 
@@ -193,11 +195,34 @@ class Assistant:
         return provider, model, url
 
     def info(self) -> dict:
-        provider, model, url = self.choice()
-        return {"providers": providers.for_page(self._zh(), self.keys.hints()), "provider": provider["id"],
-                "model": model, "url": url, "chat": self.snapshot()}
+        with self._lock:
+            provider, model, url = self.choice()
+            urls = self.app.prefs.get("assistant_urls") or {}
+            hints = self.keys.hints({p["id"]: urls.get(p["id"]) or p["url"] for p in providers.PROVIDERS
+                                     if p.get("key") is not False})
+            return {"providers": providers.for_page(self._zh(), hints), "provider": provider["id"],
+                    "model": model, "url": url, "loopback": providers.loopback(url),
+                    "settings_revision": self._settings_revision,
+                    "key_reentry": hints.get(provider["id"]) == "", "chat": self.snapshot()}
 
-    def configure(self, values: dict) -> dict:
+    def _checked_choice(self, expected: dict | None) -> tuple[dict, str, str]:
+        """Check the window's displayed settings while holding the settings lock."""
+        provider, model, url = self.choice()
+        if expected is not None:
+            revision = expected.get("settings_revision", self._settings_revision)
+            if ((expected.get("provider"), expected.get("url")) != (provider["id"], url)
+                    or expected.get("model", model) != model
+                    or type(revision) is not int or revision != self._settings_revision):
+                raise ProviderError("AI 设置已在另一窗口中更改，请刷新并核对服务商、地址和模型。",
+                                    "AI settings changed in another window. Refresh and check the provider, address and model.")
+        return provider, model, url
+
+    def configure(self, values: dict, *, expected: dict | None = None) -> dict:
+        with self._lock:
+            self._checked_choice(expected)
+            return self._configure(values)
+
+    def _configure(self, values: dict) -> dict:
         prefs = self.app.prefs
         provider = providers.get(values.get("provider", prefs.get("assistant_provider") or providers.DEFAULT))
         models = dict(prefs.get("assistant_models") or {})
@@ -212,37 +237,69 @@ class Assistant:
                                                and values["url"].strip() == provider["url"]):
                 urls.pop(provider["id"], None)
             else:
-                urls[provider["id"]] = providers.check_url(values["url"])
-        prefs.update(assistant_provider=provider["id"], assistant_models=models, assistant_urls=urls)
-        self._save_prefs(prefs)
+                urls[provider["id"]] = providers.check_url(values["url"], with_key=providers.needs_key(provider))
+        chat = self._chat
+        address = urls.get(provider["id"]) or provider["url"]
+        if chat is not None and chat.busy and (chat.provider["id"], chat.url) != (provider["id"], address):
+            raise ProviderError("请等当前回答完成或先点「停止」，再更换服务商或接口地址。",
+                                "Wait for this answer or press Stop before changing the provider or address.")
+        changes = dict(assistant_provider=provider["id"], assistant_models=models, assistant_urls=urls)
+        previous = {k: prefs[k] for k in changes if k in prefs}
+        prefs.update(changes)
+        try:
+            self._save_prefs(prefs)
+        except Exception:
+            # The page still displays the previous endpoint if the settings request failed.
+            for name in changes:
+                if name not in previous:
+                    prefs.pop(name, None)
+            prefs.update(previous)
+            raise
+        if changes != previous:
+            self._settings_revision += 1
         return self.info()
 
-    def set_key(self, provider_id, key) -> dict:
-        self.keys.set(providers.get(provider_id)["id"], key)
-        return self.info()
+    def set_key(self, provider_id, key, *, url: str, expected: dict | None = None) -> dict:
+        with self._lock:
+            provider, _, current = self._checked_choice(expected)
+            if provider_id != provider["id"] or url != current or not current:
+                raise ProviderError("服务商或接口地址已变更，请核对地址并重新输入 API Key。",
+                                    "The provider or address changed. Check the address and re-enter the API key.")
+            if provider.get("key") is False:
+                raise ProviderError("这个服务不使用 API Key。", "This service does not use an API key.")
+            self.keys.set(provider_id, key, current)
+            self._settings_revision += 1
+            return self.info()
 
-    def delete_key(self, provider_id) -> dict:
-        self.keys.delete(providers.get(provider_id)["id"])
-        return self.info()
+    def delete_key(self, expected: dict) -> dict:
+        with self._lock:
+            provider, _, _ = self._checked_choice(expected)
+            self.keys.delete(provider["id"])
+            self._settings_revision += 1
+            return self.info()
 
-    def _ready(self, *, need_model: bool = True) -> tuple[dict, str, str, str]:
-        provider, model, url = self.choice()
-        key = self.keys.get(provider["id"]) or ""
-        if not url:
-            raise ProviderError("请先在设置 → AI 助手里填写接口地址。", "Enter the address in Settings → AI assistant first.")
-        if need_model and not model:
-            raise ProviderError("请先在设置 → AI 助手里选择或填写模型。", "Choose a model in Settings → AI assistant first.")
-        if providers.needs_key(provider) and not key:
-            raise ProviderError(f"请先在设置 → AI 助手里保存 {provider['zh']} 的 API Key。",
-                                f"Save an API key for {provider['en']} in Settings → AI assistant first.")
-        return provider, model, url, key
+    def _ready(self, *, need_model: bool = True,
+               expected: dict | None = None) -> tuple[dict, str, str, str]:
+        # Freeze the address and key together. Network I/O uses this snapshot after unlocking.
+        with self._lock:
+            provider, model, url = self._checked_choice(expected)
+            if not url:
+                raise ProviderError("请先在设置 → AI 助手里填写接口地址。", "Enter the address in Settings → AI assistant first.")
+            if need_model and not model:
+                raise ProviderError("请先在设置 → AI 助手里选择或填写模型。", "Choose a model in Settings → AI assistant first.")
+            url = providers.check_url(url, with_key=providers.needs_key(provider))
+            key = "" if provider.get("key") is False else self.keys.get(provider["id"], url) or ""
+            if providers.needs_key(provider) and not key:
+                raise ProviderError(f"请先在设置 → AI 助手里为 {provider['zh']} 的当前地址保存 API Key。",
+                                    f"Save an API key for the current {provider['en']} address in Settings → AI assistant.")
+            return provider, model, url, key
 
-    def models(self) -> list[str]:
-        provider, model, url, key = self._ready(need_model=False)
+    def models(self, *, expected: dict | None = None) -> list[str]:
+        provider, model, url, key = self._ready(need_model=False, expected=expected)
         return make_chat(provider, model or "-", url, key, self._zh(), QUICK).models()
 
-    def test(self) -> dict:
-        provider, model, url, key = self._ready()
+    def test(self, *, expected: dict | None = None) -> dict:
+        provider, model, url, key = self._ready(expected=expected)
         make_chat(provider, model, url, key, self._zh(), QUICK).test()
         return {"ok": True}
 
@@ -252,8 +309,8 @@ class Assistant:
         self.version += 1
 
     def _add(self, chat: _Chat, item: dict) -> dict:
-        item["id"] = chat.next_id
-        chat.next_id += 1
+        item["id"] = self._next_item
+        self._next_item += 1
         chat.items.append(item)
         self._bump()
         return item
@@ -271,7 +328,7 @@ class Assistant:
             return {"id": chat.id, "busy": chat.busy, "provider": chat.provider["id"], "model": chat.model,
                     "items": items, "version": self.version}
 
-    def send(self, text, library) -> dict:
+    def send(self, text, library, *, expected: dict | None = None) -> dict:
         message = text.strip() if isinstance(text, str) else ""
         if not message:
             raise ProviderError("请先输入问题。", "Type a question first.")
@@ -281,7 +338,7 @@ class Assistant:
             if self._chat is not None and self._chat.busy:
                 raise ProviderError("上一条还没回答完，请稍等或点「停止」。",
                                     "The last question is still being answered; wait or press Stop.")
-            provider, model, url, key = self._ready()
+            provider, model, url, key = self._ready(expected=expected)
             chat = self._chat
             if chat is not None and (chat.provider["id"], chat.model, chat.url) == (provider["id"], model, url) \
                     and chat.key != key:
@@ -293,7 +350,7 @@ class Assistant:
                 fresh = _Chat(provider, model, url, make_chat(provider, model, url, key, self._zh()), key)
                 if chat is not None and chat.items:
                     # Keep what was said on screen; the new model starts without it.
-                    fresh.items, fresh.next_id = chat.items, chat.next_id
+                    fresh.items = chat.items
                     self._add(fresh, {"kind": "notice", "level": "info",
                                       "zh": f"已换成 {provider['zh']} · {model}，从这里开始新的对话。",
                                       "en": f"Now using {provider['en']} · {model}; a new conversation starts here."})
@@ -332,7 +389,8 @@ class Assistant:
         with self._lock:
             chat = self._chat
             pending = chat.pending if chat else None
-            if not pending or pending["item"] != item_id:
+            if (type(item_id) is not int or not pending or pending["item"] != item_id
+                    or pending["event"].is_set() or chat.cancel.is_set()):
                 raise ProviderError("这个确认已经过期了。", "That confirmation is no longer waiting.")
             pending["allow"] = allow is True
             pending["event"].set()
@@ -432,19 +490,22 @@ class Assistant:
         problem = _invalid(call)
         if problem:
             return finish("error", False, f"Invalid arguments: {problem}", problem)
+        from ..agent import service
+        if call.name == "add_lyrics" and call.args.get("method") == "online":
+            # Pin the displayed query even if a music library entry changes while waiting.
+            try:
+                query = service.lyric_query(self.app, call.args.get("song", ""), call.args.get("query", ""))
+            except (ValueError, OSError) as e:
+                return finish("error", False, str(e), str(e))
+            call = replace(call, args={**call.args, "query": query})
         if call.name in CONFIRM:
-            with self._lock:
-                item["state"] = "waiting"
-                item["ask"] = _question(self.app, call)
-                self._bump()
-            if not self._ask(chat, item["id"]):
+            if not self._ask(chat, item, _question(self.app, call)):
                 if chat.cancel.is_set():
                     return finish("cancelled", False, "The user stopped this turn; the tool did not run.")
                 return finish("declined", False, "The user declined this action in the app; it did not run.")
             with self._lock:
                 item["state"] = "running"
                 self._bump()
-        from ..agent import service
         try:
             result = service.call(self.app, CALLS[call.name], call.args, library=library)
             return finish("done", True, json.dumps(result, ensure_ascii=False))
@@ -454,16 +515,21 @@ class Assistant:
             print(f"Assistant tool {call.name} failed: {e!r}", flush=True)
             return finish("error", False, f"PovForge failed: {e}", f"PovForge 出错了 / PovForge failed: {e}")
 
-    def _ask(self, chat: _Chat, item_id: int) -> bool:
+    def _ask(self, chat: _Chat, item: dict, question: dict) -> bool:
         event = threading.Event()
         with self._lock:
-            chat.pending = {"item": item_id, "event": event, "allow": False}
+            if chat is not self._chat or chat.cancel.is_set():
+                return False
+            # Do not publish a waiting button until the matching request is live.
+            chat.pending = {"item": item["id"], "event": event, "allow": False}
+            item.update(state="waiting", ask=question)
+            self._bump()
         deadline = time.monotonic() + CONFIRM_WAIT
         while not event.wait(0.25):
             if chat.cancel.is_set() or time.monotonic() > deadline:
                 break
         with self._lock:
-            allow = bool(chat.pending and chat.pending["allow"]) and not chat.cancel.is_set()
+            allow = chat is self._chat and bool(chat.pending and chat.pending["allow"]) and not chat.cancel.is_set()
             chat.pending = None
         return allow
 
@@ -580,12 +646,25 @@ def _question(app, call: Call) -> dict:
         song = str(args.get("song") or "").replace("\\", "/").rsplit("/", 1)[-1][:80]
         where = (f"（{folder[-80:]}）" if folder else "", f" (in {folder[-80:]})" if folder else "")
         tune = (f"，歌曲「{song}」" if song else "", f", song “{song}”" if song else "")
-        extra = ("" if lyric_asr.ready() else
-                 (f"第一次需要下载约 {lyric_asr.DOWNLOAD_MB} MB 的识别组件。",
-                  f" The first time downloads about {lyric_asr.DOWNLOAD_MB} MB for recognition."))
-        return {"zh": f"给「{video[:80]}」{where[0]}{tune[0]}加歌词，在旁边另存一个“歌词版”视频？" + (extra[0] if extra else ""),
-                "en": f"Add lyrics to “{video[:80]}”{where[1]}{tune[1]} as a new “歌词版” copy beside it?"
-                      + (extra[1] if extra else "")}
+        zh = f"给「{video[:80]}」{where[0]}{tune[0]}加歌词，在旁边另存一个“歌词版”视频？"
+        en = f"Add lyrics to “{video[:80]}”{where[1]}{tune[1]} as a new “歌词版” copy beside it?"
+        if args.get("method") == "online":
+            query = args.get("query") or song
+            zh += f"将歌手或歌名检索词「{query}」发送给 LRCLIB 在线搜词。"
+            en += f" Send the artist or title search “{query}” to LRCLIB for online lyrics."
+        else:
+            zh += "在本机识别，不在线搜词。"
+            en += " Recognize on this PC without an online search."
+            if not lyric_asr.ready():
+                zh += f"首次使用需下载约 {lyric_asr.DOWNLOAD_MB} MB 的识别组件。"
+                en += f" First use downloads about {lyric_asr.DOWNLOAD_MB} MB of recognition software."
+        if args.get("translate") is True:
+            zh += "将需要翻译的英文歌词逐行发送给 MyMemory 翻译成中文。"
+            en += " Send English lyric lines to MyMemory for Chinese translation."
+        else:
+            zh += "不发送歌词给翻译服务。"
+            en += " No lyrics go to a translation service."
+        return {"zh": zh, "en": en}
     item_id = (call.args or {}).get("id")
     item = next((i for i in snap.get("items", []) if i.get("id") == item_id), None)
     name = str((item or {}).get("name") or "")[:80]

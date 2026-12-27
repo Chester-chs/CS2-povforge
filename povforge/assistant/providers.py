@@ -4,11 +4,11 @@ Every provider but Anthropic speaks the OpenAI Chat Completions format with func
 Claude goes through Anthropic's own SDK (claude.py). The model names are suggestions checked
 against each provider's documentation on 2026-12-09: names change often, so the page can
 also fetch the provider's current list, and any name can be typed. A provider's address can
-be changed (a workspace domain, a relay), and must then be https unless it is this PC or the
-local network."""
+be changed (a workspace domain, a relay). Only this PC may receive keys over plain HTTP."""
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 from urllib.parse import urlsplit
 
@@ -65,10 +65,11 @@ PROVIDERS: list[dict] = [
      "headers": {"HTTP-Referer": "https://github.com/Chester-chs/CS2-povforge", "X-OpenRouter-Title": "PovForge"},
      "note": ("点「获取模型列表」挑一个模型，名字像 deepseek/… 或 ~openai/gpt-sol-latest。",
               "Use “Fetch models” and pick one; names look like deepseek/… or ~openai/gpt-sol-latest.")},
-    {"id": "ollama", "zh": "本地 Ollama（不联网）", "en": "Local Ollama (offline)", "kind": "openai",
+    {"id": "ollama", "zh": "Ollama", "en": "Ollama", "kind": "openai",
      "url": "http://127.0.0.1:11434/v1", "models": [], "keys": "https://ollama.com/download", "key": False,
-     "note": ("在本机运行，不需要 Key，也不会把内容发到网上。要选支持工具调用的模型（如 qwen3）。",
-              "Runs on this PC: no key, and nothing leaves it. Pick a model that supports tools, such as qwen3.")},
+     "note": ("默认连接本机，无需 Key。更改地址或使用云端模型可能会把内容发到外部。请选择支持工具调用的模型。",
+              "Connects to this PC by default, without a key. Other addresses or cloud models may send data "
+              "elsewhere. Choose a model that supports tools.")},
     {"id": "custom", "zh": "自定义（OpenAI 兼容接口）", "en": "Custom (OpenAI-compatible)", "kind": "openai",
      "url": "", "models": [], "keys": "", "key": "optional",
      "note": ("填任何兼容 OpenAI Chat Completions 和工具调用的地址，例如 LM Studio 或公司内部网关。",
@@ -85,8 +86,8 @@ class BadSetting(ValueError):
 
 
 def get(provider_id) -> dict:
-    if provider_id not in BY_ID:
-        raise BadSetting(f"没有这个服务商 / Unknown provider: {provider_id}")
+    if not isinstance(provider_id, str) or provider_id not in BY_ID:
+        raise BadSetting("没有这个服务商 / Unknown provider")
     return BY_ID[provider_id]
 
 
@@ -101,42 +102,56 @@ def check_model(model) -> str:
     return text
 
 
-def _nearby(host: str) -> bool:
-    """This PC or the local network, where plain http is acceptable."""
-    if host.lower() in ("localhost",) or host.lower().endswith(".localhost"):
-        return True
+def _lan(host: str) -> bool:
+    """Private LAN addresses for keyless servers. Reserved ranges are not all LANs."""
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return False
-    return ip.is_loopback or ip.is_private or ip.is_link_local
+    return ip.is_link_local or any(ip in ipaddress.ip_network(block)
+                                   for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
 
 
-def check_url(url) -> str:
+def check_url(url, *, with_key: bool = False) -> str:
     text = url.strip() if isinstance(url, str) else ""
-    parts = urlsplit(text) if 0 < len(text) <= 300 else None
     try:
-        port_ok = parts is not None and (parts.port is None or parts.port > 0)
+        parts = urlsplit(text) if 0 < len(text) <= 300 else None
+        valid = (parts is not None and parts.scheme in ("http", "https") and parts.hostname
+                 and parts.username is None and parts.password is None
+                 and not parts.netloc.endswith(":") and (parts.port is None or parts.port > 0)
+                 and "%" not in parts.netloc and not re.search(r"[\\?#\s\x00-\x1f\x7f]", text))
     except ValueError:
-        port_ok = False
-    if (not port_ok or parts.scheme not in ("http", "https") or not parts.hostname
-            or parts.username or parts.password or parts.fragment or any(c.isspace() for c in text)):
-        raise BadSetting("接口地址应该像 https://api.example.com/v1 / The address should look like https://api.example.com/v1")
-    if parts.scheme == "http" and not _nearby(parts.hostname):
-        raise BadSetting("除了本机和局域网，接口地址必须用 https，否则 API Key 会明文传输 / "
-                         "Use https for addresses outside this PC and your network, or the key travels unencrypted")
+        valid = False
+    if not valid:
+        raise BadSetting("请填写不带账号、密码、查询参数或片段的接口地址，如 https://api.example.com/v1 / "
+                         "Enter a base URL without credentials, query or fragment, such as https://api.example.com/v1")
+    if parts.scheme == "http" and not loopback(text) and (with_key or not _lan(parts.hostname)):
+        raise BadSetting("发送 API Key 到本机以外的地址必须用 HTTPS。仅无密钥的局域网服务可用 HTTP。 / "
+                         "Use HTTPS outside this PC. Only keyless LAN services may use HTTP.")
     return text
 
 
 def loopback(url: str) -> bool:
     """An address on this PC: reached directly, never through the system proxy."""
     host = urlsplit(url).hostname or ""
-    if host.lower() == "localhost" or host.lower().endswith(".localhost"):
+    if host.lower() == "localhost":
         return True
     try:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def isolated_headers(sdk, variable: str, key: str) -> dict:
+    """Both SDKs also load arbitrary headers from the environment. They may contain
+    credentials for a different service. Override these by name without changing the process."""
+    headers = {}
+    for line in os.environ.get(variable, "").split("\n"):
+        name, sep, _ = line.partition(":")
+        if sep:
+            name = name.strip()
+            headers[name] = f"Bearer {key}" if key and name.lower() == "authorization" else sdk.Omit()
+    return headers
 
 
 def for_page(zh: bool, hints: dict[str, str]) -> list[dict]:

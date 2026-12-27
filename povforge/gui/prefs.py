@@ -151,11 +151,13 @@ def load_prefs() -> dict:
         if type(prefs.get(key)) is not int or not low <= prefs[key] <= high:
             prefs[key] = new
     # commentary_review: read and correct the recognised captions before recording (on unless turned off)
-    for key, new in {**MUSIC_SWITCHES, **AGENT_SWITCHES, "close_to_tray": True,
+    for key, new in {**MUSIC_SWITCHES, **AGENT_SWITCHES, "close_to_tray": True, "auto_mm": False,
                      "keyboard": False, "reel_keyboard": False, "utility_keyboard": True, "execute_keyboard": True,
                      "commentary_review": True}.items():
         if type(prefs.get(key)) is not bool:
             prefs[key] = new
+    if not prefs["auto_mm"]:
+        prefs.pop("auto_mm_steamid", None)
     try:
         labels = prefs["key_bindings"]
         prefs["key_bindings"] = normalize_bindings(labels) if labels else {}

@@ -1,0 +1,15 @@
+﻿POVForge for Windows · Privacy and installation
+
+POVForge installs for the current Windows user. The window uses a service on 127.0.0.1 on this PC. No inbound firewall exception is required for the interface. Do not disable security software to install POVForge.
+
+The app checks GitHub for updates at startup. It can request map images by map name, public ProSettings profiles and FACEIT scoreboards by match ID. You can turn off player matching and match intros. An unlisted player's demo nickname is only used for an online search when you explicitly request one.
+
+The app downloads tools and models from GitHub or Hugging Face as needed. When you import a broadcast or reference video from a link, the app requests the video from the hosting site.
+
+Enabling automatic matchmaking recording reads local Steam profile IDs and display names. Manual recording can check the active account and the selected players' CS2 video settings without reading Steam login history. No Steam password or verification code is required.
+
+Recording starts CS2 through the separately installed HLAE recording tool in -insecure mode. Use this session only for demos. Before recording the app backs up CS2 settings. It restores them afterwards and saves conflicting versions on this PC. Leave CS2 closed until this finishes.
+
+Optional AI chat sends questions and tool results to the configured endpoint. Results can include file paths, player names, SteamIDs and logs. External assistant control is off by default. Online lyrics search and translation send queries or text to the corresponding service when requested.
+
+To uninstall, use Windows Settings > Apps. Your recordings and local settings remain. A working Steam and CS2 installation is needed to record.

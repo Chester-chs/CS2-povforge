@@ -193,7 +193,7 @@ def test_recovered_reel_spec_preserves_commentary_only_when_selected(api, tmp_pa
         raise OSError("Test ends before starting a process.")
 
     monkeypatch.setattr(server.subprocess, "Popen", intercept)
-    monkeypatch.setattr(server, "own_displays", lambda prefs: {"pc": None})
+    monkeypatch.setattr(server, "own_displays", lambda prefs, selected=(): {"pc": None})
     monkeypatch.setattr(server, "recording_storage", lambda *args: [])
     prefs = {**server.load_prefs(), "player_look": False, "by_player": False}
     restored = server.Queue(server.Job(), prefs, store=app.queue.store)

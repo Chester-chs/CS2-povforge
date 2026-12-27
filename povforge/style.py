@@ -783,19 +783,18 @@ def fetch(url: str, folder: Path, ffmpeg: str = "ffmpeg", progress=None) -> tupl
     folder.mkdir(parents=True, exist_ok=True)
     downloader = tools.find_ytdlp(progress)
     cmd = downloader + [
-        "--no-playlist", "--no-part", "--newline", "--no-warnings", "--restrict-filenames",
-        "--socket-timeout", "20", "--retries", "2",
+        *tools.YTDLP_OPTIONS, "--no-part", "--newline", "--restrict-filenames", "--retries", "2",
         "-f", "bv*[height<=1080]+ba/b[height<=1080]/wv*+ba/w/b",
         "--merge-output-format", "mp4",
         "-o", str(folder / "ref.%(ext)s"),
         "--print", "before_dl:title:%(title)s", "--print", "after_move:file:%(filepath)s",
-        "--no-simulate", url.strip()]
+        "--no-simulate", "--", url.strip()]
     ff = Path(ffmpeg)
     if ff.parent != Path("."):
         cmd[len(downloader):len(downloader)] = ["--ffmpeg-location", str(ff.parent)]
     flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                         errors="replace", creationflags=flags)
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, encoding="utf-8", errors="replace", creationflags=flags)
     title, file, last = "", "", []
     for line in p.stdout:
         line = line.rstrip()

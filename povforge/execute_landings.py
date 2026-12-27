@@ -51,7 +51,7 @@ def _mirage_a(target, kind):
     return _look_at(eye, (x, y, z + (48 if kind == "smoke" else 18)))
 
 
-def _context_eyes(data, rows):
+def _context(data, rows, throws):
     """Take fallback viewpoints from walkable positions in this match.
 
     No navigation mesh, external map service or assumption about a map's Z origin.
@@ -60,25 +60,83 @@ def _context_eyes(data, rows):
     from . import demo
 
     if not rows:
-        return []
+        return [], {}
     rate = data.tickrate
     ticks = set()
     for row in rows:
         end = row["end_tick"]
         ticks.update(range(max(1, end - round(8 * rate)), min(data.last_tick, end + round(3 * rate)),
                            max(1, round(rate / 2))))
-    if not ticks:
-        return []
+    parser, eyes = None, set()
     try:
-        df = demo._parser(data.path).parse_ticks(["X", "Y", "Z", "is_alive"], ticks=sorted(ticks))
-        eyes = {(round(p.X), round(p.Y), round(p.Z + 64)) for p in df.itertuples(index=False)
-                if demo._flag(p.is_alive) and _point((p.X, p.Y, p.Z))}
+        parser = demo._parser(data.path)
+        if ticks:
+            df = parser.parse_ticks(["X", "Y", "Z", "is_alive"], ticks=sorted(ticks))
+            eyes = {(round(p.X), round(p.Y), round(p.Z + 64)) for p in df.itertuples(index=False)
+                    if demo._flag(p.is_alive) and _point((p.X, p.Y, p.Z))}
     except (OSError, ValueError, TypeError, RuntimeError, AttributeError, KeyError):
-        return []
-    return sorted(eyes)
+        pass
+    return sorted(eyes), _smoke_windows(parser, data, rows, throws)
 
 
-def _fallback(map_name, site, target, kind, eyes):
+def _smoke_windows(parser, data, rows, throws):
+    """Include unselected and defensive smokes, with the demo's own expiry times."""
+    from . import demo
+
+    number = rows[0]["round"]
+    first = next((r.freeze_end_tick for r in getattr(data, "rounds", ()) if r.number == number), 0)
+    last = max(r["end_tick"] for r in rows)
+    # Same fallback as demo.load_utility, scaled to this demo's clock.
+    lifetime = round(20 * data.tickrate)
+    clouds = {(r["end_tick"], tuple(r["target"])): r["end_tick"] + lifetime for r in throws
+              if r.get("kind") == "smoke" and r.get("round") == number
+              and type(r.get("end_tick")) is int and first <= r["end_tick"] <= last and _point(r.get("target"))}
+    if parser is None:
+        return clouds
+    try:
+        events = dict(parser.parse_events(["smokegrenade_detonate", "smokegrenade_expired"]))
+        expires = {}
+        if events.get("smokegrenade_expired") is not None:
+            for p in events["smokegrenade_expired"].itertuples(index=False):
+                expires.setdefault(p.entityid, []).append(demo._int(p.tick))
+        for p in events["smokegrenade_detonate"].itertuples(index=False):
+            tick, point = demo._int(p.tick), (p.x, p.y, p.z)
+            if first <= tick <= last and _point(point):
+                ends = expires.get(getattr(p, "entityid", None), ())
+                clouds[tick, point] = min((t for t in ends if t > tick), default=tick + lifetime)
+    except (OSError, ValueError, TypeError, RuntimeError, AttributeError, KeyError, OverflowError):
+        pass  # Keep the confirmed throws even when optional events are unavailable.
+    return clouds
+
+
+def _smoke_depth(eye, target, smokes):
+    """Approximate how much of this finite 3D view segment crosses other clouds."""
+    if not smokes:
+        return 0.
+    dx, dy, dz = (a - b for a, b in zip(target, eye, strict=True))
+    length = math.hypot(dx, dy, dz)
+    depth = 0.
+    # A soft framing penalty, not a simulation of CS2's volumetric smoke.
+    for x, y, z in smokes:
+        x, y, z = x - eye[0], y - eye[1], z + 64 - eye[2]
+        along = (x * dx + y * dy + z * dz) / length
+        half_sq = 128**2 - (x * x + y * y + z * z - along**2)
+        if half_sq > 0:
+            half = math.sqrt(half_sq)
+            depth += max(0, min(length, along + half) - max(0, along - half))
+    return depth
+
+
+def _walked_lane(eye, destination, eyes):
+    """Nearby live samples suggest open space, even without wall geometry."""
+    for t in (.25, .5, .75):
+        step = tuple(a + t * (b - a) for a, b in zip(eye, destination, strict=True))
+        if not any(p != eye and math.dist(step, p) <= 64 for p in eyes):
+            return False
+    return True
+
+
+def _fallback(map_name, site, target, kind, eyes, smokes=()):
     # Prefer viewpoints inside the same named site, facing its perimeter.
     x, y, z = target
     boxes = [b for b in _SITES.get(map_name, ()) if b[0] == site]
@@ -98,9 +156,19 @@ def _fallback(map_name, site, target, kind, eyes):
             continue
         outside = math.hypot(max(x1 - ex, 0, ex - x2), max(y1 - ey, 0, ey - y2))
         score = abs(dist - desired) + 2 * outside + .4 * abs(ez - floor - 75)
-        possible.append((score, (ex, ey, ez)))
+        eye = (ex, ey, ez)
+        possible.append((score + 4 * _smoke_depth(eye, target, smokes), eye))
     if possible:
-        eye = min(possible)[1]
+        possible.sort()
+        best, eye = possible[0]
+        # Prefer a sampled approach over a similar framing through unknown
+        # space. Compare at walking height even for a flash high above the site.
+        for score, candidate in possible:
+            if score > best + 80:
+                break
+            if _walked_lane(candidate, (x, y, floor + 64), eyes):
+                eye = candidate
+                break
     else:
         # Some older demos omit position samples. Aim from inside this site.
         cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
@@ -108,7 +176,17 @@ def _fallback(map_name, site, target, kind, eyes):
         if math.hypot(dx, dy) < 40:
             dx, dy = 0, 1
         dist = math.hypot(dx, dy)
-        eye = (round(x + desired * dx / dist), round(y + desired * dy / dist), round(floor + 91))
+        # Don't extrapolate beyond a narrow site. Try the facing direction
+        # first, then the other three sides if a smoke blocks that approach.
+        options = [(round(max(x1 + 16, min(x2 - 16, x + desired * vx / dist))),
+                    round(max(y1 + 16, min(y2 - 16, y + desired * vy / dist))),
+                    round(min(z2 - 8, floor + 91)))
+                   for vx, vy in ((dx, dy), (-dy, dx), (dy, -dx), (-dx, -dy))]
+        usable = [p for p in options if math.hypot(x - p[0], y - p[1]) > 40]
+        if not usable:
+            return None
+        eye = min(usable, key=lambda p: abs(math.hypot(x - p[0], y - p[1]) - desired)
+                  + 4 * _smoke_depth(p, target, smokes))
     return _look_at(eye, (x, y, z + (40 if kind == "smoke" else 9)),
                     fov=98 if high else 88, lower=14 if high else 0)
 
@@ -131,11 +209,17 @@ def landing_shots(data, plan, throws):
             fixed[identity] = _mirage_a(point, row["kind"])
         if not fixed.get(identity):
             valid.append(row)
-    eyes = _context_eyes(data, valid)
+    eyes, clouds = _context(data, valid, by_id.values())
     result = []
     for identity, w in intervals.items():
         row = by_id[identity]
-        view = fixed.get(identity) or _fallback(data.map_name, plan["site"], row["target"], row["kind"], eyes)
+        view = fixed.get(identity)
+        if not view:
+            tick, target = row["end_tick"], row["target"]
+            own = (tick, tuple(target)) if row["kind"] == "smoke" else None
+            smokes = sorted({point for (start, point), end in clouds.items()
+                             if start <= tick < end and (start, point) != own})
+            view = _fallback(data.map_name, plan["site"], target, row["kind"], eyes, smokes)
         if not view:
             continue
         # Stable across renames, order changes and switches of entry player.

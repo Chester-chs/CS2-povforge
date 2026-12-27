@@ -7,8 +7,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import webbrowser
@@ -28,6 +30,7 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 DOWNLOADS = "https://github.com/Chester-chs/CS2-povforge/releases/download/"
 SETUP_ASSET = "PovForge-Setup.exe"
 FILES_ASSET = "PovForge-windows.zip"     # the whole app, file by file: updates fetch only what changed
+MANIFEST_ASSET = "PovForge-manifest.json"
 SUMS_ASSET = "SHA256SUMS.txt"            # "<sha256>  <file>" lines; readable without GitHub's API
 PROJECT_PAGES = "https://github.com/Chester-chs/CS2-povforge/"
 RELEASE_TAG = re.compile(r"v[0-9A-Za-z.-]{1,40}")    # the only tags used to build download addresses
@@ -57,11 +60,12 @@ def _published_sha256(tag: str, name: str) -> str:
             text = r.read(65536).decode("ascii", "replace")
     except Exception:
         return ""
+    matches = []
     for line in text.splitlines():
         parts = line.split()
         if len(parts) == 2 and parts[1].lstrip("*") == name and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
-            return parts[0].lower()
-    return ""
+            matches.append(parts[0].lower())
+    return matches[0] if len(matches) == 1 else ""
 
 
 def latest_release() -> dict:
@@ -73,24 +77,37 @@ def latest_release() -> dict:
         with urllib.request.urlopen(req, timeout=10) as r:
             data = json.load(r)
         tag = data.get("tag_name", "")
+        if not RELEASE_TAG.fullmatch(tag) or data.get("draft") or data.get("prerelease"):
+            raise ValueError("Unexpected release tag.")
+        prefix = f"{DOWNLOADS}{tag}/"
         info = {"version": tag.lstrip("v"), "url": data.get("html_url", RELEASES_PAGE),
                 "notes": _plain_notes(data.get("body", "")), "setup": "", "size": 0, "sha256": ""}
-        for a in data.get("assets", []):
-            if a.get("name") == FILES_ASSET:
+        for name in (FILES_ASSET, SETUP_ASSET, MANIFEST_ASSET):
+            matches = [a for a in data.get("assets", []) if isinstance(a, dict) and a.get("name") == name]
+            if len(matches) != 1:
+                continue
+            a = matches[0]
+            if a.get("browser_download_url") != prefix + name or a.get("state", "uploaded") != "uploaded":
+                continue
+            digest = re.fullmatch(r"sha256:([a-fA-F0-9]{64})", a.get("digest") or "")
+            if name == FILES_ASSET:
                 info["zip"] = a.get("browser_download_url", "")
-            if a.get("name") == SETUP_ASSET:
+            if name == MANIFEST_ASSET and digest and data.get("immutable") is True:
+                # GitHub independently records this asset's hash and locks it to the release.
+                # Never use a checksum that only came from inside the downloaded ZIP.
+                info["manifest_sha256"] = digest[1].lower()
+            if name == SETUP_ASSET:
                 info["setup"] = a.get("browser_download_url", "")
                 info["size"] = int(a.get("size") or 0)
-                digest = a.get("digest") or ""
-                if digest.startswith("sha256:"):
-                    info["sha256"] = digest[7:].lower()
+                if digest:
+                    info["sha256"] = digest[1].lower()
     except Exception:
         # API blocked or rate-limited: the release page redirects to the newest tag
         req = urllib.request.Request(RELEASES_PAGE, headers={"User-Agent": "PovForge"})
         with urllib.request.urlopen(req, timeout=10) as r:
             url = r.geturl()
         tag = url.rstrip("/").rsplit("/", 1)[-1]
-        if not RELEASE_TAG.fullmatch(tag):
+        if not RELEASE_TAG.fullmatch(tag) or url.rstrip("/") != PROJECT_PAGES + "releases/tag/" + tag:
             raise RuntimeError("Couldn't find the latest release.")
         info = {"version": tag.lstrip("v"), "url": url, "notes": "",
                 "setup": f"{DOWNLOADS}{tag}/{SETUP_ASSET}", "size": 0, "sha256": "",
@@ -185,9 +202,14 @@ class Updater:
 
     def _work(self) -> None:
         info = self.info or {}
-        if info.get("zip") and can_self_update():
+        if info.get("zip") and info.get("manifest_sha256") and can_self_update():
+            from ..selfupdate import LocalConflict
             try:
                 self._delta(info)
+                return
+            except LocalConflict as e:
+                with self.lock:
+                    self.state, self.error = "error", str(e)
                 return
             except Exception as e:          # fall back to the full installer
                 print(f"Incremental update failed, using the installer: {e}", flush=True)
@@ -203,19 +225,27 @@ class Updater:
             with self.lock:
                 self.done_mb, self.total_mb = done >> 20, max(1, round(total / 1048576))
                 self.fraction = done / total if total else -1.0
-        work = app_dir() / "update"
-        plan = selfupdate.prepare(selfupdate.app_dir(), info["zip"], self.current, work, progress)
-        print(f"Update {self.current} -> {plan['version']}: {len(plan['changed'])} file(s), "
-              f"{plan['bytes'] / 1048576:.1f} MB", flush=True)
-        with self.lock:
-            self.state, self.fraction = "installing", 1.0
-        selfupdate.apply(selfupdate.app_dir(), work, plan, app_dir() / "update.log", wait_pid=os.getpid())
+        # The helper owns and clears the entire work directory. Never give it a
+        # shared path that could hold a previous update's recovery files.
+        state = app_dir()
+        state.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="update-", dir=state))
+        try:
+            plan = selfupdate.prepare(selfupdate.app_dir(), info["zip"], self.current, work, progress,
+                                      manifest_sha256=info["manifest_sha256"], expected_version=info["version"])
+            print(f"Update {self.current} -> {plan['version']}: {len(plan['changed'])} file(s), "
+                  f"{plan['bytes'] / 1048576:.1f} MB", flush=True)
+            with self.lock:
+                self.state, self.fraction = "installing", 1.0
+            selfupdate.apply(selfupdate.app_dir(), work, plan, state / "update.log", wait_pid=os.getpid())
+        except Exception:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
         time.sleep(1.5)                     # let the page hear "installing" first
         self.quit_app()
 
     def _full(self, info: dict) -> None:
         import hashlib
-        import tempfile
         import urllib.request
         try:
             if not info.get("sha256"):

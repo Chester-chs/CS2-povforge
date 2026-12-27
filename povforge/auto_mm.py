@@ -72,7 +72,8 @@ def steam_accounts(steam_dir: Path | str | None) -> list[dict]:
         for sid, entry in users.items():
             if not STEAMID.fullmatch(str(sid)) or not isinstance(entry, dict):
                 continue
-            name = str(entry.get("PersonaName") or entry.get("AccountName") or sid)
+            # Never show the private sign-in name as a substitute for a missing nickname.
+            name = str(entry.get("PersonaName") or f"Steam · {str(sid)[-4:]}")
             out.append({"steamid": str(sid), "name": name.replace('\0', '"')[:64],
                         "recent": str(entry.get("MostRecent", "0")) == "1",
                         "at": int(entry.get("Timestamp", 0) or 0) if str(entry.get("Timestamp", "0")).isdigit() else 0})
@@ -145,13 +146,14 @@ class Watcher:
         self.folder_finder = folder_finder
         self.accounts_finder = accounts_finder
         self.clock = clock
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.sizes: dict[str, tuple[int, int]] = {}
         self.waiting = ""                   # why found demos are not being read yet
         self.working = ""                   # demo being read now
         self._detected: Path | None = None
         self._looked = False
         self._accounts: list[dict] | None = None
+        self._generation = 0
         self.seen = self._load()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -182,13 +184,18 @@ class Watcher:
         return self._detected
 
     def accounts(self, refresh: bool = False) -> list[dict]:
-        if self._accounts is None or refresh:
-            self._accounts = self.accounts_finder()
-            if refresh:
-                self._looked = False          # CS2 may have been installed or moved meanwhile
-        return self._accounts
+        with self.lock:
+            if self.prefs.get("auto_mm") is not True:
+                return []
+            if self._accounts is None or refresh:
+                self._accounts = self.accounts_finder()
+                if refresh:
+                    self._looked = False          # CS2 may have been installed or moved meanwhile
+            return self._accounts
 
     def account(self) -> dict | None:
+        if self.prefs.get("auto_mm") is not True:
+            return None
         chosen = self.prefs.get("auto_mm_steamid") or ""
         accounts = self.accounts()
         if chosen:
@@ -197,6 +204,10 @@ class Watcher:
 
     def configure(self, values: dict) -> None:
         with self.lock:
+            if "enabled" in values and type(values["enabled"]) is not bool:
+                raise ValueError("Invalid matchmaking switch")
+            if any(k in values for k in ("enabled", "steamid", "folder")):
+                self._generation += 1
             if "mode" in values and values["mode"] in MODES:
                 self.prefs["auto_mm_mode"] = values["mode"]
             if "steamid" in values:
@@ -221,16 +232,19 @@ class Watcher:
                     self.prefs["auto_mm_since"] = self.clock()
                 self.prefs["auto_mm"] = on
                 self.sizes.clear()
+            if self.prefs.get("auto_mm") is not True:
+                self._accounts = None
+                self.prefs.pop("auto_mm_steamid", None)
             self.prefs.setdefault("auto_mm_mode", "kills")
             self.save_prefs(self.prefs)
 
     def status(self) -> dict:
         folder = self.folder()
-        acc = self.account()
         with self.lock:
+            acc = self.account()
             recent = sorted((dict(v, key=k) for k, v in self.seen.items() if v.get("state") != "existing"),
                             key=lambda r: -float(r.get("at", 0)))[:RECENT_LIMIT]
-            return {"enabled": bool(self.prefs.get("auto_mm")), "mode": self.prefs.get("auto_mm_mode", "kills"),
+            return {"enabled": self.prefs.get("auto_mm") is True, "mode": self.prefs.get("auto_mm_mode", "kills"),
                     "folder": str(folder) if folder else "", "folder_found": bool(folder and folder.is_dir()),
                     "custom_folder": bool(self.prefs.get("auto_mm_folder")),
                     "accounts": self.accounts(), "steamid": (acc or {}).get("steamid", ""),
@@ -256,8 +270,10 @@ class Watcher:
 
     def candidates(self) -> list[Path]:
         """New, complete demos in the folder, oldest first (one per match)."""
+        if self.prefs.get("auto_mm") is not True:
+            return []
         folder = self.folder()
-        if not self.prefs.get("auto_mm") or not folder or not folder.is_dir():
+        if not folder or not folder.is_dir():
             return []
         since = float(self.prefs.get("auto_mm_since") or 0)
         now = self.clock()
@@ -327,7 +343,8 @@ class Watcher:
     def process(self, folder: Path, path: Path) -> None:
         lang = "en" if self.prefs.get("lang") == "en" else "zh"
         zh = lang == "zh"
-        acc = self.account()
+        with self.lock:
+            generation, acc = self._generation, self.account()
         if not acc:
             self._mark(folder, path, "skipped", "未找到本机登录过的 Steam 账号，请在设置中选择要录制的账号。" if zh
                        else "No Steam account found on this PC. Choose the account in Settings.")
@@ -340,6 +357,14 @@ class Watcher:
             return
         finally:
             self.working = ""
+        with self.lock:
+            if (self._stop.is_set() or self.prefs.get("auto_mm") is not True
+                    or generation != self._generation or self.account() != acc):
+                return
+            self._queue_inspected(folder, path, info, acc, lang)
+
+    def _queue_inspected(self, folder: Path, path: Path, info: dict, acc: dict, lang: str) -> None:
+        zh = lang == "zh"
         player = find_player(info, acc["steamid"])
         if player is None:
             self._mark(folder, path, "skipped", "这场比赛里没有找到你的账号，已跳过。" if zh

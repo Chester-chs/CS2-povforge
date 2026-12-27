@@ -3,16 +3,16 @@
 Every build ships ``manifest.json`` (each file's size and SHA-256). A release's
 ``PovForge-windows.zip`` holds the whole app plus that manifest. Updating:
 
-1. read the new manifest from inside the zip on GitHub, fetching only the bytes
-   needed (HTTP range requests);
+1. bind the manifest in the release zip to a separately published digest from
+   GitHub, fetching only the bytes needed (HTTP range requests);
 2. compare it with this install's files and download just the ones that differ,
    checking each against its SHA-256;
 3. after the app has closed, a small hidden PowerShell step moves the old files
    aside, puts the new ones in place (putting everything back if anything fails),
    records the new version for Windows' Apps list, and opens PovForge again.
 
-Anything going wrong before step 3 leaves the install untouched; the app then
-falls back to the full installer.
+Before step 3, download failures can fall back to the checked installer.
+Local file conflicts must stop the update before either route writes anything.
 """
 
 from __future__ import annotations
@@ -21,7 +21,9 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import urllib.error
@@ -31,11 +33,18 @@ from pathlib import Path, PureWindowsPath
 from typing import Callable
 
 MANIFEST = "manifest.json"
-KEEP = {"unins000.exe", "unins000.dat", MANIFEST}          # the installer's files and the manifest itself
+ARCHIVE_MANIFEST = "PovForge-manifest.json"
+INSTALL_NOTICE = "PovForge-privacy-v2.txt"  # installed by the first installer with a non-recursive uninstall log
+KEEP = {"unins000.exe", "unins000.dat", MANIFEST, INSTALL_NOTICE.lower()}
+LAUNCHERS = {"povforge.exe", "povforge-cli.exe"}
 ZIP_ROOT = "PovForge/"
 UNINSTALL_KEY = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B5A4C-2F1E-4C7B-9C64-6A1D2C9F7B11}_is1"
 
 Progress = Callable[[int, int], None]                       # (bytes done, bytes to fetch)
+
+
+class LocalConflict(ValueError):
+    """An installer fallback must not overwrite unrelated data at a conflicting path."""
 
 
 # --- manifests -----------------------------------------------------------------------
@@ -59,16 +68,31 @@ def make_manifest(app_dir: Path, version: str) -> dict:
 
 
 def local_manifest(app_dir: Path, version: str) -> dict:
-    """This install's files: the shipped manifest when it matches, else measured."""
+    """An absent or outdated file list is never permission to remove personal files."""
+    return _local_snapshot(app_dir, version)[0]
+
+
+def _local_snapshot(app_dir: Path, version: str) -> tuple[dict, str]:
+    """Bind the ownership decision to the exact manifest seen before staging."""
+    _safe_target(app_dir, MANIFEST)
     f = app_dir / MANIFEST
-    if f.exists():
-        try:
-            m = json.loads(f.read_text(encoding="utf-8"))
-            if m.get("version") == version:
-                return m
-        except Exception:
-            pass
-    return make_manifest(app_dir, version)
+    empty = {"version": version, "files": {}}
+    try:
+        data = f.read_bytes()
+        m = json.loads(data)
+    except FileNotFoundError:
+        return empty, ""
+    except (OSError, ValueError) as e:
+        raise LocalConflict("Cannot read the installed manifest.json. Check this file before updating.") from e
+    if not isinstance(m, dict) or not isinstance(m.get("files"), dict):
+        raise LocalConflict("Unexpected local manifest.json. Check this file before updating.")
+    if m.get("version") != version:
+        m = empty
+    for entry in m["files"].values():
+        if (not isinstance(entry, dict) or not isinstance(entry.get("sha256"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", entry["sha256"])):
+            raise LocalConflict("Invalid file record in the installed manifest.json. Check it before updating.")
+    return m, hashlib.sha256(data).hexdigest()
 
 
 def changes(new: dict, old: dict) -> tuple[list[str], list[str]]:
@@ -88,7 +112,7 @@ def changes(new: dict, old: dict) -> tuple[list[str], list[str]]:
 
 def _safe_relative(name: str) -> str:
     if (not isinstance(name, str) or not name or name.startswith("/")
-            or PureWindowsPath(name).drive or "\\" in name or ":" in name or "\x00" in name
+            or PureWindowsPath(name).drive or "\\" in name or re.search(r'[<>:"|?*\x00-\x1f]', name)
             or any(part in ("", ".", "..") or part.endswith((".", " ")) for part in name.split("/"))):
         raise ValueError(f"Unsafe update path: {name!r}")
     return name
@@ -96,8 +120,22 @@ def _safe_relative(name: str) -> str:
 
 def _safe_target(root: Path, rel: str) -> None:
     _safe_relative(rel)
-    if not (root / rel).resolve().is_relative_to(root.resolve()):
-        raise ValueError(f"Unsafe update path through a linked directory: {rel!r}")
+    # A link inside the root is just as much a conflict as one pointing out of it.
+    # Reject it before reading a file or falling back to the full installer.
+    target = root / rel
+    cursor = root
+    for part in ("", *rel.split("/")):
+        cursor = cursor / part
+        try:
+            info = cursor.lstat()
+        except FileNotFoundError:
+            break
+        except OSError as e:
+            raise LocalConflict(f"Cannot inspect the update path: {rel}") from e
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise LocalConflict(f"Unsafe update path through a linked directory: {rel!r}")
+        if cursor != target and not stat.S_ISDIR(info.st_mode):
+            raise LocalConflict(f"A personal file occupies an update folder. Move it before updating: {rel}")
 
 
 # --- reading a zip on a web server, a few bytes at a time ----------------------------
@@ -127,7 +165,10 @@ class HttpRangeFile(io.RawIOBase):
                 with urllib.request.urlopen(req, timeout=60) as r:
                     if r.status != 206:
                         raise RuntimeError("The download server ignored a partial download request.")
-                    return r.read()
+                    chunk = r.read(end - start + 2)
+                    if len(chunk) != end - start + 1:
+                        raise RuntimeError("Incomplete update download range.")
+                    return chunk
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403, 404, 410) and attempt < 2:
                     self._resolve()                   # the signed file-server link expired
@@ -151,8 +192,12 @@ class HttpRangeFile(io.RawIOBase):
         with r:
             if r.status != 206:
                 raise RuntimeError("The download server ignored a partial download request.")
-            parts = []
-            while chunk := r.read(1 << 20):
+            parts, remaining = [], end - start + 1
+            while remaining:
+                chunk = r.read(min(1 << 20, remaining))
+                if not chunk:
+                    raise RuntimeError("Incomplete update download range.")
+                remaining -= len(chunk)
                 parts.append(chunk)
                 if on_bytes:
                     on_bytes(len(chunk))
@@ -226,10 +271,14 @@ def _runs(infos: list[zipfile.ZipInfo], gap: int = 256 * 1024, most: int = 64 <<
 
 def _members(z: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
     out = {}
+    names = set()
     for info in z.infolist():
         name = info.filename.replace("\\", "/")
         if name.startswith(ZIP_ROOT) and not name.endswith("/"):
             rel = _safe_relative(name[len(ZIP_ROOT):])
+            if rel.casefold() in names:
+                raise ValueError("Unsafe duplicate Windows update paths")
+            names.add(rel.casefold())
             out[rel] = info
     return out
 
@@ -237,26 +286,74 @@ def _members(z: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
 # --- the update ----------------------------------------------------------------------
 
 def prepare(app_dir: Path, source: str | Path, version: str, work: Path,
-            progress: Progress | None = None) -> dict:
+            progress: Progress | None = None, *, manifest_sha256: str = "", expected_version: str = "") -> dict:
     """Download what changed into ``work/stage``; returns the plan for apply()."""
+    if (app_dir / "unins000.exe").exists() and not (app_dir / INSTALL_NOTICE).is_file():
+        raise RuntimeError("Run the new full installer once to replace the old uninstall log.")
+    remote = str(source).startswith(("http://", "https://"))
+    if remote and not re.fullmatch(r"[a-f0-9]{64}", manifest_sha256):
+        raise ValueError("A trusted manifest checksum is required for online updates.")
     z, raw = open_zip(source)
     try:
-        return _prepare_zip(app_dir, z, raw, version, work, progress)
+        return _prepare_zip(app_dir, z, raw, version, work, progress, manifest_sha256, expected_version)
     finally:
         z.close()
         if raw is not None:
             raw.close()
 
 
-def _prepare_zip(app_dir: Path, z, raw, version: str, work: Path, progress) -> dict:
+def _prepare_zip(app_dir: Path, z, raw, version: str, work: Path, progress,
+                 manifest_sha256: str, expected_version: str) -> dict:
     members = _members(z)
-    if MANIFEST not in members:
+    entry = members.pop(ARCHIVE_MANIFEST, None) or members.pop(MANIFEST, None)
+    if entry is None:
         raise RuntimeError("This release has no file list; using the full installer.")
-    new = json.loads(z.read(members[MANIFEST]).decode("utf-8"))
-    fetch, remove = changes(new, local_manifest(app_dir, version))
-    missing = [p for p in fetch if p not in members]
-    if missing:
-        raise RuntimeError(f"The release zip lacks {missing[0]}.")
+    if entry.file_size > 16 * 1024 * 1024:
+        raise ValueError("Oversized update manifest.")
+    encoded = z.read(entry)
+    digest = hashlib.sha256(encoded).hexdigest()
+    if manifest_sha256 and digest != manifest_sha256:
+        raise ValueError("Update manifest checksum differs from the published release.")
+    new = json.loads(encoded.decode("utf-8"))
+    if not isinstance(new, dict) or not isinstance(new.get("files"), dict):
+        raise ValueError("Invalid update manifest.")
+    if not isinstance(new.get("version"), str) or (expected_version and new["version"] != expected_version):
+        raise ValueError("Update manifest version differs from the selected release.")
+    for info in new["files"].values():
+        if (not isinstance(info, dict) or not isinstance(info.get("sha256"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", info["sha256"])):
+            raise ValueError("Invalid update file metadata.")
+    old, previous_manifest = _local_snapshot(app_dir, version)
+    _, removed = changes(new, old)
+    tracked = {p.casefold() for p in old["files"]}
+    if set(members) != set(new["files"]):
+        raise ValueError("File list differs from the contents of the release ZIP.")
+    # Never assume installed bytes still match their shipped hashes. Measure only
+    # named release files, not unrelated files in a user's installation directory.
+    fetch, remove, previous = [], [], []
+    for p, info in new["files"].items():
+        if (p.lower() in KEEP or p.casefold() == ARCHIVE_MANIFEST.casefold()
+                or info.get("size") != members[p].file_size):
+            raise ValueError("Invalid update file metadata.")
+        _safe_target(app_dir, p)
+        target = app_dir / p
+        if target.exists() and not target.is_file():
+            raise LocalConflict(f"A folder occupies an update path. Move it before updating: {p}")
+        before = file_hash(target) if target.is_file() else ""
+        if before and p.casefold() not in tracked:
+            # A missing list can be rebuilt from matching files. Only the two
+            # fixed launchers can be repaired without a usable ownership list.
+            if tracked or (before != info["sha256"] and p.casefold() not in LAUNCHERS):
+                raise LocalConflict(f"A personal file occupies an update path. Move it before updating: {p}")
+        if before != info["sha256"]:
+            fetch.append(p)
+            previous.append(before)
+    for p in removed:
+        _safe_target(app_dir, p)
+        target = app_dir / p
+        if target.is_file() and file_hash(target) == old["files"][p].get("sha256"):
+            remove.append(p)
+    _safe_target(work, "stage")
     stage = work / "stage"
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
@@ -282,20 +379,33 @@ def _prepare_zip(app_dir: Path, z, raw, version: str, work: Path, progress) -> d
                 while chunk := src.read(1 << 20):
                     out.write(chunk)
                     h.update(chunk)
-            if h.hexdigest() != new["files"][p]["sha256"]:
+            if dest.stat().st_size != new["files"][p]["size"] or h.hexdigest() != new["files"][p]["sha256"]:
                 raise RuntimeError(f"{p} didn't download correctly (checksum differs).")
             done += info.compress_size
             if progress:
                 progress(done, total)
-    (stage / MANIFEST).write_text(json.dumps(new), encoding="utf-8")
-    return {"version": new["version"], "changed": fetch, "removed": remove, "bytes": total if fetch else 0}
+    (stage / MANIFEST).write_bytes(encoded)
+    return {"version": new["version"], "changed": fetch, "removed": remove, "bytes": total if fetch else 0,
+            "manifest_sha256": digest, "previous_hashes": [*previous, previous_manifest],
+            "removed_hashes": [old["files"][p]["sha256"] for p in remove]}
 
 
 APPLY_PS1 = r"""
 param([string]$Config)
 $ErrorActionPreference = 'Stop'
 $c = Get-Content -Raw -LiteralPath $Config -Encoding UTF8 | ConvertFrom-Json
-function Log([string]$m) { Add-Content -LiteralPath $c.log -Value ("{0} {1}" -f (Get-Date -Format 's'), $m) -Encoding UTF8 }
+function Log([string]$m) {
+  try { Add-Content -LiteralPath $c.log -Value ("{0} {1}" -f (Get-Date -Format 's'), $m) -Encoding UTF8 }
+  catch { }  # A full or inaccessible log destination must never interrupt rollback.
+}
+function Get-PovForgeDigest([string]$FilePath) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    $stream = [IO.File]::OpenRead($FilePath)
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+    finally { $stream.Dispose() }
+  } finally { $sha.Dispose() }
+}
 function Retry([scriptblock]$b) {
   for ($i = 0; $i -lt 60; $i++) { try { & $b; return } catch { Start-Sleep -Milliseconds 250 } }
   & $b
@@ -305,11 +415,12 @@ function Assert-SafePath([string]$root, [string]$rel) {
   $target = [IO.Path]::GetFullPath((Join-Path $base $rel))
   if (-not $target.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "Unsafe update path: $rel" }
   $cursor = $target
-  while ($cursor -ne $base) {
+  while ($true) {
     if (Test-Path -LiteralPath $cursor) {
       $entry = Get-Item -LiteralPath $cursor -Force
       if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unsafe linked update path: $rel" }
     }
+    if ($cursor -eq $base) { break }
     $cursor = Split-Path -Parent $cursor
   }
 }
@@ -320,29 +431,49 @@ $moved = New-Object System.Collections.Generic.List[string]
 $added = New-Object System.Collections.Generic.List[string]
 $ok = $true
 try {
-  foreach ($rel in @($c.changed)) {
+  # Put the manifest through the same swap and rollback as the files it describes.
+  $changes = @($c.changed) + @('manifest.json')
+  $index = 0
+  foreach ($rel in $changes) {
     Assert-SafePath $c.app $rel; Assert-SafePath $c.stage $rel; Assert-SafePath $c.backup $rel
     $src = Join-Path $c.stage $rel; $dst = Join-Path $c.app $rel; $bk = Join-Path $c.backup $rel
+    $hash = if ($rel -eq 'manifest.json') { $c.manifest_sha256 } elseif ($c.manifest_sha256) { $c.changed_hashes[$index] }
+    if ($hash -and (Get-PovForgeDigest $src) -ne $hash) {
+      throw "Staged file changed: $rel"
+    }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
     if (Test-Path -LiteralPath $dst) {
+      if (-not (Test-Path -LiteralPath $dst -PathType Leaf)) { throw "Folder conflict: $rel" }
+      if ($hash -and (Get-PovForgeDigest $dst) -ne $c.previous_hashes[$index]) {
+        throw "Local file changed during update: $rel"
+      }
       New-Item -ItemType Directory -Force -Path (Split-Path -Parent $bk) | Out-Null
-      Retry { Move-Item -LiteralPath $dst -Destination $bk -Force }
+      Retry { [IO.File]::Move($dst, $bk) }
       $moved.Add($rel)
+      if ($hash -and (Get-PovForgeDigest $bk) -ne $c.previous_hashes[$index]) {
+        throw "Local file changed during replacement: $rel"
+      }
+    } elseif ($hash -and $c.previous_hashes[$index]) {
+      throw "Local file disappeared during update: $rel"
     }
-    Retry { Copy-Item -LiteralPath $src -Destination $dst -Force }
+    [IO.File]::Copy($src, $dst, $false)
     $added.Add($rel)
+    if ($hash -and (Get-PovForgeDigest $dst) -ne $hash) { throw "Installed file failed verification: $rel" }
+    $index++
   }
+  $index = 0
   foreach ($rel in @($c.removed)) {
     Assert-SafePath $c.app $rel; Assert-SafePath $c.backup $rel
     $dst = Join-Path $c.app $rel; $bk = Join-Path $c.backup $rel
-    if (Test-Path -LiteralPath $dst) {
+    $expected = $c.removed_hashes[$index]
+    $index++
+    if ($expected -and (Test-Path -LiteralPath $dst -PathType Leaf) -and (Get-PovForgeDigest $dst) -eq $expected) {
       New-Item -ItemType Directory -Force -Path (Split-Path -Parent $bk) | Out-Null
-      Retry { Move-Item -LiteralPath $dst -Destination $bk -Force }
+      Retry { [IO.File]::Move($dst, $bk) }
       $moved.Add($rel)
+      if ((Get-PovForgeDigest $bk) -ne $expected) { throw "Retired file changed: $rel" }
     }
   }
-  Assert-SafePath $c.app 'manifest.json'; Assert-SafePath $c.stage 'manifest.json'
-  Copy-Item -LiteralPath (Join-Path $c.stage 'manifest.json') -Destination (Join-Path $c.app 'manifest.json') -Force
   if ($c.uninstall_key -and (Test-Path -LiteralPath $c.uninstall_key)) {
     try { Set-ItemProperty -LiteralPath $c.uninstall_key -Name DisplayVersion -Value $c.version } catch {}
   }
@@ -352,11 +483,11 @@ try {
   Log "failed: $($_.Exception.Message); putting the old files back"
   foreach ($rel in $added) { try { Remove-Item -LiteralPath (Join-Path $c.app $rel) -Force } catch {} }
   foreach ($rel in $moved) {
-    try { Move-Item -LiteralPath (Join-Path $c.backup $rel) -Destination (Join-Path $c.app $rel) -Force }
+    try { [IO.File]::Move((Join-Path $c.backup $rel), (Join-Path $c.app $rel)) }
     catch { Log "could not put back $rel" }
   }
 }
-if ($c.relaunch) { Start-Process -FilePath (Join-Path $c.app 'PovForge.exe') -WorkingDirectory $c.app }
+if ($ok -and $c.relaunch) { Start-Process -FilePath (Join-Path $c.app 'PovForge.exe') -WorkingDirectory $c.app }
 # files still in use stay behind, the rest goes
 if ($ok) { try { Remove-Item -LiteralPath $c.work -Recurse -Force -ErrorAction SilentlyContinue } catch {} ; exit 0 }
 exit 1
@@ -395,6 +526,15 @@ def apply(app_dir: Path, work: Path, plan: dict, log: Path, wait_pid: int = 0,
     cfg = {"app": str(app_dir), "stage": str(work / "stage"), "backup": str(backup), "work": str(work),
            "changed": plan["changed"], "removed": plan["removed"], "version": plan["version"],
            "log": str(log.absolute()), "wait_pid": wait_pid, "relaunch": relaunch, "uninstall_key": UNINSTALL_KEY}
+    if plan.get("manifest_sha256"):
+        manifest = (work / "stage" / MANIFEST).read_bytes()
+        if hashlib.sha256(manifest).hexdigest() != plan["manifest_sha256"]:
+            raise ValueError("Staged manifest changed before installation.")
+        verified = json.loads(manifest)["files"]
+        cfg.update(manifest_sha256=plan["manifest_sha256"],
+                   changed_hashes=[verified[p]["sha256"] for p in plan["changed"]],
+                   previous_hashes=plan["previous_hashes"],
+                   removed_hashes=plan["removed_hashes"])
     (work / "apply.json").write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
     cmd = [os.environ.get("POVFORGE_POWERSHELL", "powershell.exe"), "-NoProfile", "-NonInteractive",
            "-ExecutionPolicy", "Bypass", *(["-WindowStyle", "Hidden"] if sys.platform == "win32" else []),

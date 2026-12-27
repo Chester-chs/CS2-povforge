@@ -1641,18 +1641,18 @@
           <span class="row-main"><b x-text="(lang==='zh'?'画面 · ':'Look · ') + p.name"></b><small x-text="lookSummary(looks[p.steamid])"></small>
             <span class="look-actions">
               <button class="link small" x-show="looks[p.steamid]?.url && looks[p.steamid]?.state !== 'off'" @click="openUrl(looks[p.steamid].url)" x-text="lang==='zh'?'查看来源':'Source'"></button>
-              <button class="link small" x-show="!['off','own'].includes(looks[p.steamid]?.state)" :disabled="lookBusy[p.steamid]" @click="loadLook(p.steamid, p.name, {refresh: true})" x-text="lookBusy[p.steamid] ? (lang==='zh'?'刷新中…':'Refreshing…') : (lang==='zh'?'刷新':'Refresh')"></button>
+              <button class="link small" x-show="!['off','own'].includes(looks[p.steamid]?.state)" :disabled="lookBusy[p.steamid]" @click="loadLook(p.steamid, p.name, {refresh: true})" x-text="lookBusy[p.steamid] ? (lang==='zh'?'刷新中…':'Refreshing…') : looks[p.steamid]?.state==='local' ? (lang==='zh'?'按昵称查询':'Search by nickname') : (lang==='zh'?'刷新':'Refresh')"></button>
               <button class="link small" x-show="looks[p.steamid]?.state === 'found'" @click="loadLook(p.steamid, p.name, {url: 'off'})" x-text="lang==='zh'?'不是这位职业选手':'Not this pro'"></button>
               <button class="link small" x-show="looks[p.steamid]?.state !== 'own' && (looks[p.steamid]?.state === 'off' || prefs.player_look_urls?.[p.steamid])" @click="loadLook(p.steamid, p.name, {url: 'auto'})" x-text="lang==='zh'?'恢复自动查找':'Look up automatically'"></button>
             </span>
-            <label class="look-picture" x-show="['off','missing','error'].includes(looks[p.steamid]?.state)"><span x-text="t('theirPicture')"></span>
+            <label class="look-picture" x-show="['local','off','missing','error'].includes(looks[p.steamid]?.state)"><span x-text="t('theirPicture')"></span>
               <select class="select" :value="prefs.player_pictures?.[p.steamid] || '16:9'" :disabled="lookBusy[p.steamid]" @change="loadLook(p.steamid, p.name, {picture: $event.target.value})">
                 <option value="16:9" x-text="t('pictureWide')"></option>
                 <option value="4:3-stretch" x-text="t('pictureStretch', {shape: '4:3'})"></option><option value="4:3-pad" x-text="t('picturePad', {shape: '4:3'})"></option>
                 <option value="16:10-stretch" x-text="t('pictureStretch', {shape: '16:10'})"></option><option value="16:10-pad" x-text="t('picturePad', {shape: '16:10'})"></option>
               </select></label>
             <details class="look-url" x-show="looks[p.steamid]?.state !== 'own'"><summary x-text="lang==='zh'?'找错人或没找到？填写选手页面链接':'Wrong or missing? Enter the player page link'"></summary>
-              <div><input class="input" x-model="lookUrlDraft[p.steamid]" placeholder="https://prosettings.net/players/fallen/"><button class="btn small" @click="loadLook(p.steamid, p.name, {url: (lookUrlDraft[p.steamid] || '').trim(), refresh: true})" x-text="lang==='zh'?'使用':'Use'"></button></div>
+              <div><input class="input" x-model="lookUrlDraft[p.steamid]" placeholder="https://prosettings.net/players/fallen/"><button class="btn small" :disabled="!(lookUrlDraft[p.steamid] || '').trim()" @click="loadLook(p.steamid, p.name, {url: (lookUrlDraft[p.steamid] || '').trim(), refresh: true})" x-text="lang==='zh'?'使用':'Use'"></button></div>
             </details>
           </span>
         </li>
@@ -1818,9 +1818,9 @@
         <span class="liquid-track"><input type="checkbox" class="switch" id="auto-mm" :checked="!!auto?.enabled" :disabled="autoBusy" @change="setAuto({enabled: $event.target.checked})"></span>
       </li>
       <li class="row">
-        <label class="row-main" for="auto-account"><b x-text="lang==='zh'?'录制谁':'Whose POV'"></b><small x-text="lang==='zh'?'默认是这台电脑最近登录 Steam 的账号；比赛里没有这个账号时跳过。':'The Steam account most recently signed in on this PC. Matches without it are skipped.'"></small></label>
+        <label class="row-main" for="auto-account"><b x-text="lang==='zh'?'录制谁':'Whose POV'"></b><small x-text="lang==='zh'?'开启后才会读取本机 Steam 账号列表，用于匹配选手。默认选择最近登录的账号。':'Turning this on reads the Steam account list on this PC to match players. The most recent account is selected by default.'"></small></label>
         <select id="auto-account" class="select" :value="auto?.steamid || ''" :disabled="autoBusy || !(auto?.accounts || []).length" @change="setAuto({steamid: $event.target.value})">
-          <option value="" x-show="!(auto?.accounts || []).length" x-text="lang==='zh'?'未找到 Steam 账号':'No Steam account found'"></option>
+          <option value="" x-show="!(auto?.accounts || []).length" x-text="!auto?.enabled ? (lang==='zh'?'开启后读取':'Read when enabled') : (lang==='zh'?'未找到 Steam 账号':'No Steam account found')"></option>
           <template x-for="a in (auto?.accounts || [])" :key="a.steamid"><option :value="a.steamid" :selected="a.steamid === auto?.steamid" x-text="a.name"></option></template>
         </select>
       </li>
@@ -2010,7 +2010,7 @@
     </ul>
   </section>
   <!-- AI assistants (MCP): off until the user allows them; then the setup of each kind of client -->
-  <section class="agent-page" x-show="settingsTab === 'agent'" x-effect="settingsOpen && settingsTab === 'agent' && (loadAgent(), loadAssistant())">
+  <section class="agent-page" x-show="settingsTab === 'agent'" x-effect="settingsOpen && settingsTab === 'agent' && $nextTick(() => { loadAgent(); loadAssistant() })">
     <h2 class="settings-heading" x-text="t('settingsAgent')"></h2>
     <!-- The chat inside PovForge: a provider by company, its key (encrypted, never shown again), model and address -->
     <h3 class="group-title" x-text="t('assistantInApp')"></h3>
@@ -2018,35 +2018,35 @@
     <ul class="group assistant-settings" x-show="assistantInfo">
       <li class="row">
         <label class="row-main" for="assistant-provider"><b x-text="t('assistantProvider')"></b><small x-show="assistantProvider?.note" x-text="assistantProvider?.note"></small></label>
-        <select id="assistant-provider" class="select" :value="assistantInfo?.provider" @change="setAssistant({ provider: $event.target.value })">
+        <select id="assistant-provider" class="select" :disabled="assistantChanging || assistantBusy" :value="assistantInfo?.provider" @change="setAssistant({ provider: $event.target.value })">
           <template x-for="p in assistantInfo?.providers || []" :key="p.id"><option :value="p.id" :selected="p.id === assistantInfo?.provider" x-text="p.name + (p.saved ? '  ✓' : '')"></option></template>
         </select>
       </li>
       <li class="row assistant-key-row" x-show="assistantProvider && assistantProvider.key !== false">
-        <label class="row-main" for="assistant-key"><b x-text="t('assistantKey')"></b><small x-text="assistantProvider?.saved ? t('assistantKeySaved', { hint: assistantProvider.saved }) : t('assistantKeyHelp')"></small></label>
-        <input id="assistant-key" class="text-input inline assistant-input" type="password" autocomplete="off" spellcheck="false" x-model="assistantKeyDraft"
+        <label class="row-main" for="assistant-key"><b x-text="t('assistantKey')"></b><small x-text="assistantProvider?.saved ? t('assistantKeySaved', { hint: assistantProvider.saved }) : t(assistantInfo?.key_reentry ? 'assistantKeyReentry' : 'assistantKeyHelp')"></small></label>
+        <input id="assistant-key" class="text-input inline assistant-input" type="password" autocomplete="off" spellcheck="false" x-model="assistantKeyDraft" :disabled="assistantChanging || !assistantInfo?.url"
                :placeholder="assistantProvider?.saved ? t('assistantKeyReplace') : 'sk-…'" @keydown.enter.prevent="saveAssistantKey()">
-        <button class="btn small" :disabled="!assistantKeyDraft.trim()" @click="saveAssistantKey()" x-text="t('save')"></button>
-        <button class="link small" x-show="assistantProvider?.saved" @click="deleteAssistantKey()" x-text="t('assistantKeyDelete')"></button>
+        <button class="btn small" :disabled="assistantChanging || !assistantInfo?.url || !assistantKeyDraft.trim()" @click="saveAssistantKey()" x-text="t('save')"></button>
+        <button class="link small" x-show="assistantProvider?.saved || assistantInfo?.key_reentry" :disabled="assistantChanging" @click="deleteAssistantKey()" x-text="t('assistantKeyDelete')"></button>
         <button class="link small" x-show="assistantProvider?.keys" @click="openUrl(assistantProvider.keys)" x-text="t('assistantKeyWhere')"></button>
       </li>
       <li class="row">
         <label class="row-main" for="assistant-model"><b x-text="t('assistantModel')"></b><small x-text="t('assistantModelHelp')"></small></label>
-        <input id="assistant-model" class="text-input inline assistant-input" list="assistant-models" spellcheck="false" autocomplete="off" :value="assistantInfo?.model"
+        <input id="assistant-model" class="text-input inline assistant-input" list="assistant-models" spellcheck="false" autocomplete="off" :disabled="assistantChanging || assistantBusy" :value="assistantInfo?.model"
                @change="setAssistant({ model: $event.target.value.trim() })">
         <datalist id="assistant-models"><template x-for="m in assistantModelChoices" :key="m"><option :value="m"></option></template></datalist>
-        <button class="btn small" :disabled="assistantBusy" @click="fetchAssistantModels()" x-text="t('assistantFetchModels')"></button>
+        <button class="btn small" :disabled="assistantBusy || assistantChanging" @click="fetchAssistantModels()" x-text="t('assistantFetchModels')"></button>
       </li>
       <li class="row">
         <label class="row-main" for="assistant-url"><b x-text="t('assistantUrl')"></b><small x-text="t('assistantUrlHelp')"></small></label>
-        <input id="assistant-url" class="text-input inline assistant-input" spellcheck="false" autocomplete="off" :value="assistantInfo?.url"
+        <input id="assistant-url" class="text-input inline assistant-input" spellcheck="false" autocomplete="off" :disabled="assistantChanging || assistantBusy" :value="assistantInfo?.url"
                :placeholder="assistantProvider?.url || 'https://…/v1'" @change="setAssistant({ url: $event.target.value.trim() })">
       </li>
       <li class="row">
         <span class="row-main"><b x-text="t('assistantTest')"></b><small class="assistant-test" :data-state="assistantTest.state" x-text="assistantTest.text || t('assistantTestIdle')"></small></span>
-        <button class="btn small" :disabled="assistantBusy" @click="testAssistant()" x-text="t('assistantTestButton')"></button>
+        <button class="btn small" :disabled="assistantBusy || assistantChanging" @click="testAssistant()" x-text="t('assistantTestButton')"></button>
       </li>
-      <li class="row note-row"><small x-text="t('assistantPrivacyNote')"></small></li>
+      <li class="row note-row"><small x-text="assistantPrivacy + ' ' + t('assistantPrivacyNote')"></small></li>
     </ul>
     <!-- Other AI clients (MCP) -->
     <h3 class="group-title" x-text="t('agentExternal')"></h3>

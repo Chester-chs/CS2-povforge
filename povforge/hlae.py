@@ -645,7 +645,7 @@ def _log(msg: str) -> None:
     print(msg, flush=True)
 
 
-def _put_settings_back(finished: bool) -> None:
+def _put_settings_back(finished: bool, *, saved_log: Path | None = None) -> None:
     """Restore the player's CS2 settings once CS2 is closed. If recording was
     interrupted, the recording CS2 is closed at once (forced, so it doesn't
     save anything) before restoring."""
@@ -660,14 +660,18 @@ def _put_settings_back(finished: bool) -> None:
                            "The backup is kept. Close CS2, then run: povforge restore-settings")
     time.sleep(2)
     try:
-        changed = settings_guard.restore()
-    except Exception as e:
-        raise RuntimeError(f"Could not restore your CS2 settings ({e}). The backup is kept. "
-                           "Run: povforge restore-settings") from e
-    if settings_guard.pending():
-        raise RuntimeError("Your CS2 settings could not be fully restored. The backup is kept. "
-                           "Run: povforge restore-settings")
-    else:
+        if saved_log is not None:
+            settings_guard.save_console_log(saved_log)
+    finally:
+        # A failed log export must not strand the player's settings.
+        try:
+            changed = settings_guard.restore()
+        except Exception as e:
+            raise RuntimeError(f"Could not restore your CS2 settings ({e}). The backup is kept. "
+                               "Run: povforge restore-settings") from e
+        if settings_guard.pending():
+            raise RuntimeError("Your CS2 settings could not be fully restored. The backup is kept. "
+                               "Run: povforge restore-settings")
         _log(f"Your CS2 settings are back as before ({changed} file(s) put back).")
 
 
@@ -932,12 +936,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     _log(f"Backed up your CS2 settings ({n} files); they are put back after recording.")
     finished = False
     log_reset = False
-    cfg_captured = False
-    original_cfg = None
     try:
-        # backup() may first restore a previous interrupted session, including this cfg.
-        original_cfg = cfg.read_bytes() if cfg.exists() else None
-        cfg_captured = True
         ensure_ffmpeg_ini(hlae, ffmpeg)
         spec = build_job(plan, todo, raw_dir, s, extra_shots=shot_todo)
         # Converted event fields can have inconsistent lengths. Only playdemo
@@ -952,10 +951,9 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                                     "tailTicks": max(1, round(.35 * plan.tickrate)), "refreshTick": movie.refresh_tick}
         director = write_director(spec, job_dir / "director.js")
         with _loader_script(director, csgo, hlae) as script:
-            cfg.write_text(f'mirv_script_load "{script}"\n', encoding="utf-8")
-            console_log.unlink(missing_ok=True)
+            settings_guard.install_job_cfg(cfg, script)
+            settings_guard.prepare_console_log()
             saved_log.unlink(missing_ok=True)
-            log_reset = True
             seconds = (sum(sg.duration_seconds(plan.tickrate) for sg in todo)
                        + sum((item["end"] - item["start"]) / plan.tickrate for item in shot_todo))
             count = len(todo) + len(shot_todo)
@@ -971,6 +969,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             command = launch_command(hlae, cs2, s, movie_dir=movie.folder) if movie else launch_command(hlae, cs2, s)
             subprocess.Popen(command,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            log_reset = True
             began = time.time()
             while time.time() - began < 60 and "cs2.exe" not in running_processes():
                 time.sleep(2)
@@ -982,7 +981,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                 if time.time() - began > limit:
                     _force_close_cs2()
                     raise RuntimeError("Recording took far too long and was stopped. "
-                                       f"Check {console_log} for [povforge] lines.")
+                                       f"Check {saved_log} for [povforge] lines.")
                 events = read_console_log(console_log)
                 for cid, ev in events.items():
                     if "END" in ev and cid not in done:
@@ -996,22 +995,12 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                     "client (FACEIT, 5E, Perfect World) still running in the background, or HLAE needing "
                     "an update after a CS2 patch.")
     finally:
-        try:
-            if cfg_captured:
-                if original_cfg is None:
-                    cfg.unlink(missing_ok=True)
-                else:
-                    cfg.write_bytes(original_cfg)
-        finally:
-            try:
-                _put_settings_back(finished)
-            finally:
-                if log_reset and console_log.exists():
-                    shutil.copy(console_log, saved_log)
-                    for cid, ev in read_console_log(saved_log).items():
-                        if "START" in ev:
-                            starts[cid] = ev["START"]
-                    starts_file.write_text(json.dumps(starts, indent=2), encoding="utf-8")
+        _put_settings_back(finished, saved_log=saved_log if log_reset else None)
+        if log_reset and saved_log.exists():
+            for cid, ev in read_console_log(saved_log).items():
+                if "START" in ev:
+                    starts[cid] = ev["START"]
+            starts_file.write_text(json.dumps(starts, indent=2), encoding="utf-8")
 
     collect()
     log_text = saved_log.read_text(encoding="utf-8", errors="replace") if saved_log.exists() else ""

@@ -195,20 +195,42 @@ def panel_size() -> tuple[int, int] | None:
 
 
 def own_accounts() -> list[str]:
-    """The Steam accounts used on this PC, the last one first."""
-    from .. import auto_mm
-    return [a["steamid"] for a in auto_mm.detect_accounts()]
+    """Only Steam's currently active account for the default CS2 resolution.
+
+    The matchmaking watcher owns login history. Picture matching never reads it.
+    """
+    if sys.platform == "win32":
+        import winreg
+        from ..own_video import STEAM_ID_BASE
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam\ActiveProcess") as key:
+                number, kind = winreg.QueryValueEx(key, "ActiveUser")
+            if kind == winreg.REG_DWORD and 0 < number < 2**32:
+                return [str(STEAM_ID_BASE + number)]
+        except OSError:
+            pass
+    return []
 
 
-def own_displays(prefs: dict) -> dict:
+def _local_player(steam: Path | None, sid: str) -> bool:
+    """Check a player already selected in a demo, without scanning Steam accounts."""
+    from ..own_video import video_file
+    path = video_file(steam, sid) if steam else None
+    return bool(path and path.parents[2].is_dir())
+
+
+def own_displays(prefs: dict, selected=()) -> dict:
     """How the user's own play is recorded: {steamid: own_video.layout plus their resolution as
-    "size"}, for every account on this PC (the last one first) and as "pc" for the PC itself.
+    "size"}, for the active account and selected local players, plus "pc" for the PC itself.
     None where CS2's settings can't be read. This is also in the page's state, where an empty
     name would keep PowerShell and others from reading any of it."""
     from .. import hlae, own_video
     try:
         accounts = own_accounts()
         steam, desktop = hlae._steam_dir(), screen_size()
+        for sid in dict.fromkeys(selected):
+            if sid not in accounts and _local_player(steam, sid):
+                accounts.append(sid)
         shape = own_video.screen_shape(desktop, panel_size())
     except Exception:
         return {"pc": None}
@@ -446,18 +468,20 @@ def player_look(prefs: dict, steamid: str, name: str, *, refresh: bool = False, 
     or the player's own as far as the demo has them: "off" (the user said they are not this pro),
     "missing" or "error". Cached for a week (failures for half a day) so recording rarely waits
     on the network."""
-    from .. import pro_settings
+    from .. import hlae, pro_settings
     sid = str(steamid)
     base = {"steamid": sid, "name": name}
-    if sid in own_accounts():
+    if sid in own_accounts() or _local_player(hlae._steam_dir(), sid):
         return {**base, "state": "own"}            # the user: never looked up, whatever was entered before
+    if prefs.get("player_look", True) is not True:
+        return {**base, "state": "off"}
     choice = (prefs.get("player_look_urls") or {}).get(sid, "")
     if choice == "off":
         return {**base, "state": "off"}
     if not pro_settings.valid_url(choice):
-        # A SteamID survives nickname changes; anyone else is found by the name in the demo.
         choice = pro_settings.known_players().get(sid, {}).get("source", "")
-    url = choice if pro_settings.valid_url(choice) else pro_settings.page_url(name)
+    known_url = pro_settings.valid_url(choice)
+    url = choice if known_url else pro_settings.page_url(name)
     if not url:
         return {**base, "state": "missing", "url": ""}
     with _looks_lock:
@@ -466,6 +490,9 @@ def player_look(prefs: dict, steamid: str, name: str, *, refresh: bool = False, 
         age = time.time() - float(cached.get("fetched", 0))
         if age < (LOOK_DAYS * 86400 if cached.get("state") == "found" else LOOK_ERROR_HOURS * 3600):
             return {**cached, **base}
+    if not known_url and not refresh:
+        # Only the explicit lookup button may send a nickname from a private demo.
+        return {**base, "state": "local", "url": ""}
     try:
         look = (lookup or pro_settings.lookup)(url=url)
         entry = {"state": "found", "url": url, **look, "fetched": time.time()}
@@ -523,8 +550,8 @@ def task_sizes(prefs: dict, item: dict, looks: dict) -> dict:
     no pro is in it. A demo doesn't say what other players use, so they get 16:9 or what the
     user chose for them, and a video with several people is always 16:9."""
     from .. import own_video
-    displays = own_displays(prefs)
     players = [sid for sid, _ in task_players(item) if sid not in looks]
+    displays = own_displays(prefs, players)
     mine = [sid for sid in displays if sid in players]          # whatever their order in the task
     matching = prefs.get("player_look", True)
     own = displays[mine[0] if mine else "pc"] if mine or not matching else None
@@ -2016,7 +2043,7 @@ def make_handler(app: App):
                                        "setup": app.setup.status(), "job": app.job.snapshot(),
                                        "queue": app.queue.snapshot(), "auto": app.auto.status(),
                                        "screen": app.screen, "sizes": fitting_sizes(app.screen),
-                                       "own_displays": own_displays(app.prefs),
+                                       "own_displays": None,
                                        "effects": {"defaults": effects.DEFAULTS, "presets": effects.PRESETS,
                                                    "transitions": list(effects.TRANSITIONS),
                                                    "grades": [g for g in effects.GRADES if g != "match"]}})
@@ -2152,17 +2179,25 @@ def make_handler(app: App):
                     return self._json(assistant.snapshot())
                 if action == "settings":
                     values = {k: b[k] for k in ("provider", "model", "url") if k in b}
-                    return self._json(assistant.configure(values))
+                    # A partial change must name its target, even if the active provider changed.
+                    previous = b.get("expected")
+                    if (("expected" in b and not isinstance(previous, dict))
+                            or (previous is None and "provider" not in values)):
+                        raise ProviderError("请确认要修改的服务商。", "Confirm which provider to edit.")
+                    return self._json(assistant.configure(values, expected=previous))
+                target = {k: b[k] for k in ("provider", "url", "model", "settings_revision") if k in b}
+                expected = target or None
                 if action == "key":
-                    return self._json(assistant.set_key(b.get("provider"), b.get("key")))
+                    return self._json(assistant.set_key(b.get("provider"), b.get("key"), url=b.get("url"),
+                                                        expected=target))
                 if action == "key/delete":
-                    return self._json(assistant.delete_key(b.get("provider")))
+                    return self._json(assistant.delete_key(target))
                 if action == "models":
-                    return self._json({"models": assistant.models()})
+                    return self._json({"models": assistant.models(expected=expected)})
                 if action == "test":
-                    return self._json(assistant.test())
+                    return self._json(assistant.test(expected=expected))
                 if action == "send":
-                    return self._json(assistant.send(b.get("text"), library=self._demo_library))
+                    return self._json(assistant.send(b.get("text"), library=self._demo_library, expected=expected))
                 if action == "stop":
                     return self._json(assistant.stop())
                 if action == "reset":
@@ -2319,6 +2354,13 @@ def make_handler(app: App):
                         return self._json({"error": "Invalid theme"}, 400)
                     from . import window_chrome
                     return self._json({"applied": window_chrome.apply(getattr(app, "window", None), b["dark"])})
+                if url.path == "/api/own-displays":
+                    players = b.get("players")
+                    if (not isinstance(players, list) or not 1 <= len(players) <= 256
+                            or any(not isinstance(s, str) or not re.fullmatch(r"[0-9]{17}", s) for s in players)):
+                        return self._json({"error": "invalid players"}, 400)
+                    displays = own_displays(app.prefs, players)
+                    return self._json({s: v for s, v in displays.items() if s == "pc" or s in players})
                 if url.path == "/api/player-look":
                     from .. import own_video, pro_settings
                     sid, name = str(b.get("steamid") or ""), str(b.get("name") or "")[:64]
@@ -2341,7 +2383,9 @@ def make_handler(app: App):
                             pictures[sid] = picture
                     if "url" in b or "picture" in b:
                         save_prefs(app.prefs)
-                    return self._json({"look": player_look(app.prefs, sid, name, refresh=bool(b.get("refresh"))),
+                    refresh = (b.get("refresh") is True and "picture" not in b
+                               and ("url" not in b or pro_settings.valid_url(choice)))
+                    return self._json({"look": player_look(app.prefs, sid, name, refresh=refresh),
                                        "prefs": app.prefs})
                 if url.path == "/api/auto-mm":
                     values = {k: b[k] for k in ("enabled", "mode", "steamid") if k in b}
@@ -2352,10 +2396,10 @@ def make_handler(app: App):
                         chosen = pick_folder(str(start if start and start.is_dir() else Path.home()))
                         if chosen:
                             values["folder"] = chosen
-                    if b.get("refresh"):
-                        app.auto.accounts(refresh=True)
                     try:
                         app.auto.configure(values)
+                        if b.get("refresh") is True:
+                            app.auto.accounts(refresh=True)
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
                     return self._json({"auto": app.auto.status(), "prefs": app.prefs})

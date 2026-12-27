@@ -24,7 +24,7 @@ def pending_files(tmp_path, monkeypatch, original_cfg=b"original job cfg"):
         cfg.write_bytes(original_cfg)
     settings_guard.backup(steam, csgo)
     user.write_bytes(b"recording settings")
-    cfg.write_bytes(b"temporary director script")
+    settings_guard.install_job_cfg(cfg, "temporary/director.js")
     return user, cfg
 
 

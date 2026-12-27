@@ -106,7 +106,7 @@ def test_lookups_are_cached_overridable_and_survive_being_offline(tmp_path, monk
     def found(url):
         calls.append(url)
         return fallen()
-    a = server.player_look(prefs, '765', 'FalleN', lookup=found)
+    a = server.player_look(prefs, '765', 'FalleN', refresh=True, lookup=found)
     assert a['state'] == 'found' and a['url'] == 'https://prosettings.net/players/fallen/'
     server.player_look(prefs, '765', 'FalleN', lookup=found)
     assert len(calls) == 1, 'cached for a week'
@@ -121,7 +121,7 @@ def test_lookups_are_cached_overridable_and_survive_being_offline(tmp_path, monk
     err = type('E', (Exception,), {'code': 404})
     def missing(url):
         raise err('not found')
-    c = server.player_look(prefs, '42', 'Nobody Here', lookup=missing)
+    c = server.player_look(prefs, '42', 'Nobody Here', refresh=True, lookup=missing)
     assert c['state'] == 'missing'
     item = {'kind': 'reel', 'reel': [{'steamid': '765', 'name': 'FalleN → Nobody Here', 'opponent': '42'},
                                       {'steamid': '765', 'name': 'FalleN → Nobody Here', 'opponent': '42'}]}

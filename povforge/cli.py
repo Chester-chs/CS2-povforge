@@ -262,17 +262,20 @@ def _cmd_self_update(args, cfg) -> None:
         return
     work = Path(tempfile.mkdtemp(prefix="povforge-update-"))
     plan = selfupdate.prepare(app, args.zip, args.current or __version__, work,
-                              lambda d, t: print(f"  {d >> 20}/{t >> 20} MB", flush=True))
+                              lambda d, t: print(f"  {d >> 20}/{t >> 20} MB", flush=True),
+                              manifest_sha256=args.manifest_sha256)
     print(f"To fetch: {plan['changed']}; to remove: {plan['removed']}", flush=True)
     code = selfupdate.apply(app, work, plan, Path(args.log or work.parent / "povforge-update.log"),
                             relaunch=False, wait=True)
     if code != 0:
         raise RuntimeError(f"applying the update failed (exit {code})")
-    z, _ = selfupdate.open_zip(args.zip)
-    want = json.loads(z.read("PovForge/" + selfupdate.MANIFEST))["files"]
-    got = selfupdate.make_manifest(app, "")["files"]
-    if got != want:
-        bad = [p for p in set(got) | set(want) if got.get(p) != want.get(p)][:5]
+    # Check the exact list verified during preparation, not another download.
+    if selfupdate.file_hash(app / selfupdate.MANIFEST) != plan["manifest_sha256"]:
+        raise RuntimeError("The installed manifest doesn't match the verified update.")
+    want = json.loads((app / selfupdate.MANIFEST).read_bytes())["files"]
+    bad = [p for p, info in want.items() if not (app / p).is_file() or selfupdate.file_hash(app / p) != info["sha256"]]
+    if bad:
+        bad = bad[:5]
         raise RuntimeError(f"after the update these files differ from the release: {bad}")
     print("Update applied; every file matches the release.")
 
@@ -588,6 +591,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("self-update", help="update an install from a release zip (or write a build's file list)")
     s.add_argument("--app", required=True, help="the PovForge folder")
     s.add_argument("--zip", help="PovForge-windows.zip (path or URL)")
+    s.add_argument("--manifest-sha256", default="", help="trusted SHA-256 of the release manifest (required for URLs)")
     s.add_argument("--current", help="the installed version (default: this one)")
     s.add_argument("--log", help="log file")
     s.add_argument("--manifest", action="store_true", help="only write manifest.json for the folder")

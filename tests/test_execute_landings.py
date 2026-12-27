@@ -29,7 +29,8 @@ def scene():
     ("flash", [-784, -1544, -46]), ("flash", [-585, -1516, -10]),
     ("fire", [99, -2025, -36]), ("fire", [99, -2025, -155]),
 ])
-def test_independent_camera_covers_verified_effect(kind, point):
+def test_independent_camera_covers_verified_effect(kind, point, monkeypatch):
+    monkeypatch.setattr(demo, "_parser", lambda _: pytest.fail("fixed cameras should not parse the demo"))
     d, plan, row = scene()
     row.update(kind=kind, target=point)
     (identity, take), = landing.landing_shots(d, plan, [row])
@@ -94,11 +95,125 @@ def test_generic_camera_samples_only_alive_players_near_the_effect(monkeypatch):
             landing.landing_shots(d, p, [dict(r, **ext)])
 
 
+def _generic_scene(monkeypatch, positions, events=None):
+    data, plan, row = scene()
+    data.map_name = "de_inferno"
+    data.rounds = [SimpleNamespace(number=6, freeze_end_tick=600)]
+    row.update(target=[2000, 300, 133], kind="flash")
+
+    def parse_ticks(fields, *, ticks):
+        return pd.DataFrame([dict(X=x, Y=y, Z=133, is_alive=True) for x, y in positions])
+
+    def parse_events(names):
+        if events is None:
+            raise RuntimeError("No smoke events in this demo.")
+        return {key: pd.DataFrame(values) for key, values in events.items()}
+
+    monkeypatch.setattr(demo, "_parser", lambda path: SimpleNamespace(
+        parse_ticks=parse_ticks, parse_events=parse_events))
+    return data, plan, row
+
+
+def _position(shot):
+    return tuple(shot["view"][k] for k in "xyz")
+
+
+def test_generic_view_prefers_a_lane_players_actually_crossed(monkeypatch):
+    d, plan, row = _generic_scene(monkeypatch, [(2325, 300), (2000, 655),
+                                               (2000, 390), (2000, 478), (2000, 567)])
+    # Nearest to the nominal distance is east. Only the north lane has samples along it.
+    (_, shot), = landing.landing_shots(d, plan, [row])
+    assert _position(shot) == (2000, 655, 197)
+
+
+def test_blocking_smokes_from_either_team_change_only_the_affected_cache_key(monkeypatch):
+    events = {
+        # The entity was reused. Its earlier expiry must not hide the new smoke.
+        "smokegrenade_detonate": [dict(entityid=1, tick=700, x=2160, y=300, z=133)],
+        "smokegrenade_expired": [dict(entityid=1, tick=620), dict(entityid=1, tick=850)],
+    }
+    d, plan, row = _generic_scene(monkeypatch, [(2325, 300), (2000, 655), (1630, 300)], events)
+    (_, north), = landing.landing_shots(d, plan, [row])
+    assert _position(north) == (2000, 655, 197)
+    # A second unselected smoke covers the camera itself.
+    events["smokegrenade_detonate"].append(dict(entityid=2, tick=800, x=2000, y=655, z=133))
+    (_, west), = landing.landing_shots(d, plan, [row])
+    assert _position(west) == (1630, 300, 197) and west["id"] != north["id"]
+    events["smokegrenade_detonate"].reverse()
+    assert landing.landing_shots(d, dict(plan, order="teach"), [dict(row, utility_name="new")]) == [
+        (row["id"], west)]
+    events["smokegrenade_expired"][-1]["tick"] = row["end_tick"]
+    (_, east), = landing.landing_shots(d, plan, [row])
+    assert _position(east) == (2325, 300, 197) and east["id"] != west["id"]
+
+
+@pytest.mark.parametrize("x,z,tick", [(2160, 133, 590), (2160, 133, 823), (2160, -200, 720),
+                                     (2500, 133, 720), (1800, 133, 720), (float("nan"), 133, 720)])
+def test_smoke_must_intersect_the_actual_view_segment_during_effect(monkeypatch, x, z, tick):
+    events = {"smokegrenade_detonate": [dict(entityid=7, tick=tick, x=x, y=300, z=z)]}
+    d, plan, row = _generic_scene(monkeypatch, [(2325, 300), (2000, 655)], events)
+    (_, shot), = landing.landing_shots(d, plan, [row])
+    assert _position(shot) == (2325, 300, 197)
+
+
+def test_missing_events_keep_confirmed_smokes_and_a_last_resort_camera(monkeypatch):
+    d, plan, row = _generic_scene(monkeypatch, [(2325, 300), (2000, 655)])
+    smoke = dict(row, id="smoke", kind="smoke", end_tick=721, target=[2160, 300, 133])
+    (_, shot), = landing.landing_shots(d, plan, [row, smoke])
+    assert _position(shot) == (2000, 655, 197)
+    d, plan, row = _generic_scene(monkeypatch, [(2325, 300)])
+    (_, shot), = landing.landing_shots(d, plan, [smoke, row])
+    assert _position(shot) == (2325, 300, 197)
+
+
+def test_fallback_without_a_parser_stays_inside_the_site_and_avoids_smoke(monkeypatch):
+    d, plan, row = _generic_scene(monkeypatch, [])
+    smoke = dict(row, id="smoke", kind="smoke", end_tick=721, target=[2000, 460, 133])
+
+    def missing(path):
+        raise OSError("Demo positions unavailable.")
+
+    monkeypatch.setattr(demo, "_parser", missing)
+    (_, shot), = landing.landing_shots(d, plan, [row, smoke])
+    assert hlae._validated_shots([shot]) == [shot]
+    assert 1600 <= shot["view"]["x"] <= 2400 and -116 <= shot["view"]["y"] <= 716
+    assert shot["view"]["y"] <= 300
+    d.map_name = "unknown"
+    assert landing.landing_shots(d, plan, [row]) == []
+
+
+def test_a_smoke_is_not_its_own_obstruction(monkeypatch):
+    d, plan, row = _generic_scene(monkeypatch, [])
+    row["kind"] = "smoke"
+    calls = []
+
+    def parse_ticks(fields, *, ticks):
+        return pd.DataFrame([dict(X=2390, Y=300, Z=133, is_alive=True),
+                             dict(X=1610, Y=300, Z=32, is_alive=True)])
+
+    def parse_events(names):
+        calls.append(names)
+        return {"smokegrenade_detonate": pd.DataFrame([
+            dict(entityid=1, tick=822, x=2000, y=300, z=133)])}
+
+    monkeypatch.setattr(demo, "_parser", lambda path: SimpleNamespace(
+        parse_ticks=parse_ticks, parse_events=parse_events))
+    flash = dict(row, id="later", end_tick=888, kind="flash")
+    plan["landings"].append(dict(throw_id="later", start_tick=866, end_tick=980))
+    shots = dict(landing.landing_shots(d, plan, [row, flash]))
+    assert len(calls) == 1
+    assert _position(shots[row["id"]]) == (2390, 300, 197)
+    # The later flash has no clear view. Prefer the shorter path through smoke.
+    assert _position(shots["later"]) == (1610, 300, 96)
+
+
 def test_no_game_for_disabled_or_quick_and_cache_is_partitioned(tmp_path, monkeypatch):
     cfg = Config(output_dir=tmp_path)
     d, plan, r = scene()
     monkeypatch.setattr(hlae, "record", lambda *a, **k: pytest.fail("unwanted launch"))
-    for p in (dict(plan, order="quick"), dict(plan, landings=[])):
+    monkeypatch.setattr(demo, "_parser", lambda _: pytest.fail("unwanted parser"))
+    d.map_name = "de_inferno"
+    for p in (dict(plan, order="quick"), dict(plan, landing=False), dict(plan, landings=[])):
         assert landing.capture_landings(cfg, d, p, [r], tmp_path, "a"*24, False) == {}
     with pytest.raises(ValueError):
         landing.capture_root(cfg, "../escape", 60)

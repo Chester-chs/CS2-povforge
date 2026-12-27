@@ -10,7 +10,7 @@ from povforge import auto_mm, cut_rules, fsutil, settings_guard
 from povforge.gui import server
 from povforge.gui.server import Queue
 from test_gui import FakeJob
-from test_gui_security import http_app  # noqa: F401  (fixture)
+from test_gui_security import http_app, session_token  # noqa: F401  (fixture)
 
 
 def leftovers(folder: Path) -> list[str]:
@@ -213,7 +213,10 @@ def test_other_programs_can_read_the_app_state(http_app, tmp_path, monkeypatch):
         status, body = request("/api/state")
         assert status == 200
         state = json.loads(body, object_pairs_hook=names)
-        assert state["version"] and list(state["own_displays"]) == known
+        assert state["version"] and state["own_displays"] is None
+        status, body = request("/api/own-displays", "POST", {"X-Povforge-Token": session_token(request)},
+                               json.dumps({"players": ["76561198000000001"]}))
+        assert status == 200 and list(json.loads(body, object_pairs_hook=names)) == known
 
 
 def test_failed_matchmaking_state_save_leaves_no_temporary_file(tmp_path, monkeypatch):

@@ -864,6 +864,7 @@ body .sheet, .popup-preview { border-radius: var(--popup-radius, 14px); }
 .chat-input { flex: 1; min-height: 46px; max-height: 160px; resize: none; padding: 11px 13px; border: 0; border-radius: 12px; background: var(--group); box-shadow: var(--shadow); font: 14px/1.5 var(--font); color: var(--label); outline: none; user-select: text; }
 .chat-input:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
 .chat-compose .btn { height: 46px; padding: 0 18px; }
+.chat-privacy, .assistant-settings .note-row small { overflow-wrap: anywhere; }
 .chat-privacy { margin: 6px 2px 0; font-size: 11.5px; color: var(--label-2); }
 .appearance-group { overflow: hidden; }
 .appearance-themes { padding: 20px; }

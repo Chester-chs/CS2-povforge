@@ -16,14 +16,14 @@ STAND_IN = r"""
 window.app = Alpine.$data(document.body); window.sent = []; window.toasts = [];
 app.toast = m => toasts.push(m);
 const copy = x => JSON.parse(JSON.stringify(x));
-window.fake = { version: 0, steps: [], info: { provider: 'deepseek', model: 'deepseek-flash', url: 'https://api.deepseek.com',
+window.fake = { version: 0, steps: [], info: { settings_revision: 7, provider: 'deepseek', model: 'deepseek-flash', url: 'https://api.deepseek.com',
   providers: [
     {id: 'deepseek', name: 'DeepSeek（深度求索）', url: 'https://api.deepseek.com', models: ['deepseek-flash', 'deepseek-v4-pro'],
      keys: 'https://platform.deepseek.com/api_keys', key: true, kind: 'openai', note: '', saved: ''},
     {id: 'claude', name: 'Anthropic Claude', url: 'https://api.anthropic.com', models: ['claude-opus-5-5'],
      keys: 'https://platform.claude.com/', key: true, kind: 'anthropic', note: '', saved: ''},
-    {id: 'ollama', name: '本地 Ollama（不联网）', url: 'http://127.0.0.1:11434/v1', models: [], keys: 'https://ollama.com/download',
-     key: false, kind: 'openai', note: '在本机运行，不需要 Key。', saved: ''}],
+    {id: 'ollama', name: 'Ollama', url: 'http://127.0.0.1:11434/v1', models: [], keys: 'https://ollama.com/download',
+     key: false, kind: 'openai', note: '', saved: ''}],
   chat: {id: '', busy: false, items: [], version: 0}}};
 const bump = () => { fake.info.chat.version = ++fake.version; };
 const real = app.post.bind(app);
@@ -31,11 +31,24 @@ app.post = async (url, body) => {
   sent.push([url, body]);
   const info = fake.info, chat = info.chat;
   if (url === '/api/assistant') return copy(info);
-  if (url === '/api/assistant/key') { info.providers.find(p => p.id === body.provider).saved = '••••' + body.key.slice(-4); return copy(info); }
+  if (url === '/api/assistant/key') {
+    if (body.url !== info.url || body.settings_revision !== info.settings_revision)
+      throw Error('Key is missing its address or revision');
+    info.settings_revision++;
+    info.providers.find(p => p.id === body.provider).saved = '••••' + body.key.slice(-4);
+    return copy(info);
+  }
   if (url === '/api/assistant/settings') {
-    if (body.provider) info.provider = body.provider;
+    if (['provider','url','model','settings_revision'].some(k => body.expected?.[k] !== info[k]))
+      throw Error('Settings must target the provider, address and model shown in this window');
+    info.settings_revision++;
+    if (body.provider) {
+      info.provider = body.provider;
+      info.url = info.providers.find(p => p.id === body.provider).url;
+    }
     if ('model' in body) info.model = body.model;
     if ('url' in body) info.url = body.url;
+    info.loopback = new URL(info.url).hostname === '127.0.0.1';
     return copy(info);
   }
   if (url === '/api/assistant/test') return {ok: true};
@@ -115,11 +128,28 @@ def test_the_chat_asks_for_setup_then_answers_and_waits_for_the_users_click(work
             page.evaluate("[...document.querySelectorAll('.assistant-settings .btn')].find(b => b.textContent === '测试').click()")
             assert page.wait_for("document.querySelector('.assistant-test').dataset.state === 'ok'", 5)
             assert page.evaluate("document.querySelector('.assistant-test').textContent") == '连接正常，可以开始提问。'
-            # Ollama needs no key: its key row goes away.
+            # No draft or fetched model from the previous provider should survive a change.
+            page.evaluate("app.assistantKeyDraft = 'unsaved-fixture'")
             page.evaluate("(s => { s.value = 'ollama'; s.dispatchEvent(new Event('change')); })(document.querySelector('#assistant-provider'))")
             assert page.wait_for("app.assistantInfo.provider === 'ollama' && !document.querySelector('.assistant-key-row').checkVisibility()", 5)
+            assert page.evaluate("app.assistantKeyDraft === '' && !app.assistantModelChoices.includes('deepseek-coder')")
+            assert '本机接口' in page.evaluate("app.assistantPrivacy")
+            page.evaluate("""window.mockPost = app.post;
+                window.oldInfo = JSON.parse(JSON.stringify(app.assistantInfo));
+                window.pendingInfo = new Promise(resolve => { window.resolveOld = () => resolve(window.oldInfo) });
+                app.post = (url, body) => url === '/api/assistant' ? window.pendingInfo : window.mockPost(url,body);
+                window.olderSettings = app.loadAssistant();
+            """)
+            page.evaluate("app.setAssistant({url:'https://mock.invalid/v1'})", await_promise=True)
+            page.evaluate("app.post = mockPost")
+            page.evaluate("window.resolveOld(); window.olderSettings", await_promise=True)
+            assert page.wait_for("app.assistantPrivacy.includes('远程接口 https://mock.invalid/v1')", 3)
+            assert '本机接口' not in page.evaluate("document.querySelector('.assistant-settings .note-row').textContent")
             page.evaluate("(s => { s.value = 'deepseek'; s.dispatchEvent(new Event('change')); })(document.querySelector('#assistant-provider'))")
             assert page.wait_for("app.assistantInfo.provider === 'deepseek'", 5)
+            page.evaluate("app.assistantKeyDraft = 'unsaved-draft'; fake.info.url = 'https://changed.invalid/v1'; app.loadAssistant()", await_promise=True)
+            assert page.evaluate("app.assistantKeyDraft === '' && app.assistantInfo.url === 'https://changed.invalid/v1'")
+            page.evaluate("fake.info.url = 'https://api.deepseek.com'; app.loadAssistant()", await_promise=True)
             shot('assistant-2-settings.png')
 
             # Back to the chat: Shift+Enter is a new line, Enter sends.
@@ -131,6 +161,9 @@ def test_the_chat_asks_for_setup_then_answers_and_waits_for_the_users_click(work
                              (document.querySelector('.chat-input'))""")
             assert page.evaluate("sent.some(s => s[0] === '/api/assistant/send')") is False
             page.evaluate("document.querySelector('.chat-input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))")
+            assert page.evaluate("['models','test','send'].every(k=>sent.some(([u,b])=>u==='/api/assistant/'+k && b.provider==='deepseek' && b.url==='https://api.deepseek.com'))")
+            assert page.evaluate("sent.find(([u])=>u==='/api/assistant/send')[1].settings_revision === fake.info.settings_revision")
+            assert page.evaluate("sent.find(([u])=>u==='/api/assistant/send')[1].model === fake.info.model")
             assert page.wait_for("document.querySelector('.chat-item-user .bubble')?.textContent === '我有哪些 mirage 的 demo？'", 5)
             assert page.evaluate("app.assistantText") == ''
             if not page.wait_for("document.querySelector('.chat-confirm')?.checkVisibility()", 8):

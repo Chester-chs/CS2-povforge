@@ -169,12 +169,13 @@ def test_settings_are_restored_exactly(tmp_path, monkeypatch):
     # what CS2 does during a recording
     (ucfg / "cs2_user_convars_0_slot0.vcfg").write_text('"cl_spec_stats" "0"')
     (ucfg / "cs2_video.txt").write_text('"setting.defaultres" "1920"')
-    (ucfg / "new_file.vcfg").write_text("created by cs2")
+    new = ucfg / "new_file.vcfg"
+    new.write_text("unknown writer")
     (csgo / "cfg" / "boot.vcfg").unlink()
-    assert g.restore() == 4
+    assert g.restore() == 3
     assert not g.pending()
     after = {f: f.read_bytes() for f in tmp_path.rglob("*") if f.is_file() and "state" not in f.parts}
-    assert after == before
+    assert after == {**before, new: b"unknown writer"}
 
 
 def test_unfinished_backup_is_restored_before_a_new_one(tmp_path, monkeypatch):
@@ -223,7 +224,7 @@ def test_registry_fallback_finds_valid_steam_account_root(tmp_path, monkeypatch)
     assert hlae._steam_dir() is None
 
 
-def test_first_created_cloud_cfg_is_cleaned_up(tmp_path, monkeypatch):
+def test_first_created_cloud_cfg_is_preserved(tmp_path, monkeypatch):
     from povforge import settings_guard as g
     monkeypatch.setenv("POVFORGE_STATE", str(tmp_path / "state"))
     steam, csgo, local = _fake_cs2_dirs(tmp_path)
@@ -232,9 +233,9 @@ def test_first_created_cloud_cfg_is_cleaned_up(tmp_path, monkeypatch):
     assert g.backup(steam, csgo) == 3
     remote.mkdir(parents=True)
     created = remote / "config.cfg"
-    created.write_text("game-generated config")
-    assert g.restore() == 1
-    assert not created.exists()
+    created.write_text("cloud-synced config")
+    assert g.restore() == 0
+    assert created.read_text() == "cloud-synced config"
     assert (local / "cs2_video.txt").read_text() == '"setting.defaultres" "2560"'
 
 

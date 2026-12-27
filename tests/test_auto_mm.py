@@ -90,7 +90,7 @@ def test_steam_accounts_unescapes_names_without_losing_later_users(tmp_path):
     assert auto_mm.steam_accounts(tmp_path) == [
         {'steamid': ME, 'name': 'Me\\', 'recent': True},
         {'steamid': '76561198000000009', 'name': 'Z "Ace" \\ // {队}\\"', 'recent': False},
-        {'steamid': '76561198000000002', 'name': 'a\\b', 'recent': False},
+        {'steamid': '76561198000000002', 'name': 'Steam · 0002', 'recent': False},
     ]
 
 

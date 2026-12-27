@@ -409,16 +409,18 @@ def _music(app, fx: dict, choice: str) -> dict:
     return fx
 
 
-def _song(app, choice: str) -> Path | None:
+def _song(app, choice: str, *, preview: bool = False) -> Path | None:
     """A song for add_lyrics: a file path, or a track of the music library by (part of) its name."""
     if not choice:
         return None
     path = Path(choice.strip().strip('"'))
-    if path.is_file():
+    if not preview and path.is_file():
         return path
     library = [m for m in app.prefs.get("music_library") or [] if isinstance(m, dict) and m.get("path")]
     found = [m for m in library if str(m.get("name", "")).casefold() == choice.casefold()]
     found = found or [m for m in library if choice.casefold() in str(m.get("name", "")).casefold()]
+    if preview:  # Do not probe a model-supplied path (even a network share) before approval.
+        return Path(found[0]["path"]) if len(found) == 1 else path
     if len(found) != 1 or not Path(found[0]["path"]).is_file():
         names = ", ".join(str(m.get("name", "")) for m in library) or "-"
         raise AgentError(f"找不到唯一的歌曲“{choice}”，请给出歌曲文件路径或曲库里的歌名。曲库：{names} / "
@@ -430,13 +432,29 @@ def _song(app, choice: str) -> Path | None:
 LYRIC_METHODS = ("auto", "online", "recognize")
 
 
-def add_lyrics(app, video: str, song: str = "", query: str = "", method: str = "auto",
-               translate: bool = True) -> dict:
+def lyric_query(app, song: str, query: str) -> str:
+    """Freeze the exact LRCLIB search text before showing the in-app confirmation."""
+    from ..lyric_video import guess_query
+    text = _text(query, "query", 200)
+    if not text:
+        music = _song(app, _text(song, "song"), preview=True)
+        text = guess_query(str(music).replace("\\", "/").rsplit("/", 1)[-1])[:200].strip() if music else ""
+    if not text or any(c in text for c in "\\\r\n") or text.startswith("/") or text[1:3] == ":/":
+        raise AgentError("请填写歌手和歌名作为查询词 / Enter an artist and song title as the query")
+    return text
+
+
+def add_lyrics(app, video: str, song: str = "", query: str = "", method: str = "recognize",
+               translate: bool = False) -> dict:
     """Put timed lyrics on a copy of a finished video, in the background: povforge_status follows
     it. The lyrics themselves never come back here, so they never reach the model."""
     from .. import lyric_asr, lyric_video
     if method not in LYRIC_METHODS:
         raise AgentError(f"method 只能是 {list(LYRIC_METHODS)} / method must be one of {list(LYRIC_METHODS)}")
+    # Old clients may still pass the former default explicitly. Never infer consent to a
+    # search from "auto", a file name, or a query. Translation has its own independent opt-in.
+    method = "online" if method == "online" else "recognize"
+    translate = _flag(translate, "translate")
     path = Path(video.strip().strip('"')) if video else None
     if path is None or not path.is_file() or path.suffix.lower() not in lyric_video.VIDEO_EXT:
         raise AgentError("找不到这个视频，请用 list_videos 给出的路径 / The video was not found; use a path "
@@ -446,14 +464,15 @@ def add_lyrics(app, video: str, song: str = "", query: str = "", method: str = "
                          "add lyrics after it, so the recording keeps the PC's power")
     music = _song(app, song)
     if method == "online" and music is None:
-        raise AgentError("在线歌词需要歌曲文件来对齐时间，请给出 song，或用 auto / Online lyrics need the "
-                         "song (its file or library name) to line them up; give song, or use auto")
+        raise AgentError("在线歌词需要歌曲文件来对齐时间，请给出 song，或用 recognize / Online lyrics need the "
+                         "song (its file or library name) to line them up; give song, or use recognize")
+    query = lyric_query(app, str(music), query) if method == "online" else ""
     job = lyric_video.JOBS.start("video", path.name, lambda progress: lyric_video.add_to_video(
         path, song=music, query=query, method=method, translate=translate, progress=progress, install=True))
     answer = {"started": True, "job": job, "video": path.name,
               "note": "Runs in the background and makes a new file beside the video; povforge_status "
                       "shows its progress and the new file. The lyrics are not shown here."}
-    if not lyric_asr.ready() and (method == "recognize" or music is None):
+    if method == "recognize" and not lyric_asr.ready():
         answer["downloading_mb"] = lyric_asr.DOWNLOAD_MB
     return answer
 
@@ -635,10 +654,9 @@ def call(app, name: str, args: dict, *, library) -> dict:
                         _text(a.get("music"), "music"), _flag(a.get("sample"), "sample"),
                         _switch(a.get("skip_quiet"), "skip_quiet"))
     if name == "add_lyrics":
-        translate = a.get("translate")
         return add_lyrics(app, _text(a.get("video"), "video"), _text(a.get("song"), "song"),
-                          _text(a.get("query"), "query", 200), _text(a.get("method"), "method", 20) or "auto",
-                          True if translate is None else _flag(translate, "translate"))
+                          _text(a.get("query"), "query", 200), _text(a.get("method"), "method", 20) or "recognize",
+                          _flag(a.get("translate"), "translate"))
     if name == "start":
         return start(app)
     if name == "pause":

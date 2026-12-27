@@ -32,6 +32,7 @@ class FakeProvider:
         self.style = style          # "openai" or "anthropic" event format
         self.requests: list[dict] = []
         self.script: list[tuple] = []
+        self.redirect = ""
         self.models = {"object": "list", "data": [{"id": "deepseek-flash", "object": "model"},
                                                   {"id": "deepseek-v4-pro", "object": "model"}]}
         self.release = threading.Event()
@@ -44,6 +45,8 @@ class FakeProvider:
             def _reply(self, code, obj):
                 data = json.dumps(obj).encode()
                 self.send_response(code)
+                if code == 307:
+                    self.send_header("Location", fake.redirect)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -51,12 +54,14 @@ class FakeProvider:
 
             def do_GET(self):
                 fake.requests.append({"method": "GET", "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}})
-                self._reply(200, fake.models)
+                self._reply(307 if fake.redirect else 200, fake.models)
 
             def do_POST(self):
                 size = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(size) or b"{}")
                 fake.requests.append({"method": "POST", "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
+                if fake.redirect:
+                    return self._reply(307, {})
                 kind, *rest = fake.script.pop(0) if fake.script else ("status", 500, {"error": "no script"})
                 if kind == "status":
                     return self._reply(*rest)
@@ -183,13 +188,14 @@ def chat(agent, tmp_path):  # noqa: F811
 
 @windows
 def test_a_key_is_encrypted_and_never_given_back(chat):
-    info, raw = chat.page("/api/assistant/key", {"provider": "deepseek", "key": f"  {KEY}  "})
+    url = providers.get("deepseek")["url"]
+    info, raw = chat.page("/api/assistant/key", {"provider": "deepseek", "url": url, "key": f"  {KEY}  "})
     assert KEY not in raw
     deepseek = next(p for p in info["providers"] if p["id"] == "deepseek")
     assert deepseek["saved"] == "••••WXYZ"
     stored = (chat.agent.state / keys.FILE).read_text(encoding="utf-8")
     assert KEY not in stored and "WXYZ" not in stored
-    assert chat.app.assistant.keys.get("deepseek") == KEY
+    assert chat.app.assistant.keys.get("deepseek", url) == KEY
     _, everything = chat.page("/api/assistant")
     conn = http.client.HTTPConnection("127.0.0.1", chat.agent.port, timeout=10)
     conn.request("GET", "/api/state")
@@ -198,11 +204,11 @@ def test_a_key_is_encrypted_and_never_given_back(chat):
     assert KEY not in everything and KEY not in state
     assert not any(KEY in s for s in chat.saved)
     # Not a key: refused, and nothing is written.
-    _, refused = chat.page("/api/assistant/key", {"provider": "deepseek", "key": "two words"}, expect=400)
+    _, refused = chat.page("/api/assistant/key", {"provider": "deepseek", "url": url, "key": "two words"}, expect=400)
     assert "API Key" in refused
-    info, _ = chat.page("/api/assistant/key/delete", {"provider": "deepseek"})
+    info, _ = chat.page("/api/assistant/key/delete", {"provider": "deepseek", "url": url})
     assert next(p for p in info["providers"] if p["id"] == "deepseek")["saved"] == ""
-    assert chat.app.assistant.keys.get("deepseek") is None
+    assert chat.app.assistant.keys.get("deepseek", url) is None
 
 
 def test_every_provider_is_listed_by_company_with_its_own_address():
@@ -256,7 +262,7 @@ def test_saved_chat_settings_are_checked_when_read(tmp_path, monkeypatch):
 @windows
 def test_a_question_runs_the_tools_and_the_answer_streams_in(chat):
     fake = chat.provider()
-    chat.page("/api/assistant/key", {"provider": "deepseek", "key": KEY})
+    chat.page("/api/assistant/key", {"provider": "deepseek", "url": fake.url, "key": KEY})
     signature = {"extra_content": {"google": {"thought_signature": "c2lnbmF0dXJl"}}}
     fake.script = [
         ("sse", [chunk({"role": "assistant", "reasoning_content": "用户要 mirage。"}),
@@ -293,7 +299,7 @@ def test_a_question_runs_the_tools_and_the_answer_streams_in(chat):
 @windows
 def test_starting_a_recording_waits_for_the_users_click(chat):
     fake = chat.provider()
-    chat.page("/api/assistant/key", {"provider": "deepseek", "key": KEY})
+    chat.page("/api/assistant/key", {"provider": "deepseek", "url": fake.url, "key": KEY})
     add = {"demo": chat.agent.mirage, "player": "NiKo", "sample": True}
     fake.script = [
         ("sse", [*tool_chunks("call_add", "add_match_recording", add, 0), *tool_chunks("call_go", "start_queue", {}, 1),
@@ -320,7 +326,7 @@ def test_starting_a_recording_waits_for_the_users_click(chat):
 @windows
 def test_stop_ends_a_reply_that_is_still_arriving(chat):
     fake = chat.provider()
-    chat.page("/api/assistant/key", {"provider": "deepseek", "key": KEY})
+    chat.page("/api/assistant/key", {"provider": "deepseek", "url": fake.url, "key": KEY})
     fake.script = [("sse", [chunk({"role": "assistant", "content": "我先看看"})], True)]      # then silence
     chat.page("/api/assistant/send", {"text": "慢慢说"})
     chat.wait(lambda s: any(i["kind"] == "assistant" and i["text"] == "我先看看" for i in s["items"]))
@@ -339,7 +345,7 @@ def test_stop_ends_a_reply_that_is_still_arriving(chat):
 @windows
 def test_a_refused_key_is_said_plainly_without_the_key(chat):
     fake = chat.provider()
-    chat.page("/api/assistant/key", {"provider": "deepseek", "key": KEY})
+    chat.page("/api/assistant/key", {"provider": "deepseek", "url": fake.url, "key": KEY})
     fake.script = [("status", 401, {"error": {"message": f"Incorrect API key provided: {KEY}", "type": "auth"}})]
     chat.page("/api/assistant/send", {"text": "你好"})
     snap = chat.wait(lambda s: not s["busy"])
@@ -348,7 +354,7 @@ def test_a_refused_key_is_said_plainly_without_the_key(chat):
     assert KEY not in json.dumps(snap)
     # A new key goes with the next message, in the same conversation.
     fresh = "sk-fresh-0123456789abcdefABCD"
-    chat.page("/api/assistant/key", {"provider": "deepseek", "key": fresh})
+    chat.page("/api/assistant/key", {"provider": "deepseek", "url": fake.url, "key": fresh})
     fake.script = [text_reply("好了")]
     chat.page("/api/assistant/send", {"text": "再试一次"})
     snap = chat.wait(lambda s: not s["busy"])
@@ -363,18 +369,18 @@ def test_the_settings_page_can_test_and_list_models(chat):
     fake = chat.provider()
     _, raw = chat.page("/api/assistant/test", expect=400)
     assert "API Key" in raw                     # no key yet
-    chat.page("/api/assistant/key", {"provider": "deepseek", "key": KEY})
+    chat.page("/api/assistant/key", {"provider": "deepseek", "url": fake.url, "key": KEY})
     fake.script = [text_reply("pong")]
     assert chat.page("/api/assistant/test")[0] == {"ok": True}
     assert chat.page("/api/assistant/models")[0] == {"models": ["deepseek-flash", "deepseek-v4-pro"]}
-    info, _ = chat.page("/api/assistant/settings", {"model": "deepseek-v4-pro"})
+    info, _ = chat.page("/api/assistant/settings", {"provider": "deepseek", "model": "deepseek-v4-pro"})
     assert info["model"] == "deepseek-v4-pro" and info["url"] == fake.url
-    chat.page("/api/assistant/settings", {"url": "http://evil.example.com/v1"}, expect=400)
+    chat.page("/api/assistant/settings", {"provider": "deepseek", "url": "http://evil.example.com/v1"}, expect=400)
     # Changing the model starts a new conversation; what was said stays on screen.
     fake.script = [text_reply("一"), text_reply("二")]
     chat.page("/api/assistant/send", {"text": "第一句"})
     chat.wait(lambda s: not s["busy"])
-    chat.page("/api/assistant/settings", {"model": "deepseek-flash"})
+    chat.page("/api/assistant/settings", {"provider": "deepseek", "model": "deepseek-flash"})
     chat.page("/api/assistant/send", {"text": "第二句"})
     snap = chat.wait(lambda s: not s["busy"])
     assert "deepseek-flash" in snap["items"][2]["zh"]
@@ -384,7 +390,7 @@ def test_the_settings_page_can_test_and_list_models(chat):
 @windows
 def test_claude_runs_tools_through_anthropics_own_api(chat):
     fake = chat.provider("anthropic", "claude")
-    chat.page("/api/assistant/key", {"provider": "claude", "key": KEY})
+    chat.page("/api/assistant/key", {"provider": "claude", "url": fake.url, "key": KEY})
     fake.script = [
         ("sse", [message_start(),
                  *block(0, {"type": "thinking", "thinking": "", "signature": ""},

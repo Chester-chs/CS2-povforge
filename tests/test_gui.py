@@ -340,6 +340,7 @@ def test_updater_prefers_the_incremental_update_and_falls_back(monkeypatch):
     up = updater.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
     up.check()
     up.info["zip"] = updater.DOWNLOADS + "v9.9.9/PovForge-windows.zip"
+    up.info["manifest_sha256"] = "a" * 64
     monkeypatch.setattr(selfupdate, "prepare", lambda *a, **k: {"version": "9.9.9", "changed": ["PovForge.exe"],
                                                                 "removed": [], "bytes": 5 << 20})
     up.install()
@@ -353,6 +354,7 @@ def test_updater_prefers_the_incremental_update_and_falls_back(monkeypatch):
     up2 = updater.Updater("0.8.4", busy=lambda: False, quit_app=lambda: quit_.append(1))
     up2.check()
     up2.info["zip"] = updater.DOWNLOADS + "v9.9.9/PovForge-windows.zip"
+    up2.info["manifest_sha256"] = "a" * 64
     up2.install()
     _wait(up2, ("installing", "error"), also=lambda: bool(quit_))
     assert ran and not applied                                   # fell back to the full installer

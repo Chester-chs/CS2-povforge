@@ -99,7 +99,7 @@ def test_online_lyrics_are_moved_to_where_the_song_plays(tmp_path, monkeypatch):
     monkeypatch.setattr(lyric_video, "find_online", online)
     monkeypatch.setattr(lyric_video, "align", lambda s, v, ffmpeg="ffmpeg": -0.4)
     monkeypatch.setattr(lyric_asr, "recognize", lambda *a, **k: pytest.fail("found online, no recognition"))
-    result = lyric_video.add_to_video(clip, song=song, translate=False, ffmpeg=FFMPEG)
+    result = lyric_video.add_to_video(clip, song=song, method="online", translate=False, ffmpeg=FFMPEG)
     assert asked["query"] == "Simon & Garfunkel - The Sound of Silence"
     assert result["source"] == "online" and result["song_starts_at_s"] == -0.4
 
@@ -148,7 +148,8 @@ def test_the_tool_starts_a_background_job_and_checks_its_arguments(tmp_path, mon
     answer = service.call(app, "add_lyrics", {"video": str(clip), "song": "turnin"}, library=None)
     assert answer["started"] and answer["video"] == "clip.mp4" and "lyrics" not in answer
     wait(lyric_video.JOBS, answer["job"])
-    assert calls[0][1]["song"] == song and calls[0][1]["install"] is True and calls[0][1]["method"] == "auto"
+    assert calls[0][1]["song"] == song and calls[0][1]["install"] is True
+    assert calls[0][1]["method"] == "recognize" and calls[0][1]["translate"] is False
     for args, words in (({"video": str(tmp_path / "nope.mp4")}, "list_videos"),
                         ({"video": str(clip), "method": "guess"}, "method"),
                         ({"video": str(clip), "method": "online"}, "song"),
@@ -158,6 +159,45 @@ def test_the_tool_starts_a_background_job_and_checks_its_arguments(tmp_path, mon
     app.job.busy = True                     # the recording keeps the PC to itself
     with pytest.raises(service.AgentError, match="recording"):
         service.call(app, "add_lyrics", {"video": str(clip)}, library=None)
+
+
+def test_agent_jobs_contact_only_the_individually_requested_lyric_services(tmp_path, monkeypatch):
+    from povforge.gui import lyric_tools
+
+    clip, song = tmp_path / "clip.mp4", tmp_path / "Artist - Track.wav"
+    clip.touch()
+    song.touch()
+    app = SimpleNamespace(prefs={}, job=SimpleNamespace(busy=False, snapshot=lambda: {}))
+    calls = []
+    text = "[00:01.00]A test line\n[00:02.00]"
+
+    def request(endpoint, params):
+        calls.append((endpoint, params))
+        if endpoint == lyric_tools._SEARCH:
+            return [{"syncedLyrics": text, "duration": 5}]
+        return {"responseStatus": 200, "responseData": {"translatedText": "测试行"}}
+
+    monkeypatch.setattr(lyric_tools, "_get", request)
+    monkeypatch.setattr(lyric_asr, "ready", lambda: True)
+    monkeypatch.setattr(lyric_asr, "recognize", lambda *a, **kw: {"lrc": text, "language": "en"})
+    monkeypatch.setattr(lyric_video, "JOBS", lyric_video.Jobs())
+    monkeypatch.setattr(lyric_video, "_render", lambda *a: 1)
+    monkeypatch.setattr(lyric_video, "probe_seconds", lambda *a: 5)
+    monkeypatch.setattr(lyric_video, "align", lambda *a: 0.0)
+    assert lyric_video.add_to_video(clip, song=song)["source"] == "recognized"
+    assert not calls
+    search = (lyric_tools._SEARCH, {"artist_name": "Artist", "track_name": "Track"})
+    translate = (lyric_tools._TRANSLATE, {"langpair": "en|zh-CN", "q": "A test line"})
+    for options, expected in [
+        ({}, []), ({"method": "auto", "query": "do not send"}, []), ({"translate": True}, [translate]),
+        ({"method": "online"}, [search]), ({"method": "online", "translate": True}, [search, translate]),
+    ]:
+        calls.clear()
+        args = {"video": str(clip), "song": str(song), **options}
+        task = service.call(app, "add_lyrics", args, library=None)
+        result = wait(lyric_video.JOBS, task["job"])
+        assert result["state"] == "done", result["error"]
+        assert calls == expected
 
 
 def test_one_video_at_a_time_and_names_are_never_shared(tmp_path):
@@ -182,5 +222,14 @@ def test_the_chat_asks_before_adding_lyrics(monkeypatch):
                                                                 "song": "D:\\配乐\\Silence.flac"}))
     assert "NiKo 集锦.mp4" in ask["zh"] and "C:/V" in ask["zh"] and "Silence.flac" in ask["zh"]
     assert "557 MB" in ask["zh"] and "557 MB" in ask["en"] and "C:/V" in ask["en"]
+    assert "不在线搜词" in ask["zh"] and "No lyrics go to a translation service" in ask["en"]
+    online = engine._question(app, engine.Call("2", "add_lyrics", {"video": "clip.mp4", "method": "online",
+                                                                  "query": "Artist - Song", "translate": True}))
+    for question in online.values():
+        assert "LRCLIB" in question and "Artist - Song" in question and "MyMemory" in question
+        assert "MB" not in question
+    translated = engine._question(app, engine.Call("3", "add_lyrics", {"video": "clip.mp4", "translate": True}))
+    for question in translated.values():
+        assert "LRCLIB" not in question and "MyMemory" in question and "557 MB" in question
     monkeypatch.setattr(lyric_asr, "ready", lambda: True)
     assert "MB" not in engine._question(app, engine.Call("1", "add_lyrics", {"video": "a.mp4"}))["zh"]
