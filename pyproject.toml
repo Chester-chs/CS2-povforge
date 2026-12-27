@@ -42,7 +42,7 @@ version = { attr = "povforge.__version__" }
 include = ["povforge*"]
 
 [tool.setuptools.package-data]
-povforge = ["director.js", "player_profiles.json", "gui/static/*", "gui/static/vendor/*"]
+povforge = ["director.js", "landing_director.js", "player_profiles.json", "gui/static/*", "gui/static/vendor/*"]
 
 # Checked on every push and pull request (.github/workflows/ci.yml). Only rules that point
 # at real mistakes: syntax errors, undefined names, unused imports and variables.

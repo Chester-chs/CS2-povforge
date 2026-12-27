@@ -118,6 +118,42 @@ def _inset(image, tile, detail):
     image.paste(patch, (left, top))
 
 
+def landing_card(size, row, index, en):
+    image = Image.new("RGBA", size)
+    label = row["utility_name_en" if en else "utility_name"]
+    _badge(ImageDraw.Draw(image), (0, 0, *size),
+           dict(player=row["player"], number=f"{index:02}", kind=row["kind"],
+                label=label, time="Landing" if en else "落点"), en=en)
+    return image
+
+
+def _sequence(draw, tile, timeline, frame, en):
+    """One shared timing strip below the first badge, above the keys."""
+    x, y, w, h = tile
+    size = max(8, round(21 * min(w / 960, h / 540)))
+    pad = max(3, round(.5 * size))
+    left, top = x + round(.025 * w), y + round(.63 * h)
+    current = max((t for t in timeline if t <= frame), default=None)
+    upcoming = min((t for t in timeline if t > frame), default=None)
+    for tick, title in ((current, "Last" if en else "已投"), (upcoming, "Next" if en else "下一投")):
+        if tick is None:
+            continue
+        rows = timeline[tick]
+        numbers = "·".join(r["number"] for r in rows)
+        timing = rows[0]["time"]
+        if rows[-1]["time"] != timing:  # Distinct ticks can share a frame at low FPS.
+            timing = timing.removesuffix(" s") + "–" + rows[-1]["time"].removeprefix("+")
+        value = f"{title}  {numbers}   {timing}"
+        length = font(size, True).getlength(value)
+        width = min(round(.43 * w), round(length) + pad * 2)
+        color = _ACCENTS.get(rows[0]["kind"], "#A5F3D5") if len(rows) == 1 else "#FFFFFF"
+        draw.rectangle((left, top, left + width, top + size + pad * 2), fill=(6, 15, 23, 220))
+        draw.rectangle((left, top, left + width, top + max(1, pad // 5)), fill=color)
+        available = max(1, width - pad * 2 + 1)
+        _text(draw, (left + pad, top + pad + size / 2), value, size * min(1, available / length), available, color)
+        left += width + pad // 2
+
+
 def _events(throws, plan, players, split, fps, rate, details, en):
     groups = {sid: [] for sid in players}
     pulse = max(1, round(fps * .65))
@@ -155,9 +191,13 @@ def captions(folder: Path, size, tiles, plan, throws, players, cuts, split, tota
     """Supply only the changing states. The actual POV streams always run in real time."""
     groups = _events(throws, plan, players, split, fps, rate, details, en)
     changes = {0, split, total, *(c.live for c in cuts)}
+    timeline = {}
     for rows in groups.values():
         for row in rows:
             changes.update(row[k] for k in ("at", "off", "zoom", "until") if k in row)
+            timeline.setdefault(row["at"], []).append(row)
+    for rows in timeline.values():
+        rows.sort(key=lambda r: r["number"])
     rewind = (plan["split_tick"] - plan["entry_tick"]) / rate
     catch_up = split + round(rewind * fps)
     flash = plan.get("flash_tick")
@@ -186,6 +226,7 @@ def captions(folder: Path, size, tiles, plan, throws, players, cuts, split, tota
                     zoom = next((r for r in rows if r.get("zoom", split) <= frame < r.get("until", 0)), None)
                     if zoom:
                         _inset(image, tile, zoom["patch"])
+            _sequence(draw, tiles[0], timeline, frame, en)
         else:
             label = entry
             if frame < catch_up:

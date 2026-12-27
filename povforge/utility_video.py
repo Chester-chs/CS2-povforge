@@ -80,10 +80,10 @@ def zoom_area(size, game=None, fit="pad"):
     return 8 * wide, 8 * high, 20 * wide, 20 * high
 
 
-def _magnify(filters, cmd, folder, index, size, game, fit, cues, hold):
+def _magnify(filters, cmd, folder, index, size, area, cues, hold):
     """Sample the paused frame itself. No substitute reticle or graphics over the aim point."""
     w, h = size
-    cw, ch, zw, zh = zoom_area(size, game, fit)
+    cw, ch, zw, zh = area
     x, y = (w - zw) // 2, (h - zh) // 2
     enabled = "+".join(f"between(n,{c.aim + i * hold},{c.aim + (i + 1) * hold - 1})"
                        for i, c in enumerate(cues))
@@ -141,7 +141,8 @@ def input_corrections(rows):
     return presses, intervals
 
 
-def _piece(cfg, folder, clip, start, stop, origin, rate, rows, keys, *, capture_fit=None, hold_aim=True):
+def _piece(cfg, folder, clip, start, stop, origin, rate, rows, keys, *, capture_fit=None, hold_aim=True,
+           choose_zoom=None):
     """Render one uninterrupted source interval with a static overlay per throw."""
     from .reel import _game_look
 
@@ -199,8 +200,12 @@ def _piece(cfg, folder, clip, start, stop, origin, rate, rows, keys, *, capture_
         picture, next_input = "keyed", 2
 
     if cues:
+        area = zoom_area((w, h), game, fit)
+        if choose_zoom is not None:
+            cue, = cues  # Execute lessons each show one reviewed throw.
+            area = choose_zoom(first + cue.source_aim, area)
         filters.append(f"[{picture}]null[paused]")
-        _magnify(filters, cmd, folder, next_input, (w, h), game, fit, cues, hold)
+        _magnify(filters, cmd, folder, next_input, (w, h), area, cues, hold)
         next_input += 1
         picture = "focused"
     starts = [c.start + hold * sum(p.aim < c.start for p in cues) for c in captions] + [total]
@@ -208,7 +213,14 @@ def _piece(cfg, folder, clip, start, stop, origin, rate, rows, keys, *, capture_
         card = render_card((w, h), cue.row, english=s.chapter_lang == "en", game=game, fit=fit)
         box = card.getbbox()
         path = folder / f"label_{next_input}.png"
-        card.crop(box).save(path)
+        patch = card.crop(box)
+        if choose_zoom is not None and cues:
+            # Long custom names in a pillarboxed lesson must clear the inset.
+            available = (w - area[2]) // 2 - box[0] - max(2, round(.01 * w))
+            if 0 < available < patch.width:
+                patch = patch.resize((available, max(1, round(patch.height * available / patch.width))),
+                                     Image.Resampling.LANCZOS)
+        patch.save(path)
         cmd.extend(["-i", str(path)])
         tag = f"label{next_input}"
         filters.append(f"[{picture}][{next_input}:v]overlay=x={box[0]}:y={box[1]}:"

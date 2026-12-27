@@ -47,7 +47,7 @@ def load_spec(path: Path) -> tuple[str, list[ReelItem]]:
                       commentary_start=i.get("commentary_start"), commentary_end=i.get("commentary_end"),
                       end_round=i.get("end_round"),
                       throw_id=i.get("throw_id", ""), revision=i.get("revision", ""),
-                      execute_id=i.get("execute_id", ""), entry=i.get("entry", ""))
+                      execute_id=i.get("execute_id", ""), entry=i.get("entry", ""), edit=i.get("edit"))
              for i in data.get("items", [])]
     if not items:
         raise ValueError("The highlight reel has no rounds.")

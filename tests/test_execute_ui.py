@@ -65,6 +65,51 @@ async function test() {
   const stale=app.startExecute();
   app.execute.entry='d';release(true);await stale;
   assert.strictEqual(submitted.length,1,'entry changed during preflight');
+  app.reviewExecute(false);
+  const previews=[];
+  app.post=(url,body)=>{
+    assert.strictEqual(url,'/api/execute/preview');
+    return new Promise((resolve,reject)=>previews.push({resolve,reject,body}));
+  };
+  const first=app.toggleExecute(['t1'],false);
+  assert.ok(!app.executeReady());
+  app.reviewExecute(true);
+  assert.ok(!app.execute.review);
+  const second=app.toggleExecute(['t2'],false);
+  await second;
+  assert.ok(!app.executeReady() && previews.length===1,'only one thrower left');
+  const third=app.toggleExecute(['t1'],true);
+  const chosen=['t0','t1','t3'];
+  previews[1].resolve({plan:{...plan,entry:'b',players:plan.players.slice(1),throw_ids:chosen,order:'teach',landing:false},
+    throws:rows.filter(r=>chosen.includes(r.id))});
+  await third;
+  previews[0].reject(Error('obsolete'));
+  await first;
+  assert.ok(app.executeReady() && app.execute.entry==='b' && app.execute.entryChanged && !app.execute.previewError);
+  assert.deepStrictEqual(Array.from(app.execute.selected.throw_ids),chosen);
+  app.reviewExecute(true);
+  const edited=app.startExecute();
+  app.execute.names.t0='new'; release(true); await edited;
+  assert.strictEqual(submitted.length,1,'label changed during preflight');
+  app.reviewExecute(false);
+  const obsolete=app.previewExecute();
+  app.selectExecute(null);app.selectExecute(app.visibleExecutes()[0]);
+  previews[2].resolve({plan:{...plan,throw_ids:chosen},throws:rows});
+  await obsolete;
+  assert.strictEqual(app.execute.selected.throws.length,4,'returning to the same group starts a fresh edit');
+  // Restoring a player cannot keep a stale snapshot after editing individual throws.
+  app.previewExecute=()=>{};
+  app.execute.ids=['t0','t1','t2'];
+  const player=app.executePeople().find(p=>p.steamid==='a');
+  app.toggleExecutePlayer(player);app.toggleExecutePlayer(player);
+  app.toggleExecute(['t3'],true);app.toggleExecute(['t0'],false);app.toggleExecute(['t3'],false);
+  app.toggleExecutePlayer(player);
+  assert.deepStrictEqual(Array.from(app.execute.ids),['t1','t2','t3']);
+  app.execute.order='quick';
+  assert.match(app.executeTitle(), /Quick cut$/);
+  app.execute.order='watch';app.execute.landing=true;
+  assert.match(app.executeTitle(), /Action first · Landing shots$/);
+
 }
 test().then(()=>console.log('ok')).catch(e=>{console.error(e);process.exitCode=1});
 """
@@ -232,5 +277,97 @@ def test_executes_are_independent_single_selections_with_entry_review(workspace_
             page.evaluate("q('button[data-mode=utility]').click()")
             assert page.wait_for("q('.utility-row input')?.checked && app.utility.revision==='independent'", 3)
             assert page.evaluate("errors") == []
+        finally:
+            page.close()
+
+
+@pytest.mark.skipif(cdp.find_browser() is None, reason='Chromium required')
+def test_execute_editor_modes_candidates_and_preview(workspace_site):
+    url, state = workspace_site
+    state['prefs'].update(execute_keyboard=False)
+    with cdp.Browser(size=(1250, 940)) as browser:
+        page = browser.page()
+        try:
+            page.call('Page.enable')
+            page.call('Page.navigate', url=url)
+            assert page.wait_for("window.Alpine && Alpine.$data(document.body).booted && "
+                                 "document.querySelectorAll('.demo-card').length===5", 30)
+            page.evaluate("""
+              window.app=Alpine.$data(document.body); window.q=s=>document.querySelector(s);
+              window.errors=[];window.addEventListener('error',e=>errors.push(e.message));
+              window.stages=()=>[...document.querySelectorAll('[data-stage]')].map(el=>el.dataset.stage).join(',');
+              window.ready=()=>!q('.utility-review').disabled;
+              window.rename=value=>{
+                const input=q('[data-throw=s] .text-input'); input.value=value;
+                input.dispatchEvent(new Event('input',{bubbles:true}));
+              };
+              const post=app.post.bind(app), rows=[
+                {id:'s',player:'Alice',steamid:'a',kind:'smoke',tick:110,utility_name:'匪口烟'},
+                {id:'f',player:'Bob',steamid:'b',kind:'flash',tick:110},
+                {id:'h',player:'Carol',steamid:'c',kind:'he',tick:112},
+                {id:'m',player:'Alice',steamid:'a',kind:'fire',tick:125}];
+              const base={id:'one',round:6,site:'A',entry:'c',start_tick:100,split_tick:150,entry_tick:150,
+                flash_tick:150,throw_ids:['s','f','m'],candidate_ids:['s','f','h','m'],tutorial_seconds:12,
+                players:[{steamid:'c',player:'Carol',end_tick:210},{steamid:'b',player:'Bob',end_tick:190}]};
+              window.submissions=[];window.failPreview=false;
+              app.post=async (url,body)=>{
+                if(url==='/api/execute/analyze')return {revision:'r6',map:'de_ancient',tickrate:10,throws:rows,executes:[base]};
+                if(url==='/api/execute/preview'){
+                  if(failPreview)throw Error('Invalid cut');
+                  window.lastPreview=body;
+                  const {ids,landing,names,order}=body.edit;
+                  const selected=rows.filter(r=>ids.includes(r.id)).map(r=>({...r,utility_name:names[r.id] || r.utility_name}));
+                  return {plan:{...base,throw_ids:ids,order,entry:body.entry,landing,
+                    tutorial_seconds:order==='quick'?0:4*ids.length,landing_seconds:landing?ids.length:0,
+                    landings:landing?ids.map(throw_id=>({throw_id})):[]},throws:selected};
+                }
+                if(url==='/api/queue/add-execute'){submissions.push(body);return {...app.job,queue:app.queue}}
+                return post(url,body);
+              };
+              q('button[data-mode=execute]').click();
+            """)
+            assert page.wait_for("q('#execute-demo:enabled')", 5)
+            page.evaluate("app.pickUtility(app.demos[0].path,'execute')")
+            assert page.wait_for("q('.execute-choice')", 5)
+            page.evaluate("q('.execute-choice').click()")
+            assert page.wait_for("stages()==='tutorial,split,push' && !q('.execute-landing input').checked", 4)
+            page.evaluate("q('[data-order=watch]').click();q('.execute-landing input').click()")
+            assert page.wait_for("ready() && stages()==='split,push,tutorial' && app.executeTimes().total===26", 4)
+            assert page.wait_for("q('[data-stage=tutorial]').innerText.includes('3/3')", 3), page.evaluate('errors')
+            page.evaluate("q('[data-order=quick]').click()")
+            assert page.wait_for("ready() && stages()==='split,push' && app.executeTimes().total===11 && "
+                                 "q('.execute-landing input:disabled') && !lastPreview.edit.landing", 4)
+            page.evaluate("q('.execute-editor summary').click();q('[data-thrower=a]').click()")
+            assert page.wait_for("!ready() && app.execute.ids.join(',')==='f'", 4)
+            page.evaluate("q('[data-thrower=a]').click();q('[data-throw=h] input').click()")
+            assert page.wait_for("ready() && q('.execute-cues').innerText.includes('几乎同时')", 4)
+            assert '同时出手' in page.evaluate("q('.execute-cues').innerText")
+            assert page.evaluate("document.querySelectorAll('.execute-panels li').length") == 3
+            page.evaluate("failPreview=true;q('[data-throw=m] input').click()")
+            assert page.wait_for("!ready() && q('.execute-options').innerText.includes('Invalid cut')", 4)
+            page.evaluate("failPreview=false;q('.execute-options .utility-message button').click()")
+            assert page.wait_for("ready() && lastPreview.edit.ids.join(',')==='s,f,h'", 4)
+            page.evaluate("q('[data-thrower=a]').click();q('[data-thrower=a]').click()")
+            assert page.wait_for("ready() && lastPreview.edit.ids.join(',')==='s,f,h'", 4)
+            page.evaluate("rename(' <b>甜甜圈</b> ')")
+            assert page.wait_for("ready() && q('.execute-cues').innerText.includes('<b>甜甜圈</b>')", 4)
+            page.evaluate("q('[data-throw=s] button').click()")
+            assert page.wait_for("ready() && !lastPreview.edit.names.s && q('.execute-cues').innerText.includes('遗迹匪口烟')", 4)
+            page.evaluate("rename('甜甜圈'); app.lang='en'")
+            page.call('Emulation.setDeviceMetricsOverride', width=390, height=844, deviceScaleFactor=1, mobile=False)
+            assert page.wait_for("ready() && lastPreview.edit.names.s==='甜甜圈' && "
+                                 "q('.execute-cues').innerText.includes('Nearly together')", 4)
+            assert page.evaluate("""[...document.querySelectorAll('.execute-options, .execute-candidate, .execute-cues li, .content')]
+                .every(el=>el.scrollWidth<=el.clientWidth+1)""")
+            page.evaluate("q('#execute-entry').value='b';q('#execute-entry').dispatchEvent(new Event('change',{bubbles:true}))")
+            assert page.wait_for("ready() && lastPreview.entry==='b' && app.executeTimes().total===9", 4)
+            page.evaluate("q('.utility-review').click()")
+            assert page.wait_for("q('.utility-record').checkVisibility() && !q('.execute-editor').checkVisibility()", 4)
+            page.evaluate("q('.utility-record').click()")
+            assert page.wait_for("submissions.length===1", 5), page.evaluate("[app.execute.submitError,errors]")
+            assert page.evaluate("submissions[0].edit") == {
+                'order': 'quick', 'landing': False, 'ids': ['s', 'f', 'h'], 'names': {'s': '甜甜圈'}}
+            assert page.evaluate("submissions[0].entry==='b' && submissions[0].revision==='r6'")
+            assert page.evaluate('errors') == []
         finally:
             page.close()

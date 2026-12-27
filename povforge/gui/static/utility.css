@@ -87,6 +87,24 @@
 .execute-choice + .execute-choice, .execute-timeline li + li { border-top: 1px solid var(--separator); }
 .execute-preview .group-title { flex-wrap: wrap; margin: 22px 0 8px; }
 .execute-preview h2 { font-size: 17px; }
+.execute-options { margin-bottom: 12px; padding: 14px 16px; font-size: 14px; overflow-wrap: anywhere; }
+.execute-options .utility-kinds > small { flex: 1 1 290px; text-align: end; }
+.execute-landing, .execute-candidate label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.execute-landing { margin-top: 12px; }
+.execute-options [type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.execute-editor { margin-top: 12px; border-top: 1px solid var(--separator); }
+.execute-editor summary { padding-top: 12px; cursor: pointer; color: var(--accent-press); font-weight: 600; }
+.execute-editor .utility-kinds { margin: 12px 0; }
+.execute-editor .btn { max-width: 100%; height: auto; min-height: 32px; white-space: normal; }
+.execute-editor .btn[aria-pressed=mixed] { box-shadow: inset 0 0 0 1px var(--accent); }
+.execute-candidate {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 32%) auto;
+  align-items: center; gap: 8px; padding: 6px 0; font-size: 13px;
+}
+.execute-candidate + .execute-candidate { border-top: 1px solid var(--separator); }
+.execute-candidate label { cursor: pointer; }
+.execute-candidate:has([type=checkbox]:not(:checked)) label { color: var(--label-2); }
+.execute-candidate button:disabled { opacity: .5; text-decoration: none; }
 .execute-stages > section { padding: 14px 16px; overflow-wrap: anywhere; }
 .execute-stages > section + section { border-top: 1px solid var(--separator); }
 .execute-stages h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
@@ -113,6 +131,24 @@
 .execute-panels.execute-five { grid-template-columns: repeat(6, minmax(0,1fr)); grid-template-rows: 3fr 2fr; }
 .execute-panels.execute-five li { grid-column: span 2; align-content: center; }
 .execute-panels.execute-five li:nth-of-type(-n+2) { grid-column: span 3; }
+.execute-cues { margin: 8px 0 12px; padding: 0; list-style: none; font-size: 13px; }
+.execute-cues li {
+  display: grid; grid-template-columns: 74px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 160px);
+  align-items: center; gap: 4px 12px; padding: 5px 0;
+}
+.execute-cues li + li { border-top: 1px solid var(--separator); }
+.execute-cues li:is([data-cue=entry],[data-cue=effect]) b { grid-column: 3 / -1; }
+.execute-cues small { font-size: 12px; font-weight: 600; color: var(--accent-press); }
+.execute-track {
+  position: relative; margin: 0 6px; height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--kind, var(--accent)) var(--position), var(--separator) var(--position));
+}
+.execute-track::after {
+  content: ""; position: absolute; left: var(--position); top: 50%; transform: translate(-50%,-50%);
+  width: 10px; height: 10px; border-radius: 50%; background: var(--kind, var(--accent));
+}
+.execute-cues li[data-cue=entry] .execute-track::after { border-radius: 2px; }
+.execute-cues li[data-cue=effect] .execute-track::after { border-radius: 1px; transform: translate(-50%,-50%) rotate(45deg); }
 .execute-cut { padding: 8px 12px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: 13px; }
 .execute-entry { margin-top: 10px; }
 .execute-entry .select { flex: 1 1 170px; max-width: 300px; }
@@ -131,6 +167,12 @@
   .execute-timeline li { grid-template-columns: 66px minmax(0,1fr) minmax(0,1.4fr); gap: 4px 8px; font-size: 13px; }
   .execute-timeline small { grid-column: 2 / -1; }
   .execute-stages > section { padding: 12px; }
+  .execute-options { padding: 12px; }
+  .execute-options .utility-kinds > small { text-align: start; }
+  .execute-candidate { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
+  .execute-candidate label { grid-column: 1 / -1; }
+  .execute-cues li { grid-template-columns: 68px minmax(0, 1fr); gap: 4px 6px; }
+  .execute-cues li b, .execute-cues li small, .execute-cues li:is([data-cue=entry],[data-cue=effect]) b { grid-column: 2; }
   .execute-stages h3 { font-size: 14px; }
   .execute .key-option { flex-wrap: wrap; }
   .execute .key-option .row-main { flex-basis: 100%; }

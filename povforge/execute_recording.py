@@ -12,28 +12,32 @@ from .media import bounded_fps
 from .model import Plan
 
 
-def selection(path, result, identity, entry):
-    """Persist identities only. All timing and participants come from the demo."""
-    plan = next((p for p in result.get("executes", []) if p["id"] == identity), None)
-    if not plan or not isinstance(entry, str):
-        raise ValueError("请先选择爆弹配合。 Select an execute first.")
-    choices = {p["steamid"]: p["player"] for p in plan["players"]}
-    if entry not in choices:
-        raise ValueError("请选择该配合的突破手。 Choose an eligible entry player.")
-    throws = utility.selected_rows(result["throws"], plan["throw_ids"])
+def _participants(plan, throws):
     names = {row["steamid"]: row["player"] for row in throws}
-    if not 2 <= len(names) <= 5 or any(r["team"] != "T" or r["round"] != plan["round"] for r in throws):
-        raise ValueError("Invalid execute participants.")
-    names[entry] = choices[entry]
+    names[plan["entry"]] = plan["entry_name"]
+    return names
+
+
+def selection(path, result, identity, entry, edit=None):
+    """Persist confirmed identities and edits only. Never accept client timing."""
+    from .execute_edit import preview, validate
+
+    reviewed = preview(result, identity, entry, {} if edit is None else edit, strict=True)
+    plan = reviewed["plan"]
+    names = _participants(plan, reviewed["throws"])
+    fields = {}
+    if edit:
+        fields["edit"] = dict(validate(edit), ids=plan["throw_ids"])
     return plan, [{"demo": str(path), "mode": "execute", "steamid": sid, "name": name,
                    "round": plan["round"], "execute_id": identity, "entry": entry,
-                   "revision": result["revision"]} for sid, name in names.items()]
+                   "revision": result["revision"], **fields} for sid, name in names.items()]
 
 
 def _resolve(cfg, items):
+    from .execute_edit import preview
     from .execute_plan import analyze, choose_entry
 
-    if (not items or any(it.mode != "execute" for it in items)
+    if (not items or any(it.mode != "execute" or it.edit != items[0].edit for it in items)
             or len({(it.demo, it.revision, it.execute_id, it.entry, it.round) for it in items}) != 1):
         raise ValueError("Select one execute per video.")
     item = items[0]
@@ -45,12 +49,13 @@ def _resolve(cfg, items):
     if not groups:
         raise ValueError("这组爆弹配合已失效，请重新分析 Demo 并核对出手清单。 "
                          "This execute has changed. Analyze the demo again and review the throws.")
-    result = {"revision": item.revision, "throws": rows, "executes": groups}
-    plan, expected = selection(path, result, item.execute_id, item.entry)
-    if (item.round != plan["round"] or sorted(x.steamid for x in items) != sorted(x["steamid"] for x in expected)
+    result = {"tickrate": data.tickrate, "throws": rows, "executes": groups}
+    reviewed = preview(result, item.execute_id, item.entry, item.edit or {}, strict=True)
+    plan, throws = reviewed["plan"], reviewed["throws"]
+    if (item.round != plan["round"] or sorted(x.steamid for x in items) != sorted(_participants(plan, throws))
             or item.revision != utility.revision(path)):
         raise ValueError("The execute no longer matches the confirmed selection.")
-    return data, choose_entry(data, plan, item.entry), utility.selected_rows(rows, plan["throw_ids"])
+    return data, choose_entry(data, plan, item.entry), throws
 
 
 def capture_plan(data, plan, throws):
@@ -164,14 +169,21 @@ def run_execute(cfg, title, items, placeholder=False):
         capture = _capture_config(cfg, plan, throws, data.tickrate)
         if capture.record.fps != cfg.record.fps:
             reel._log(f"保留短暂瞄点 / Lineup capture {capture.record.fps} FPS → {cfg.record.fps} FPS")
-        takes = _record(capture, data, shots, deaths, work, items[0].revision[:24], placeholder)
+        key = items[0].revision[:24]
+        takes = _record(capture, data, shots, deaths, work, key, placeholder)
+        options = {}
+        if plan.get("landings"):
+            from .execute_landings import capture_landings
+            # A second recording session must not mix two versions of a match.
+            utility.verify_source(items[0])
+            options["landings"] = capture_landings(cfg, data, plan, throws, work, key, placeholder)
+            utility.verify_source(items[0])
         made = work / "execute.mp4"
-        stages = render(cfg, made, work, plan, throws, takes, data.tickrate, tracks=keys)
+        stages = render(cfg, made, work, plan, throws, takes, data.tickrate, tracks=keys, **options)
         with reel._reel_destination(final, root) as staged:
             made.replace(staged)
             meta = {"round": plan["round"], "map": data.map_name, "source": data.path.name}
-            # The split and entry must move by the actual duration of the lessons,
-            # including only the holds for which an aim frame was available.
+            # Index only the stages and holds that survived rendering, in playback order.
             markers, durations = [], []
             for stage in stages:
                 event = {**meta, "kind": "replay" if stage["kind"] == "entry" else "round", "at": 0.}

@@ -7,7 +7,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from povforge import execute_panels, execute_video
+from povforge import execute_panels, execute_render_zoom, execute_video, utility_video
 from povforge.config import Config
 from povforge.overlay.reel_keys import KeyTrack
 
@@ -251,3 +251,89 @@ def test_whole_teaching_movie_holds_zoom_then_plays_both_live_clocks(tmp_path, r
     for start, hz in ((158, 800), (178, 1000)):
         spectrum = abs(np.fft.rfft(pcm[start*2400:(start+10)*2400]))
         assert 2 * spectrum.argmax() == hz
+
+
+@pytest.mark.parametrize("order", ["teach", "watch", "quick"])
+def test_landing_camera_and_audio_follow_the_selected_order(tmp_path, recordings, order, capsys, monkeypatch):
+    cfg, plan, throws = _inputs(2, "3")
+    cfg.overlay.execute_keyboard = True
+    plan.update(order=order, tutorials=[], landings=[])
+    insets = []
+    draw_inset = execute_panels._inset
+
+    def inspect_inset(image, tile, detail):
+        insets.append(np.asarray(detail))
+        draw_inset(image, tile, detail)
+
+    monkeypatch.setattr(execute_panels, "_inset", inspect_inset)
+    for row, sid, tick in zip(throws, ("0", "2"), (140, 155), strict=True):
+        row.update(steamid=sid, id="t" + sid, tick=tick, utility_name="跳台烟", utility_name_en="Stairs smoke",
+                   instruction="左键", instruction_en="LMB",
+                   motion=dict(known=True, start_tick=100, aim_tick=115, aligned_tick=115, release_tick=tick-5,
+                               mouse_presses=[[100, tick-5, "FIRE"]]))
+        plan["tutorials"].append(dict(steamid=sid, throw_id=row["id"], start_tick=100, end_tick=180,
+                                      hold_seconds=3 if sid == "0" else 0))
+        plan["landings"].append(dict(throw_id=row["id"], start_tick=160, end_tick=210))
+    # The landing camera starts on its own clock, 30 ticks after its original recording.
+    path, origin, fit, _ = recordings["4"]
+    out = tmp_path / "combined.mp4"
+    stages = execute_video.render(cfg, out, tmp_path, plan, throws, recordings, 100,
+                                  landings={"t0": (path, origin + 30, fit, None)})
+    live = [("split", 20), ("entry", 16)]
+    lessons = [("tutorial", 76), ("landing", 10), ("tutorial", 16)]
+    expected = {"quick": live, "teach": lessons + live, "watch": live + lessons}[order]
+    assert [(s["kind"], s["frames"]) for s in stages] == expected
+    frames = _frames(out)
+    assert len(frames) == sum(count for _, count in expected)
+    log = capsys.readouterr().out
+    if order == "quick":
+        assert not insets
+        assert "Landing" not in log and "Lineup" not in log
+        assert frames[6, 180, (160, 480)].min() > 230
+        assert frames[7, 180, 160, 1] < 20
+        return
+    # The red 4:3 source is free of overlaid name fragments, even at the left edge.
+    assert insets and all(pixels[:, :, 1:].max() < 24 for pixels in insets)
+    assert "incomplete landing 2" in log
+    landing, = (s for s in stages if s["kind"] == "landing")
+    assert landing["throw_id"] == "t0" and landing["player"] == throws[0]["player"]
+    start = 76 if order == "teach" else 112
+    assert frames[start, 180, 320].min() > 225
+    assert frames[start + 1, 180, 320, (0, 2)].min() > 225
+    assert frames[start + 1, 180, 320, 1] < 24
+    assert frames[start + 10, 180, 320, 0] < 24
+    pcm = np.frombuffer(subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(out),
+                        "-vn", "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]), dtype="<f4")
+    spectrum = abs(np.fft.rfft(pcm[start*2400:(start+10)*2400]))
+    assert 2 * spectrum.argmax() == 1200
+
+
+def test_aim_context_excludes_the_crosshair_and_keeps_an_ordinary_lineup_at_2_5x():
+    preview = np.full((270, 480, 3), [72, 127, 189], dtype=np.uint8)
+    preview[131:139, 239:241] = (2, 245, 0)
+    preview[134:136, 236:244] = (2, 245, 0)
+    preview[173:, :] = (198, 171, 140)  # wall just beyond the usual 2.5× inset
+    size = 960, 540
+    default = utility_video.zoom_area(size)
+    cw, ch, zw, zh = execute_render_zoom._area(preview, size, default)
+    assert 1 < zw / cw < 2.5 and 1 < zh / ch < 2.5
+    assert ch / 4 > 173 - 135 + 5
+    preview[:, 258:] = (191, 170, 139)
+    assert execute_render_zoom._area(preview, size, default) == default
+
+
+@pytest.mark.parametrize("en", [True, False])
+def test_shared_timing_groups_one_output_frame_without_losing_actual_offsets(monkeypatch, en):
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGBA", (960, 540))
+    timeline = {6: [dict(number="01", time="+0.30 s", kind="flash"),
+                    dict(number="02", time="+0.31 s", kind="fire")],
+                8: [dict(number="03", time="+0.40 s", kind="flash")]}
+    labels = []
+    monkeypatch.setattr(execute_panels, "_text", lambda d, p, value, *args: labels.append(value))
+    execute_panels._sequence(ImageDraw.Draw(image), (0, 0, 960, 540), timeline, 6, en)
+    assert labels == [("Last" if en else "已投") + "  01·02   +0.30–0.31 s",
+                      ("Next" if en else "下一投") + "  03   +0.40 s"]
+    _, top, _, bottom = image.getbbox()
+    assert 540 * .61 < top < bottom < 540 * .75

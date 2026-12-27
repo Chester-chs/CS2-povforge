@@ -193,7 +193,8 @@ def test_mirage_a_eight_throws_four_players_including_rapid_second_smoke(monkeyp
     assert lessons[0]["end_tick"] == lessons[1]["start_tick"] < 195
     assert plan["tutorial_seconds"] == pytest.approx(sum(
         (part["end_tick"] - part["start_tick"]) / 10 + 3 for part in lessons))
-    assert execute_plan.analyze(data, rows, identity=plan["id"])[1] == plans
+    assert plan["candidate_ids"] == [other[0]["id"], *plan["throw_ids"]]
+    assert execute_plan.analyze(data, [*rows, *other], identity=plan["id"])[1] == plans
 
 
 def test_preview_and_recording_share_next_lineup_boundary_even_in_another_group(monkeypatch):

@@ -8,6 +8,7 @@ from math import hypot, isfinite
 
 from . import demo
 from .execute_locations import destination as _destination
+from .utility import KINDS
 from .utility_locations import bombsite
 
 
@@ -48,6 +49,15 @@ def _identity(throws, site, number):
     return prefix + hashlib.sha256(identities.encode("utf-8")).hexdigest()[:32]
 
 
+def _window(first, last, anchor, freeze, rate):
+    split = max(anchor, last + max(1, round(0.25 * rate)))
+    # Cut on the effect, or replay from just before it if a later release
+    # would otherwise be hidden by the cut to the entry player.
+    entry = anchor if split == anchor else max(freeze, anchor - round(0.4 * rate))
+    return dict(start_tick=max(freeze, first - round(4 * rate)), split_tick=split,
+                entry_tick=entry, anchor_tick=anchor)
+
+
 def _plan(group, site, r, rate, flash=None):
     # One tile per thrower, but a separate cue for *every* throw.
     if not 2 <= len({row["steamid"] for row in group}) <= 5:
@@ -57,20 +67,14 @@ def _plan(group, site, r, rate, flash=None):
         flash = max((row for row in throws if row["kind"] == "flash"),
                     key=lambda row: row["end_tick"], default=None)
     anchor = flash["end_tick"] if flash else max(row["end_tick"] for row in throws)
-    first, last = throws[0]["tick"], throws[-1]["tick"]
-    split_tick = max(anchor, last + max(1, round(0.25 * rate)))
-    # Cut directly on the flash unless another throw would be hidden. Only
-    # that case needs an overlapping replay from the entry player's POV.
-    entry_tick = anchor if split_tick == anchor else max(r.freeze_end_tick, anchor - round(0.4 * rate))
-    if split_tick >= r.end_tick:
+    window = _window(throws[0]["tick"], throws[-1]["tick"], anchor, r.freeze_end_tick, rate)
+    if window["split_tick"] >= r.end_tick:
         return None
     return {
         "id": _identity(throws, site, r.number),
         "round": r.number, "team": "T", "site": site,
         "throw_ids": [row["id"] for row in throws],
-        "flash_tick": anchor if flash else None, "anchor_tick": anchor,
-        "start_tick": max(r.freeze_end_tick, first - round(4 * rate)),
-        "split_tick": split_tick, "entry_tick": entry_tick,
+        "flash_tick": anchor if flash else None, **window,
     }
 
 
@@ -92,8 +96,7 @@ def choose_entry(data: demo.DemoData, plan: dict, entry: str) -> dict:
     return dict(plan, entry=entry, entry_name=player["player"], end_tick=end)
 
 
-def _tracks(parser, data, plans):
-    """Sample only the brief windows around potential entries in one parser pass."""
+def _sample_ticks(data, plans):
     rate = data.tickrate
     ticks = set()
     for plan in plans:
@@ -101,6 +104,11 @@ def _tracks(parser, data, plans):
         ticks.update(range(max(0, anchor - round(2 * rate)), min(data.last_tick, anchor + round(4 * rate)) + 1,
                            max(1, round(rate / 8))))
         ticks.update((anchor, plan["entry_tick"]))
+    return ticks
+
+
+def _tracks(parser, data, ticks):
+    """Sample only the brief windows around potential entries in one parser pass."""
     frame = parser.parse_ticks(["X", "Y", "Z", "team_num", "is_alive"], ticks=sorted(ticks))
     tracks = defaultdict(list)
     for p in frame.itertuples(index=False):
@@ -180,15 +188,39 @@ def _entries(data, plan, tracks, names, kills, contacts):
     return sorted(ranked)
 
 
+def _review(data, plan, current, nearby, tracks, names, kills, contacts):
+    """Cache entry choices, not whole tracks. Every edit has only two possible
+    cuts per observed effect. The 4s lead always contains the 2s entry lookback.
+    """
+    freeze = current.freeze_end_tick
+    stop = min(current.end_tick, data.last_tick)
+    options = {}
+    for anchor in {r["end_tick"] for r in nearby if r.get("end_tick") is not None}:
+        if not freeze <= anchor < stop:
+            continue
+        for cut in {anchor, max(freeze, anchor - round(.4 * data.tickrate))}:
+            view = dict(plan, start_tick=freeze, anchor_tick=anchor, entry_tick=cut)
+            ranked = _entries(data, view, tracks, names, kills, contacts)
+            if ranked:
+                options[f"{anchor}/{cut}"] = dict(timing=list(ranked[0][1]),
+                                                  players=[p for _, _, p in ranked])
+    return dict(freeze=freeze, stop=stop, options=options)
+
+
 def find_executes(data: demo.DemoData, rows: list[dict]) -> list[dict]:
     """Prefer confirmed flashes, and require an observed attacker inside the site."""
     rounds = {r.number: r for r in data.rounds}
     by_site = defaultdict(list)
+    by_round = defaultdict(list)
     for row in rows:
         r = rounds.get(row["round"])
-        if (not r or row["team"] != "T" or row["kind"] not in {"smoke", "fire", "he", "flash"}
-                or row.get("end_tick") is None
-                or not r.freeze_end_tick <= row["tick"] <= row["end_tick"] < r.end_tick):
+        if (not r or row["team"] != "T" or row["kind"] not in KINDS
+                or not r.freeze_end_tick <= row["tick"] < min(r.end_tick, data.last_tick)):
+            continue
+        # Keep the confirmed release even if its destination could not be
+        # classified. Only confirmed effects can anchor an automatic plan.
+        by_round[r.number].append(row)
+        if row.get("end_tick") is None or not row["tick"] <= row["end_tick"] < r.end_tick:
             continue
         site = _destination(data.map_name, row)
         if site:
@@ -207,19 +239,37 @@ def find_executes(data: demo.DemoData, rows: list[dict]) -> list[dict]:
     if not candidates:
         return []
     parser = demo._parser(data.path)
-    tracks = _tracks(parser, data, (plan for variants in candidates.values() for plan in variants))
+    original = _sample_ticks(data, (p for variants in candidates.values() for p in variants))
+    by_id = {r["id"]: r for r in rows}
+    nearby = {}
+    margin = round(12 * data.tickrate)
+    for key, variants in candidates.items():
+        plan = variants[0]
+        ids = plan["throw_ids"]
+        lo, hi = by_id[ids[0]]["tick"] - margin, by_id[ids[-1]]["tick"] + margin
+        nearby[key] = sorted((r for r in by_round[plan["round"]] if lo <= r["tick"] <= hi),
+                             key=lambda r: (r["tick"], r["id"]))
+    effects = {r["end_tick"] for group in nearby.values() for r in group if r.get("end_tick") is not None}
+    extra = _sample_ticks(data, (dict(anchor_tick=t, entry_tick=max(0, t - round(.4 * data.tickrate)))
+                                 for t in effects))
+    tracks = _tracks(parser, data, original | extra)
+    # Additional samples for editing must not affect the automatic v1.3 picks.
+    baseline = {sid: [p for p in samples if p[0] in original] for sid, samples in tracks.items()}
     kills, contacts = _gunfights(parser, data.deaths)
     names = {p.steamid: p.name for p in data.players}
     result = []
     for variants in candidates.values():
         options = []
         for plan in variants:
-            ranked = _entries(data, plan, tracks, names, kills, contacts)
+            ranked = _entries(data, plan, baseline, names, kills, contacts)
             if ranked:
                 plan["players"] = [player for _, _, player in ranked]
                 options.append((ranked[0][1], plan))
         if options:
             _, plan = min(options, key=lambda option: option[0])
+            group = nearby[plan["id"]]
+            plan["candidate_ids"] = [r["id"] for r in group]
+            plan["_review"] = _review(data, plan, rounds[plan["round"]], group, tracks, names, kills, contacts)
             result.append(choose_entry(data, plan, plan["players"][0]["steamid"]))
     return sorted(result, key=lambda p: (p["flash_tick"] is None, p["round"], p["start_tick"],
                                          -len(p["throw_ids"]), p["id"]))
@@ -233,9 +283,8 @@ def _lessons(data, plan, by_id, prior, following):
     current = next(r for r in data.rounds if r.number == plan["round"])
     freeze = current.freeze_end_tick
     stop = min(current.end_tick, data.last_tick)
-    lessons = []
-    split_start = plan["start_tick"]
-    for identity in plan["throw_ids"]:
+    lessons = {}
+    for identity in plan.get("candidate_ids", plan["throw_ids"]):
         row = by_id[identity]
         sid, tick, motion = row["steamid"], row["tick"], row["motion"]
         death = min((d.tick for d in data.deaths if d.victim_steamid == sid
@@ -249,13 +298,27 @@ def _lessons(data, plan, by_id, prior, following):
         if identity in following:
             end = min(end, following[identity])
         if not start <= tick < end:
-            return None
+            continue
         aimed = (start <= motion["aim_tick"] < tick and motion.get("known") and motion.get("aim_verified")
                  and motion["aligned_tick"] < min(motion["release_tick"], motion.get("jump_tick") or tick))
-        if aimed:
-            split_start = min(split_start, max(freeze, motion["aim_tick"] - round(rate * .15)))
-        lessons.append({"throw_id": identity, "steamid": sid, "start_tick": start, "end_tick": end,
-                        "hold_seconds": HOLD_SECONDS if aimed else 0})
+        lessons[identity] = {"throw_id": identity, "steamid": sid, "start_tick": start, "end_tick": end,
+                             "hold_seconds": HOLD_SECONDS if aimed else 0}
+    if set(plan["throw_ids"]) - lessons.keys():
+        return None
+    review = dict(plan.get("_review", {}), freeze=freeze, stop=stop, lessons=lessons)
+    plan = dict(plan, _review=review, candidate_ids=list(lessons), order="teach", landing=False,
+                landing_seconds=0, landings=[])
+    return _tutorials(plan, [by_id[key] for key in plan["throw_ids"]], review, rate)
+
+
+def _tutorials(plan, throws, review, rate):
+    split_start = plan["start_tick"]
+    lessons = []
+    for row in throws:
+        lesson = review["lessons"][row["id"]]
+        if lesson["hold_seconds"]:
+            split_start = min(split_start, max(review["freeze"], row["motion"]["aim_tick"] - round(rate * .15)))
+        lessons.append(lesson)
     duration = sum((v["end_tick"] - v["start_tick"]) / rate + v["hold_seconds"] for v in lessons)
     return dict(plan, start_tick=split_start, tutorials=lessons, tutorial_seconds=round(duration, 4))
 
@@ -272,7 +335,7 @@ def analyze(data, raw, bindings=None, *, identity=None):
         # Its aim still bounds the preceding lesson, just as in the full preview.
         rounds = {p["round"] for p in plans}
         candidates = [p for p in candidates if p["round"] in rounds]
-    wanted = {key for plan in candidates for key in plan["throw_ids"]}
+    wanted = {key for plan in candidates for key in plan.get("candidate_ids", plan["throw_ids"])}
     lessons = utility.teaching_rows(data, [r for r in rows if r["id"] in wanted], bindings)
     by_id = {r["id"]: r for r in execute_locations.enrich(data.map_name, lessons)}
     ordered = [by_id.get(r["id"], r) for r in rows]

@@ -165,6 +165,7 @@ class ReelItem:
     revision: str = field(default="", kw_only=True)
     execute_id: str = field(default="", kw_only=True)
     entry: str = field(default="", kw_only=True)
+    edit: dict | None = field(default=None, kw_only=True, hash=False)
 
     def __post_init__(self):
         if self.end_round is not None and (self.mode != "kills" or type(self.end_round) is not int
@@ -221,8 +222,11 @@ class ReelItem:
             raise ValueError("Unexpected utility selection.")
         if self.mode == "execute" and self.throw_id:
             raise ValueError("Unexpected utility selection.")
-        if self.mode != "execute" and (self.entry or self.execute_id):
+        if self.mode != "execute" and (self.entry or self.execute_id or self.edit is not None):
             raise ValueError("Unexpected execute selection.")
+        if self.edit is not None:
+            from .execute_edit import validate
+            object.__setattr__(self, "edit", validate(self.edit))
         if self.round < 1 or not self.steamid or not self.demo:
             raise ValueError("Choose a demo, player and valid round.")
         if self.mode == "duel" and (not self.opponent or self.opponent == self.steamid):

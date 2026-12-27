@@ -1339,57 +1339,132 @@
           <template x-if="execute.selected">
             <section class="execute-preview">
               <div class="group-title with-control">
-                <h2 x-text="executeLabel(execute.selected) + ' · ' + executeCounts(execute.selected)"></h2>
+                <h2 x-text="executeLabel(execute.selected) + ' · ' + t('executeThrows',{players:utilityPlayers(executeChoices()).length,n:execute.ids.length})"></h2>
                 <small x-text="t('executeAudio')"></small>
               </div>
-              <div class="group workspace-sheet execute-stages">
-                <section>
-                  <h3><span>1</span><b x-text="t('executeTutorial')"></b><small class="num" x-text="executeDuration('tutorial')"></small></h3>
-                  <p class="hint" x-text="t('executeHelp')"></p>
-                  <small class="execute-clock" x-text="t('executeClock')"></small>
-                  <ol class="execute-timeline">
-                    <template x-for="r in execute.selected.throws" :key="r.id">
-                      <li :data-kind="r.kind">
-                        <span class="num" x-text="executeOffset(r.tick)"></span>
-                        <b x-text="r.player || r.steamid"></b>
-                        <span class="utility-event"><b x-text="utilityName(r)"></b></span>
-                        <small class="utility-instruction" x-text="utilityInstruction(r)"></small>
-                      </li>
+              <div class="group workspace-sheet execute-options">
+                <div class="utility-kinds" role="group" :aria-label="t('executeOrder')">
+                  <b x-text="t('executeOrder')"></b>
+                  <template x-for="order in executeOrders" :key="order">
+                    <button class="btn" :data-order="order" :aria-pressed="execute.order === order"
+                          x-show="!execute.review || execute.order === order" :disabled="execute.review"
+                          @click="execute.order = order; previewExecute()" x-text="t('execute_' + order)"></button>
+                  </template>
+                  <small x-text="executeStages().map(s => executeStageLabel(s)).join(' → ')"></small>
+                </div>
+                <label class="execute-landing" x-show="!execute.review || execute.landing">
+                  <input type="checkbox" :checked="execute.landing" :disabled="execute.review || execute.order === 'quick'"
+                         @change="execute.landing = $event.target.checked; previewExecute()">
+                  <b x-text="t('executeLanding')"></b>
+                  <small x-text="t(execute.order === 'quick' ? 'executeNoLanding' : 'executeLandingHelp')"></small>
+                </label>
+                <details class="execute-editor" x-show="!execute.review">
+                  <summary x-text="t('executeEditThrows')"></summary>
+                  <div class="utility-kinds">
+                    <span x-text="t('executePlayerHelp')"></span>
+                    <template x-for="person in executePeople()" :key="person.steamid">
+                      <button class="btn" :data-thrower="person.steamid" :aria-pressed="person.count === person.all.length ? 'true' : person.count ? 'mixed' : 'false'"
+                              @click="toggleExecutePlayer(person)">
+                        <span x-text="person.name"></span>
+                        <small class="num" x-text="person.count + '/' + person.all.length"></small>
+                      </button>
                     </template>
-                  </ol>
-                </section>
-                <section>
-                  <h3><span>2</span><b x-text="t('executeTimeline')"></b><small class="num" x-text="executeDuration('split')"></small></h3>
-                  <p class="hint">
-                    <span x-text="t('executeSplitHelp')"></span>
-                    <span class="execute-layout-help" x-text="executeLayoutHelp()"></span>
-                  </p>
-                  <ol class="execute-panels" :class="{'execute-three':executePanels().length === 3,
-                                                     'execute-five':executePanels().length === 5}">
-                    <template x-for="p in executePanels()" :key="p.steamid">
-                      <li><b x-text="p.name"></b><small x-text="p.kinds.length ? p.kinds.map(k => t('utility_' + k)).join(' → ') : t('executeEntry')"></small></li>
+                    <button class="link small utility-reset" @click="execute.removed = {}; execute.ids = execute.source.throw_ids.slice(); previewExecute()" x-text="t('executeOriginal')"></button>
+                  </div>
+                  <p class="hint" x-text="t('executeCandidates')"></p>
+                  <template x-for="r in execute.source.candidates" :key="r.id">
+                    <div class="execute-candidate" :data-kind="r.kind" :data-throw="r.id">
+                      <label class="utility-event">
+                        <input type="checkbox" :checked="execute.ids.includes(r.id)" @change="toggleExecute([r.id],$event.target.checked)">
+                        <span class="num" x-text="executeOffset(r.tick,execute.source.start_tick)"></span>
+                        <span x-text="r.player || r.steamid"></span>
+                        <b x-text="utilityName(r)"></b>
+                        <small x-show="!execute.source.throw_ids.includes(r.id) && !execute.ids.includes(r.id)" x-text="t('executeExtra')"></small>
+                      </label>
+                      <input class="text-input inline" type="text" maxlength="40" :disabled="!execute.ids.includes(r.id)"
+                           :aria-label="t('executeName') + ' · ' + (r.player || r.steamid) + ' · ' + utilityName(r)"
+                           :placeholder="t('executeName')" :value="execute.names[r.id] || ''"
+                           @input="execute.names[r.id] = $event.target.value; previewExecute(true)">
+                      <button class="link small" :disabled="!execute.names[r.id]" @click="execute.names[r.id] = ''; previewExecute()" x-text="t('executeResetName')"></button>
+                    </div>
+                  </template>
+                </details>
+                <p x-show="!executeReady()" class="utility-message" :class="{err:!execute.pending}" role="status">
+                  <span x-text="execute.previewError || t(execute.pending ? 'executeChecking' : 'executeMinimum')"></span>
+                  <button class="btn" x-show="execute.previewError" @click="previewExecute()" x-text="t('executeRetry')"></button>
+                </p>
+              </div>
+              <div class="group workspace-sheet execute-stages" x-show="executeReady()">
+                <template x-for="(stage, i) in executeStages()" :key="stage">
+                  <section :data-stage="stage">
+                    <h3><span x-text="i+1"></span><b x-text="executeStageLabel(stage)"></b><small class="num" x-text="executeDuration(stage)"></small></h3>
+                    <template x-if="stage === 'tutorial'">
+                      <div>
+                        <p class="hint" x-text="t('executeHelp')"></p>
+                        <p class="hint" x-show="execute.landing" x-text="t('executeLandingCount', {
+                          n:execute.selected.landings?.length || 0, all:execute.ids.length, time:(execute.selected.landing_seconds || 0).toFixed(1)})"></p>
+                        <small class="execute-clock" x-text="t('executeClock')"></small>
+                        <ol class="execute-timeline">
+                          <template x-for="r in execute.selected.throws" :key="r.id">
+                            <li :data-kind="r.kind">
+                              <span class="num" x-text="executeOffset(r.tick)"></span>
+                              <b x-text="r.player || r.steamid"></b>
+                              <span class="utility-event"><b x-text="executeName(r)"></b></span>
+                              <small class="utility-instruction" x-text="utilityInstruction(r)"></small>
+                            </li>
+                          </template>
+                        </ol>
+                      </div>
                     </template>
-                  </ol>
-                  <div class="execute-cut">
-                    <span class="num" x-text="executeAnchor()"></span>
-                    <span aria-hidden="true">→</span>
-                    <b class="num" x-text="executeOffset(execute.selected.split_tick) + ' · ' + t('executeCut')"></b>
-                  </div>
-                </section>
-                <section>
-                  <h3><span>3</span><b x-text="t('executePush')"></b><small class="num" x-text="executeDuration('push')"></small></h3>
-                  <div class="execute-entry">
-                    <label for="execute-entry" x-text="t('executeEntry')"></label>
-                    <select id="execute-entry" class="select" x-model="execute.entry" :disabled="execute.review">
-                      <option value="" disabled x-text="t('executePick')"></option>
-                      <template x-for="p in execute.selected.players" :key="p.steamid">
-                        <option :value="p.steamid" :selected="p.steamid === execute.entry"
-                                x-text="(p.player || p.steamid) + (p.steamid === execute.selected.entry ? ' · ' + t('executeRecommended') : '')"></option>
-                      </template>
-                    </select>
-                    <small x-show="executeRewind()" x-text="executeRewind()"></small>
-                  </div>
-                </section>
+                    <template x-if="stage === 'split'">
+                      <div>
+                        <p class="hint">
+                          <span x-text="t(execute.order === 'quick' ? 'executeQuickHelp' : 'executeSplitHelp')"></span>
+                          <span class="execute-layout-help" x-text="executeLayoutHelp()"></span>
+                        </p>
+                        <ol class="execute-panels" :class="{'execute-three':executePanels().length === 3,
+                                                           'execute-five':executePanels().length === 5}">
+                          <template x-for="p in executePanels()" :key="p.steamid">
+                            <li><b x-text="p.name"></b><small x-text="p.kinds.length ? p.kinds.map(k => t('utility_' + k)).join(' → ') : t('executeEntry')"></small></li>
+                          </template>
+                        </ol>
+                        <small class="execute-clock" x-text="t('executeClock')"></small>
+                        <ol class="execute-cues">
+                          <template x-for="cue in executeCues()" :key="cue.id">
+                            <li :data-kind="cue.kind" :data-cue="cue.id">
+                              <span class="num" x-text="executeOffset(cue.tick)"></span>
+                              <span class="execute-track" aria-hidden="true" :style="{'--position':cue.position}"></span>
+                              <b x-text="cue.name"></b>
+                              <small x-show="cue.near" x-text="cue.near"></small>
+                            </li>
+                          </template>
+                        </ol>
+                        <div class="execute-cut">
+                          <span class="num" x-text="executeAnchor()"></span>
+                          <span aria-hidden="true">→</span>
+                          <b class="num" x-text="executeOffset(execute.selected.split_tick) + ' · ' + t('executeCut')"></b>
+                        </div>
+                      </div>
+                    </template>
+                    <template x-if="stage === 'push'">
+                      <div>
+                        <div class="execute-entry">
+                          <label for="execute-entry" x-text="t('executeEntry')"></label>
+                          <select id="execute-entry" class="select" :value="execute.entry" :disabled="execute.review || !executeReady()"
+                                  @change="execute.entry = $event.target.value; previewExecute()">
+                            <option value="" disabled x-text="t('executePick')"></option>
+                            <template x-for="p in execute.selected.players" :key="p.steamid">
+                              <option :value="p.steamid" :selected="p.steamid === execute.entry"
+                                      x-text="(p.player || p.steamid) + (p.steamid === execute.selected.players[0]?.steamid ? ' · ' + t('executeRecommended') : '')"></option>
+                            </template>
+                          </select>
+                          <small x-show="executeRewind()" x-text="executeRewind()"></small>
+                        </div>
+                        <p class="hint" role="status" x-show="execute.entryChanged" x-text="t('executeChanged')"></p>
+                      </div>
+                    </template>
+                  </section>
+                </template>
               </div>
             </section>
           </template>
@@ -1401,13 +1476,13 @@
             <b x-text="utilityMap()"></b>
             <small x-text="executeOpen ? executeSummary() : t('utilitySelected',{n:utility.chosen.size})"></small>
           </div>
-          <button class="btn primary utility-review" x-show="!analysisDraft.review" :disabled="executeOpen ? !executeEntry() : !utility.chosen.size"
+          <button class="btn primary utility-review" x-show="!analysisDraft.review" :disabled="executeOpen ? !executeReady() || !executeEntry() : !utility.chosen.size"
                   @click="executeOpen ? reviewExecute(true) : reviewUtility(true)" x-text="t(executeOpen ? 'executeReview' : 'utilityReview')"></button>
           <button class="btn utility-back" x-show="analysisDraft.review" :disabled="analysisDraft.submitting"
                   @click="executeOpen ? reviewExecute(false) : reviewUtility(false)" x-text="t(executeOpen ? 'executeEdit' : 'utilityEdit')"></button>
           <button class="link small why-not" x-show="analysisDraft.review && whyNotSetup" @click="openSetup()" x-text="whyNotSetup"></button>
           <button class="btn primary utility-record" x-show="analysisDraft.review" @click="executeOpen ? startExecute() : startUtility()"
-                  :disabled="analysisDraft.submitting || recordChecking || keySaving || !!whyNotSetup"
+                  :disabled="analysisDraft.submitting || recordChecking || keySaving || !!whyNotSetup || (executeOpen && !executeReviewed())"
                   x-text="t(analysisDraft.submitting ? 'utilitySending' : job.state === 'running' || queue.paused ? 'utilityQueue' : 'utilityConfirm')"></button>
         </div>
       </template>

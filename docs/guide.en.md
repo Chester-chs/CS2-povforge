@@ -229,17 +229,25 @@ The two lines on the left show the grenade and technique. LMB and RMB indicate t
 
 ### Team executes
 
-Open **Team executes** in the sidebar, select a demo, then filter by site and round. Select an attack to see the throw order, technique, panel positions and estimated duration. A timestamp of **+4.00 s** means four seconds after the split screen begins. Choose the entry fragger under **Full-screen entry POV** and click **Review execute**.
+Open **Team executes**, choose a demo and filter by round or site. Choose a video order and expand **Choose and rename throws**. Each group produces one MP4 with game audio.
 
-Each group produces one MP4 with game audio and three sections.
+| Video order | What plays |
+| --- | --- |
+| Guide first (default) | Full-screen throws → synchronized split screen → full-screen entry POV |
+| Action first | Synchronized split screen → full-screen entry POV → full-screen throws |
+| Quick cut | Synchronized split screen → full-screen entry POV. No lessons, holds or landing shots. |
 
-1. **Full-screen throw guide** shows every throw in release order, including multiple throws by the same player. Once the aim is confirmed, the area around the crosshair is magnified 2.5× and held for three seconds. For a very short lineup the app may capture at a higher frame rate, then export at the frame rate you chose. If the recording has no verifiable aim frame, the throw plays at normal speed.
-2. **Synchronized split screen** gives each player a fixed panel. The active panel lights up at release. An inset shows the aim point while all views keep moving on the same clock. Only one game audio track plays. Two throwers appear side by side. With three, the entry fragger gets the large left panel if they threw utility. A separate entry player fills a fourth panel. Four views form a 2×2 grid and five use two above three. Narrow panels crop around the crosshair, so some HUD elements near the edges may be out of view.
-3. **Full-screen entry POV** normally begins at the key flash pop. If someone throws later, the split screen shows the remaining throws first. The entry replay then starts about 0.4 seconds before the flash. With no flash, the last grenade effect sets the cut.
+- **Pick players and throws.** Click a player to remove or restore their throws, or choose individual grenades. Extra candidates include other attacking throws in the same round within 12 seconds on either side of the group. Keep at least two throwers. Deselected throws have no individual lesson or marker. Actions and effects already visible in live gameplay can still appear.
+- **Rename a throw.** Enter up to 40 characters on one line. Clear the name or click **Reset name** to restore the automatic label. This affects only the current video.
+- **Compare timing.** The editor uses the original split-screen start. The timeline updates after each change and flags releases up to 0.25 seconds apart. Check the new entry player if your edit removes the original key flash.
+- **Check the aim.** The guide holds a verified aim frame for three seconds. The close-up is usually 2.5×. If only sky is visible, a wider crop can bring in a roofline or wall. Unverified throws play at normal speed.
+- **See the effect.** Enable **Landing shots** in Guide first or Action first. A separate camera shows the effect after each lesson. A new recording requires an additional offline CS2 replay. The camera normally cuts in 0.35 seconds before the effect and stays for about two seconds after a smoke or fire, or 1.65 seconds after a flash or HE. Check the number of available shots and extra time before recording. Missing effect positions skip only that view. Walls, other smokes and scenery can still obstruct the camera.
+
+Each player has a fixed panel on one match clock. The display tracks the previous and upcoming releases. Two players appear side by side. With three throwers, the entry player gets the large left panel if they threw utility, or a fourth panel if they did not. Four players form a 2×2 grid. Five use two above three. Narrow panels may crop the edges of the HUD.
+
+Choose a player under **Full-screen entry POV**. If teammates throw after the key flash, the split screen finishes first and the entry replay starts about 0.4 seconds before the flash. If there is no flash, a verified grenade effect sets the transition. The group, callouts and entry player are inferred from demo events. Adjust them before **Review execute**. For a single player use **Match utility**.
 
 The independent **Keyboard and mouse overlay** is on by default. It shows seven keys and both mouse buttons, including simultaneous presses. Check your bindings and click **Confirm recording**. During a recording or when the queue is paused, the button reads **Confirm and queue**.
-
-The app suggests groups, callouts and entry players based on destinations, timing, movement and engagements in the demo. An attack may include smaller selectable groups. Broader callouts appear when the exact lineup is uncertain. For a few individual throws by one player, use **Match utility**.
 
 ### Match commentary
 

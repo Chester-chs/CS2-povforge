@@ -993,6 +993,8 @@ def _reel_rows(items: list, commentary: str, *, reviewed=False) -> list[dict]:
             fields["revision"] = source["revision"]
             if fields["mode"] == "execute":
                 fields.update(execute_id=source["execute_id"], entry=source["entry"])
+                if "edit" in source:
+                    fields["edit"] = source["edit"]
             else:
                 fields["throw_id"] = source["throw_id"]
         if fields["mode"] == "coop":
@@ -1000,6 +1002,8 @@ def _reel_rows(items: list, commentary: str, *, reviewed=False) -> list[dict]:
                           auto_director=source.get("auto_director", False))
         validated = ReelItem(**fields)
         fields["weapons"], fields["traits"] = list(validated.weapons), list(validated.traits)
+        if validated.edit is not None:
+            fields["edit"] = validated.edit
         if validated.mode == "coop":
             fields["switches"] = [list(cut) for cut in validated.switches]
             fields["teammate_name"] = str(source.get("teammate_name") or "")[:160]
@@ -2204,7 +2208,7 @@ def make_handler(app: App):
                 if url.path == "/api/demos/refresh":
                     return self._json(self._demo_library(extract=True))
                 if url.path in ("/api/utility/analyze", "/api/queue/add-utility",
-                                "/api/execute/analyze", "/api/queue/add-execute"):
+                                "/api/execute/analyze", "/api/execute/preview", "/api/queue/add-execute"):
                     name = b.get("path") if isinstance(b, dict) else None
                     if not isinstance(name, str) or not name or len(name) > 8192:
                         return self._json({"error": "Choose a demo from the library."}, 400)
@@ -2215,6 +2219,8 @@ def make_handler(app: App):
                             if url.path.endswith("/analyze"):
                                 return self._json(utilities.read(Path(name), work_dir(app.prefs),
                                                                  executes=url.path == "/api/execute/analyze"))
+                            if url.path == "/api/execute/preview":
+                                return self._json(utilities.preview(Path(name), b))
                             title, items, summary = utilities.selection(Path(name), b,
                                                                         execute=url.path == "/api/queue/add-execute")
                             app.queue.add_reel(title, items, summary, reviewed=True)

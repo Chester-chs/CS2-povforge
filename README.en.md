@@ -22,11 +22,11 @@ Choose the player and rounds. **POVForge** plays the demo in CS2, records the fi
 
 **Study a single smoke.** Open **Match utility**, choose NiKo and round 21, then click **Only this throw** next to the Arch smoke. You can also select the round or match to watch the throws in order. Once the aim is confirmed, the crosshair area is magnified 2.5× for three seconds.
 
-**See how the team takes A.** Open **Team executes**, choose an attack by round and site, then review the throws and pick an entry fragger. In FURIA’s round 6 on Mirage, four players throw eight grenades. Watch each lineup full screen, compare their timing in split screen, then follow molodoy into the site.
+**See how the team takes A.** In FURIA’s round 6 on Mirage, four players throw eight grenades. **Quick cut** shows the team timing and molodoy’s entry in about 21 seconds. To study the lineups, choose **Action first** or **Guide first**. Select or rename throws, then turn on **Landing shots** for a separate recording of each effect. [See the guide](docs/guide.en.md#team-executes)
 
 <p align="center">
   <a href="docs/images/utility-en.webp"><img src="docs/images/utility-en.webp" width="49%" alt="Match utility · Select individual throws from NiKo’s round 21"></a>
-  <a href="docs/images/execute-en.webp"><img src="docs/images/execute-en.webp" width="49%" alt="Team executes · Review eight throws by four players and choose the entry fragger"></a>
+  <a href="docs/images/execute-en.webp"><img src="docs/images/execute-en.webp" width="49%" alt="Team executes · Choose a video order and compare eight throws on the Mirage timeline"></a>
 </p>
 
 ## Keys, commentary and captions
@@ -62,7 +62,7 @@ You need **Windows 10 or 11**, Steam and Counter-Strike 2. FFmpeg is included. T
 | Commentary & subtitles | Rounds 8, 9 and 10 form one continuous clip. Rounds 1, 5 and 7 form three. Use broadcast times to include post-round commentary. |
 | Duels · Clutches | Follow two opponents through their encounters or watch teammates finish a round together. |
 | Match utility | Select one smoke, flash, fire grenade or HE, or combine a player’s throws from a round or match into one video. |
-| Team executes | Learn each lineup, compare the players in sync and follow the entry fragger into the site. |
+| Team executes | Pick players and throws, compare releases on the timeline, optionally record landing shots and choose the entry player. |
 
 <p align="center">
   <a href="docs/images/library.png"><img src="docs/images/library.png" width="49%" alt="Match library"></a>

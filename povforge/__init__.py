@@ -1,3 +1,3 @@
 """CS2 POVForge: full-match POV videos from CS2 demos."""
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"

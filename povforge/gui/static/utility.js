@@ -20,7 +20,8 @@ function utilityState() {
   const draft = (path, mode) => ({
     path, map:'', revision:'', rows:[], loading:!!path, error:'', filters:filters(),
     review:false, title:'', submitting:false, submitError:'',
-    ...(mode === 'execute' ? {groups:[], selected:null, entry:'', site:'', round:'', tickrate:0} : {chosen:new Set()})
+    ...(mode === 'execute' ? {groups:[], source:null, selected:null, entry:'', site:'', round:'', tickrate:0,
+      request:0, reviewKey:''} : {chosen:new Set()})
   });
   return {
     utility: draft(''),
@@ -162,7 +163,8 @@ function utilityState() {
         if (!await this.checkRecording(this.analysisTask) || !active() || !match.review) return;
         // Preflight checks players, but a different throw by the same player needs a new review.
         if (mode === 'utility' && (match.chosen.size !== body.ids.length || body.ids.some(id => !match.chosen.has(id)))) return;
-        if (mode === 'execute' && (match.selected?.id !== body.id || match.entry !== body.entry)) return;
+        if (mode === 'execute' && (!this.executeReviewed() || match.selected?.id !== body.id ||
+            match.entry !== body.entry || JSON.stringify(this.executeEdit()) !== JSON.stringify(body.edit))) return;
         const endpoint = mode === 'execute' ? '/api/queue/add-execute' : '/api/queue/add-utility';
         const job = await this.post(endpoint, body);
         this.queue = job.queue;

@@ -22,11 +22,11 @@
 
 **只学一颗烟。** 打开侧边栏的「对局道具」，选 NiKo 和第 21 回合，点拱门烟旁的「只选这颗」。也可以选整回合或全场，按出手顺序剪成一条视频。确认瞄点后，准星附近放大 2.5 倍并定格 3 秒。
 
-**看一波 A 点进攻。** 在「爆弹配合」中按回合和包点选择进攻，核对投法和突破手。下图是 FURIA 在 Mirage 第 6 回合的 4 人 8 投。先逐颗全屏看投法，再同步分屏看出手顺序，最后切到 molodoy 的第一视角看他如何进点。
+**看一波 A 点进攻。** 以 FURIA 在 Mirage 第 6 回合的 4 人 8 投为例，选「精简版」约 21 秒就能看完四人配合和 molodoy 的突破。想学投法，可以选「观赏版」先看进攻，或用「教学版」先看瞄点。展开「选择道具与改名」调整清单。勾选「道具落点镜头」会额外录制每颗道具的生效画面。[查看用法](docs/guide.zh-CN.md#爆弹配合)
 
 <p align="center">
   <a href="docs/images/utility-zh.webp"><img src="docs/images/utility-zh.webp" width="49%" alt="对局道具 · 从 NiKo 第 21 回合的五颗道具中逐颗勾选"></a>
-  <a href="docs/images/execute-zh.webp"><img src="docs/images/execute-zh.webp" width="49%" alt="爆弹配合 · Mirage A 点四人八投，核对分屏和突破手"></a>
+  <a href="docs/images/execute-zh.webp"><img src="docs/images/execute-zh.webp" width="49%" alt="爆弹配合 · 自选成片顺序，查看 Mirage 四人八投的出手时间轴"></a>
 </p>
 
 ## 按键、解说和字幕
@@ -62,7 +62,7 @@
 | 解说与字幕 | 选第 8、9、10 回合连续录一段，选第 1、5、7 回合录三段。还可按解说录播的起止时间录制，保留回合结束后的点评。 |
 | 双人对位 · 残局配合 | 跟踪两名对手的每次交手，或看两名队友如何配合拿下残局。 |
 | 对局道具 | 只选一颗烟、闪、火或雷，或把一名选手在指定回合、整场比赛中的投掷剪成一条教学视频。 |
-| 爆弹配合 | 逐颗全屏看瞄点和键鼠操作，同步分屏看多人配合，再跟随突破手进点。 |
+| 爆弹配合 | 按选手或单颗道具调整清单，对照出手时间轴看多人配合，可另录落点并自选突破手。 |
 
 <p align="center">
   <a href="docs/images/library.png"><img src="docs/images/library.png" width="49%" alt="比赛库"></a>

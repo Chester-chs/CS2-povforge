@@ -387,9 +387,22 @@ def _validated_shots(extra_shots: list[dict] | None) -> list[dict]:
         if type(start) is not int or type(end) is not int or not 0 <= start < end:
             raise ValueError(f"Invalid camera shot range: {cid}")
         cam, steamid = item.get("cam", "pov"), str(item.get("steamid", ""))
-        if cam != "pov" or not re.fullmatch(r"[0-9]{1,20}", steamid):
+        if cam not in ("pov", "landing") or not re.fullmatch(r"[0-9]{1,20}", steamid):
             raise ValueError(f"Invalid camera or player for shot: {cid}")
         shot = {"id": cid, "start": start, "end": end, "steamid": steamid, "cam": cam}
+        if cam == "landing":
+            # A numeric, fixed observer pose. Never accept a command, filename
+            # or free-form script through the shot description.
+            view = item.get("view")
+            if (not isinstance(view, dict) or set(view) != {"x", "y", "z", "rX", "rY", "rZ", "fov"}
+                    or any(type(v) not in (int, float) or not -32768 <= v <= 32768 for v in view.values())
+                    or not -89 <= view["rX"] <= 89 or not -180 <= view["rY"] <= 180
+                    or view["rZ"] != 0 or not 30 <= view["fov"] <= 120
+                    or any(k in item for k in ("focus", "resultFrom", "death"))):
+                raise ValueError(f"Invalid landing camera pose: {cid}")
+            shot["view"] = view.copy()
+        elif "view" in item:
+            raise ValueError(f"Unexpected camera pose: {cid}")
         if "focus" in item:
             focus = item["focus"]
             if type(focus) not in (int, float) or not math.isfinite(focus) or focus < 0:
@@ -413,7 +426,14 @@ def _validated_shots(extra_shots: list[dict] | None) -> list[dict]:
             shot["player"] = str(item["player"])
         shots.append(shot)
         seen.add(cid.lower())
+    if any(x["cam"] == "landing" for x in shots) and not all(x["cam"] == "landing" for x in shots):
+        raise ValueError("Landing cameras require a separate replay session.")
     return shots
+
+
+def _director_file(shots: list[dict]) -> Path:
+    fixed = any(s.get("cam") == "landing" for s in shots)
+    return Path(__file__).with_name("landing_director.js" if fixed else "director.js")
 
 
 def build_job(plan: Plan, segments: list[Segment], raw_dir: Path, s: RecordSettings,
@@ -421,6 +441,8 @@ def build_job(plan: Plan, segments: list[Segment], raw_dir: Path, s: RecordSetti
     s.limit_output()
     fwd = lambda p: str(Path(p).resolve()).replace("\\", "/")  # noqa: E731
     shots = _validated_shots(extra_shots)
+    if segments and any(shot["cam"] == "landing" for shot in shots):
+        raise ValueError("Landing cameras require a separate replay session.")
     setup = setup_commands(s, demo=plan.demo_path)
     if not segments and shots and all("death" in shot for shot in shots):
         setup.append(f"r_spectator_flashbang_opacity {VICTIM_FLASH_OPACITY:g}")
@@ -461,7 +483,7 @@ def demo_crosshair(demo_path: str, steamid: str) -> str:
 
 
 def write_director(job: dict, path: Path) -> Path:
-    template = (Path(__file__).parent / "director.js").read_text(encoding="utf-8")
+    template = _director_file(job.get("clips", [])).read_text(encoding="utf-8")
     path.write_text(template.replace("__POVFORGE_JOB__", json.dumps(job, ensure_ascii=False)),
                     encoding="utf-8")
     return path
@@ -597,7 +619,9 @@ def mux_take(take: Path, out: Path, ffmpeg: str, s: RecordSettings | None = None
         samples = math.ceil(duration * 48000)
         cmd += ["-i", str(audio), "-map", "0:v", "-map", "1:a",
                 "-af", f"aresample=48000,apad,atrim=end_sample={samples}",
-                "-c:a", "aac", "-b:a", "192k"]
+                # A millisecond MP4 edit list can round the padded WAV back below
+                # the final video timestamp. Keep one tick per audio sample.
+                "-movie_timescale", "48000", "-c:a", "aac", "-b:a", "192k"]
     else:
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v", "-map", "1:a",
                 "-c:a", "aac", "-shortest"]
@@ -706,6 +730,8 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     """
     s.limit_output()
     shots = _validated_shots(extra_shots)
+    if any(v["cam"] == "landing" for v in shots) and (not shots_only or movie is not None):
+        raise ValueError("Landing cameras require a separate replay session.")
     if movie is not None and (not shots_only or len(shots) != 1 or movie.speed not in (1, 16)
                               or movie.folder.resolve() != job_dir.resolve() / "movie-config"
                               or (movie.refresh_tick is not None and
@@ -745,7 +771,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         capture_settings.pop("continuous_match")  # never changes an isolated camera shot
         identity = {"demo": str(demo.resolve()), "size": stat.st_size, "mtime": stat.st_mtime_ns,
                     "tickrate": plan.tickrate, "settings": capture_settings, "mux_version": _MUX_VERSION,
-                    "director": hashlib.sha256(Path(__file__).with_name("director.js").read_bytes()).hexdigest()}
+                    "director": hashlib.sha256(_director_file(shots).read_bytes()).hexdigest()}
         if movie:
             identity["movie"] = {"video": movie.video, "pickups": movie.pickups, "speed": movie.speed,
                                  "refreshTick": movie.refresh_tick}
@@ -761,7 +787,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             # Persist where a dead victim's native POV really stopped. A cached
             # take with an unknown stop could show the next observer instead.
             stop = cached.get("stop")
-            needs_stop = movie is not None or "death" in item
+            needs_stop = movie is not None or "death" in item or item["cam"] == "landing"
             valid_stop = not needs_stop or (isinstance(stop, dict) and
                         isinstance(stop.get("tick"), (float, int)) and math.isfinite(stop["tick"]) and
                         (stop.get("reason") == "end_tick" or
@@ -1000,7 +1026,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
         if completed and cid in starts and take is not None:
             mux_take(take, out, ffmpeg, s)
             manifest[cid]["complete"] = True
-            if movie or "death" in item:
+            if movie or "death" in item or item["cam"] == "landing":
                 manifest[cid]["stop"] = {"tick": float(completed.group(1)), "reason": completed.group(2)}
             # The camera left the dead victim: frames from that tick on may show
             # another player, so the replay must stop before it (see camera.py).

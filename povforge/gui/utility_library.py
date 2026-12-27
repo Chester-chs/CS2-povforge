@@ -47,24 +47,40 @@ class Library:
                 if len(self.results) > 6:
                     self.results.popitem(last=False)
             self.results.move_to_end(key)
-            return self.results[key]
+            result = self.results[key]
+            if executes:
+                # Entry alternatives and per-throw cut boundaries stay in the cache.
+                return dict(result, executes=[{k: v for k, v in p.items() if k != "_review"}
+                                              for p in result["executes"]])
+            return result
 
-    def selection(self, path: Path, body: dict, *, execute=False):
+    def _cached(self, path, body, execute):
         key = revision(path)
         with self.lock:
             result = self.results.get((key, execute))
         if not result or body.get("revision") != key:
             raise ValueError("请重新分析这场比赛后再录制。 Review this demo before recording.")
+        if execute and not isinstance(body.get("edit", {}), dict):
+            raise ValueError("无效的爆弹编辑。 Invalid execute edit.")
+        return result
+
+    def preview(self, path: Path, body: dict):
+        from ..execute_edit import preview
+
+        return preview(self._cached(path, body, True), body.get("id"), body.get("entry"), body.get("edit", {}))
+
+    def selection(self, path: Path, body: dict, *, execute=False):
+        result = self._cached(path, body, execute)
         title = body.get("title", "")
         if not isinstance(title, str) or len(title) > 150 or any(ord(c) < 32 for c in title):
             raise ValueError("Invalid video title.")
         if execute:
             from ..execute_recording import selection
-            plan, items = selection(path, result, body.get("id"), body.get("entry"))
+            plan, items = selection(path, result, body.get("id"), body.get("entry"), body.get("edit"))
             name = f"{result['map']} - R{plan['round']} - {plan['site']} Execute"
             return title.strip() or name, items, result["map"]
         selected = selected_rows(result["throws"], body.get("ids"))
         items = [{"demo": str(path), "mode": "utility", "steamid": row["steamid"],
-                  "name": row["player"], "round": row["round"], "throw_id": row["id"], "revision": key}
+                  "name": row["player"], "round": row["round"], "throw_id": row["id"], "revision": result["revision"]}
                  for row in selected]
         return title.strip() or f"{result['map']} - Utility", items, result["map"]

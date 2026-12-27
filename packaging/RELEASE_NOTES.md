@@ -1,45 +1,49 @@
-## PovForge v1.3.0
-
-### 对局道具
-
-在侧边栏选择「对局道具」，打开 Demo，选一名选手。可以录他全场或指定回合的投掷，也可以只选一颗烟、闪、火或雷。录制前能核对道具名称和投法，选中的投掷会按时间顺序合成一条第一视角视频。
-
-画面保留走位和瞄准过程。确认瞄点后，准星周围放大 2.5 倍并定格 3 秒。投法会区分左右键、双键、走一步、跑投和跳投。无法确认瞄点时保留原速。
+## PovForge v1.4.0
 
 ### 爆弹配合
 
-侧边栏新增独立的「爆弹配合」。按回合和包点选择一波进攻，查看每颗道具的出手时间，选择突破手。一个视频依次展示三段内容。
+在侧边栏打开「爆弹配合」，选中一波进攻，按需要切换成片顺序。
 
-1. **逐颗全屏教学**　同一名选手连续投出的多颗道具也会逐一演示。
-2. **同步分屏**　2 至 5 个视角按比赛时间播放，出手时高亮对应画面。分屏保留游戏原声，瞄点小窗不打断其他选手的动作。
-3. **全屏突破**　看突破手如何配合关键闪光进入包点。若还有队友后续投掷，会先看完投掷，再回看突破。
+- **教学版**　先逐颗全屏看投法，再看同步分屏和突破。保留原来的默认顺序。
+- **观赏版**　先看多人配合和突破，再回看每颗道具的瞄点与投法。
+- **精简版**　只看同步分屏和突破，跳过教学定格和独立落点镜头。
 
-点位和突破手根据 Demo 数据推断。具体点位无法确认时，软件会显示较宽泛的位置或道具名称。
+### 选人、改名和出手时间轴
 
-### 键鼠可视化
+- 展开「选择道具与改名」，按选手或按颗增减。可以补入同回合进攻方在这波配合前后 12 秒内的投掷，至少保留两位投手。改名只影响本次任务。
+- 时间轴标出出手、关键闪爆和突破时机，相隔不超过 0.25 秒的投掷会特别提示。调整后可重新核对分屏、突破手和预计时长。
+- 分屏显示上一投和下一投。取消的道具不会单独演示或标记，连续比赛画面里仍可能看到真实动作和效果。
 
-整场录像、击杀视角和高光集锦等模式新增鼠标左右键和静步键（默认 Shift）。原有六键设置会保留。对局道具和爆弹配合各有独立开关，录制前可修改键位。
+### 瞄点与落点
 
-修复了应用刷新时可能重置键鼠选项、跳过刚开启的字幕校对的问题。
+- 全屏教学保留 3 秒瞄点定格。高闪瞄准天空时，放大范围会根据画面调整，尽量保留屋檐、墙角等参照物。
+- 教学版和观赏版可开启「道具落点镜头」。POVForge 会额外调用 CS2 离线回放，把烟雾展开、燃烧区域或爆点接在对应教学之后。默认关闭。
+- 未能确认落点的道具只演示投法。机位依据地图和 Demo 数据选择，可能受地形或其他烟雾遮挡。
 
-### Match utility
+### 录制修复
 
-Open **Match utility** in the sidebar and choose a demo and player. Select the whole match, one round or individual smokes, flashes, fire grenades and HE grenades. Review the names and techniques before recording. Selected throws play in chronological order in one POV video.
-
-The video shows the approach and aim. A verified lineup gets a 2.5× close-up for three seconds. The overlay distinguishes left, right and combined mouse presses, one-step throws, running throws and jump throws. Unverified aim frames play at normal speed.
+- 当录音需要补静音时，修正了 MP4 时间取整可能让音轨略早于画面结束的问题。
 
 ### Team executes
 
-Open the new **Team executes** page, filter by round and site, review the throw order and pick the entry fragger. Each video has three parts.
+Choose an attack in **Team executes** and pick a video order.
 
-1. **Full-screen throw guide** shows each release, including multiple throws by the same player.
-2. **Synchronized split screen** shows two to five live POVs with game audio. Each panel lights up on release. Aim insets let you study the lineup while the team keeps moving.
-3. **Full-screen entry POV** shows the push as the key flash pops. If another throw comes later, you see it first and then replay the entry.
+- **Guide first** keeps the original order. Study each throw, watch the synchronized split screen, then follow the entry fragger.
+- **Action first** shows the coordinated push and entry before the individual lineups.
+- **Quick cut** keeps only the split screen and entry, with no teaching holds or landing shots.
 
-The app infers callouts and entry players from the demo. When the exact lineup is uncertain, it shows a broader location or just the grenade name.
+### Choose throws and compare timing
 
-### Keyboard and mouse overlay
+- Open **Choose and rename throws** to remove or restore a player's throws, select individual grenades or rename them for this video. Extra candidates include attacking throws within 12 seconds on either side of the group in the same round. Keep at least two throwers.
+- The timeline marks releases, the key flash and the entry. Throws up to 0.25 seconds apart are flagged. Review the updated panels, entry player and duration before recording.
+- The split screen shows the previous and next release. Unchecked throws have no separate lesson or marker, but their actions and effects may remain visible in live gameplay.
 
-Full matches, kill POVs, highlights and other supported modes now show both mouse buttons and the walk key (Shift by default). Existing six-key layouts carry over. Match utility and team executes have separate overlay switches. You can edit the key labels before recording.
+### Aim and landing views
 
-Fixed a race where a delayed status update could reset the input overlay or skip a caption review you had just enabled.
+- Full-screen lessons hold the aim point for three seconds. For high flashes, a wider crop can keep a roofline or corner in view.
+- Turn on **Landing shots** in Guide first or Action first for an extra offline CS2 replay. Each lesson is followed by a separate view of the smoke, fire or blast. This option is off by default.
+- Throws without verified effect positions keep their lessons. Terrain and other smoke clouds can still obstruct the camera.
+
+### Recording fix
+
+- Fixed MP4 timing so that an audio track padded with silence no longer ends a fraction of a second before the video due to rounding.
