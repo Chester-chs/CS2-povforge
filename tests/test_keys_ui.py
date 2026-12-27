@@ -117,6 +117,35 @@ async function test() {
   assert.match(estimate(), /after 3/, 'the match switch must not affect reel estimates');
   app.prefs.key_bindings = {};
   assert.strictEqual(await app.checkRecording({kind:'match',trial_source:'old'}), true, 'use the sample snapshot');
+
+  // A slow state response must keep its job status, but never undo a saved
+  // overlay switch. Check reads starting both before and during the write.
+  for (const during of [false, true]) {
+    const view = factory();
+    const old = {execute_keyboard:false, utility_keyboard:true};
+    view.prefs = {...old};
+    let finishRead, finishWrite;
+    view.get = () => new Promise(r => finishRead = r);
+    let notify;
+    const started = new Promise(r => notify = r);
+    view.post = (_, body) => new Promise(r => { finishWrite = () => r({...body}); notify(); });
+    let reading;
+    if (!during) reading = view.refresh();
+    Object.assign(view.prefs, {execute_keyboard:true, utility_keyboard:false});
+    const saving = view.savePrefs();
+    if (during) reading = view.refresh();
+    await started;
+    finishWrite();
+    await saving;
+    finishRead({prefs:{...old}, job:{state:'running'}});
+    await reading;
+    assert.strictEqual(view.job.state, 'running');
+    assert.strictEqual(view.prefs.execute_keyboard, true);
+    assert.strictEqual(view.prefs.utility_keyboard, false);
+    view.get = async () => ({prefs:{...old}, job:{state:'done'}});
+    await view.refresh();
+    assert.strictEqual(view.prefs.execute_keyboard, false, 'a fresh poll still applies');
+  }
 }
 test().catch(e => {console.error(e);process.exitCode=1});
 """

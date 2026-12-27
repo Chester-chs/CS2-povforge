@@ -230,10 +230,11 @@ def shade(page, selector, what):
 
 def start(page, state, button="queue"):
     """From the commentary page to the open review, through the timing sheet."""
-    page.evaluate("""app.prefs.commentary_review = true;
+    page.evaluate("""app.setCaptionReviewPref(true);
         window.rowOf = n => '.cr-list > .cr-row:nth-of-type(' + n + ')';
         window.texts = () => app.captionSeg().captions.map(c => c.text);
         window.review = () => app.captionReview;""")
+    assert page.wait_for("!app.prefsSaving && app.captionReviewWanted()", 6)
     page.evaluate("q(%s).click()" % button)
     assert page.wait_for("q('.cc-editor').open && q('.cc-confirm').checkVisibility() && !q('.cc-confirm').disabled", 6)
     page.evaluate("q('.cc-confirm').click()")
@@ -250,6 +251,38 @@ def saved(page, fake):
     shown = page.evaluate("JSON.stringify(review().draft.segments.map(s => s.captions.map(c => [c.id, c.start, c.end, c.text.trim(), c.ai])))")
     kept = [[[c["id"], c["start"], c["end"], c["text"], c["ai"]] for c in s["captions"]] for s in fake.draft["segments"]]
     assert json.loads(shown) == kept
+
+
+@pytest.mark.parametrize("editor", ["zh"], indirect=True)
+def test_old_preferences_cannot_skip_a_review_enabled_before_recording(editor):
+    page, state = editor
+    fake = Review(state, [piece("a", LINES)])
+    state["prefs"]["commentary_review"] = False
+    page.evaluate("app.refresh()", await_promise=True)
+    assert page.wait_for("q('#commentary-review') && !q('#commentary-review').checked", 5)
+    # Hold only one state response from before the user enables review.
+    page.evaluate("""(async () => {
+        const get = app.get.bind(app);
+        const old = await get('/api/state');
+        app.get = path => path === '/api/state'
+          ? new Promise(resolve => window.releaseOld = () => resolve(old)) : get(path);
+        window.pendingPoll = app.refresh();
+        app.get = get;
+        q('#commentary-review').click();
+    })()""", await_promise=True)
+    assert page.wait_for("app.prefs.commentary_review && !app.prefsSaving", 5)
+    assert state["prefs"]["commentary_review"] is True
+    page.evaluate("q(queue).click()")
+    assert page.wait_for("q('.cc-editor').open && !q('.cc-confirm').disabled", 6)
+    assert page.evaluate("""(async () => {
+        releaseOld();
+        await pendingPoll;
+        return app.captionReviewWanted();
+    })()""", await_promise=True)
+    page.evaluate("q('.cc-confirm').click()")
+    assert page.wait_for("q('.cr-sheet').open && app.captionReview?.phase === 'editing'", 12)
+    assert fake.named("prepare") and not state.get("submitted")
+    assert state["prefs"]["commentary_review"] is True
 
 
 @pytest.mark.parametrize("editor", ["zh"], indirect=True)

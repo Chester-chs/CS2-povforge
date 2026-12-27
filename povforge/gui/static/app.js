@@ -2891,10 +2891,13 @@ document.addEventListener("alpine:init", () => {
       return data;
     },
     async refresh() {
+      // A poll started before or during a preference write may arrive after it.
+      // Keep the job updates, but never undo a just-saved review or input switch.
+      const prefsVersion = this.prefsSaving ? null : this.prefsSaves;
       const s = await this.get("/api/state");
       if (s.error) throw new Error(s.error);
-      // While settings are being saved, the answer to that save brings them back instead.
-      if (!this.prefsSaving) this.prefs = Object.assign(s.prefs, this.appearanceDraft);
+      if (prefsVersion === this.prefsSaves && !this.prefsSaving)
+        this.prefs = Object.assign(s.prefs, this.appearanceDraft);
       this.version = s.version; this.setup = s.setup; this.job = s.job;
       this.trayAvailable = s.tray_available === true;
       if (s.match_selection_limit) this.matchSelectionLimit = s.match_selection_limit;

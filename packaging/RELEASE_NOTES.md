@@ -20,6 +20,8 @@
 
 整场录像、击杀视角和高光集锦等模式新增鼠标左右键和静步键（默认 Shift）。原有六键设置会保留。对局道具和爆弹配合各有独立开关，录制前可修改键位。
 
+修复了应用刷新时可能重置键鼠选项、跳过刚开启的字幕校对的问题。
+
 ### Match utility
 
 Open **Match utility** in the sidebar and choose a demo and player. Select the whole match, one round or individual smokes, flashes, fire grenades and HE grenades. Review the names and techniques before recording. Selected throws play in chronological order in one POV video.
@@ -39,3 +41,5 @@ The app infers callouts and entry players from the demo. When the exact lineup i
 ### Keyboard and mouse overlay
 
 Full matches, kill POVs, highlights and other supported modes now show both mouse buttons and the walk key (Shift by default). Existing six-key layouts carry over. Match utility and team executes have separate overlay switches. You can edit the key labels before recording.
+
+Fixed a race where a delayed status update could reset the input overlay or skip a caption review you had just enabled.
