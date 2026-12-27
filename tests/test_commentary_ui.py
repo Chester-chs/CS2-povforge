@@ -510,13 +510,31 @@ def test_commentary_controls_restore_original_options(workspace_site):
             assert page.wait_for("""!document.querySelector('.sample-reel').checkVisibility()
                 && !document.querySelector('.reel-style').checkVisibility()
                 && !document.querySelector('.camera-options, .music-list, .quiet-option')""", 5)
-            page.evaluate("app.startReel(false);app.confirmCommentaryEditor()", await_promise=True)
+
+            def enqueue(expected_count):
+                # Open and confirm in separate UI turns, as a user would. Confirm
+                # that a new request arrived before inspecting its language.
+                queue = ".reel .toolbar .sample-reel + button"
+                assert page.wait_for(f"document.querySelector('{queue}:enabled')?.checkVisibility()", 5)
+                page.evaluate(f"document.querySelector('{queue}').click()")
+                assert page.wait_for("""app.commentaryEditor?.watch === false &&
+                    document.querySelector('.cc-editor').open &&
+                    document.querySelector('.cc-confirm:enabled')?.checkVisibility()""", 5)
+                page.evaluate("document.querySelector('.cc-confirm').click()")
+                assert page.wait_for("""!app.recordChecking && !app.commentarySubmitting &&
+                    !app.commentaryEditor && !document.querySelector('.cc-editor').open""", 5)
+                assert len(state.get("submitted", [])) == expected_count, page.evaluate(
+                    "({toasts:app.toasts.map(t=>t.text), language:app.commentarySubtitles})")
+
+            enqueue(1)
             assert state["submitted"][-1]["commentary"] == "https://bilibili.com/video/BV1234567890/"
             assert state["submitted"][-1]["commentary_subtitles"] == "zh"
             assert page.evaluate("document.querySelector('#commentary-subtitles').value") == "zh"
             page.evaluate("""const cc=document.querySelector('#commentary-subtitles');
                 cc.value='en';cc.dispatchEvent(new Event('change',{bubbles:true}))""")
-            page.evaluate("app.startReel(false);app.confirmCommentaryEditor()", await_promise=True)
+            assert page.wait_for("""app.commentarySource.subtitles === 'en' &&
+                app.commentarySubtitles === 'en' && document.querySelector('#commentary-subtitles').value === 'en'""", 5)
+            enqueue(2)
             assert state["submitted"][-1]["commentary_subtitles"] == "en"
             page.evaluate("document.querySelector('.reel-commentary button').click()")
             assert page.wait_for("""field.value === '' && !document.querySelector('.sample-reel').checkVisibility()
