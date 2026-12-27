@@ -1974,7 +1974,8 @@
                   x-text="captionReview.saveError || t({saving:'crSaving', pending:'crPending', saved:'crSaved'}[captionSaveState()] || 'crAutosave')"></span>
           </div>
 
-          <div class="cr-find" x-show="captionReview.find.open" role="search">
+          <!-- Make the field focusable in the same DOM update as Ctrl+F, even before the next paint. -->
+          <div class="cr-find" hidden :hidden="!captionReview.find.open" role="search">
             <input id="cr-find" class="text-input inline" type="text" autocomplete="off" spellcheck="false" maxlength="100"
                    :placeholder="t('crFindWhat')" :aria-label="t('crFindWhat')" x-model="captionReview.find.query"
                    @input="captionFindChanged()" @keydown.enter.prevent="if (!$event.isComposing) captionFindStep($event.shiftKey ? -1 : 1, false)">

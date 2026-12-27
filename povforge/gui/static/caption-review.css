@@ -59,6 +59,7 @@
 .cr-save { margin-left: auto; color: var(--label-3); font-size: 12px; text-align: right; }
 .cr-save.error { color: var(--red); }
 .cr-find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 22px 10px; flex: none; }
+.cr-find[hidden] { display: none; }
 .cr-find .text-input { width: 170px; height: 30px; }
 .cr-count { min-width: 74px; color: var(--label-2); font-size: 12.5px; }
 .cr-pending, .cr-find-note { flex-basis: 100%; font-size: 12.5px; line-height: 1.5; }

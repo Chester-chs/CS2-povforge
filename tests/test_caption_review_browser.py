@@ -873,7 +873,12 @@ def test_piece_end_replacing_one_by_one_closing_unsaved_and_the_keyboard(editor)
     key(page, "z", "KeyZ", 90, modifiers=2)
     assert page.wait_for("texts().length === 4 && texts()[2] === '最后一句'", 4)
     # Replacing one at a time moves on: what was just written is not replaced again.
-    page.evaluate("q('.cr-find-open').click(); fill('#cr-find', 'simp'); fill('#cr-replace', 'simple')")
+    # Alpine schedules x-show on a later animation frame. The find field must already
+    # be visible and focused when the DOM flush that opens it completes.
+    assert page.evaluate("""q('.cr-find-open').click();
+        new Promise(done => app.$nextTick(() => done(q('#cr-find').checkVisibility()
+            && document.activeElement === q('#cr-find'))))""", await_promise=True)
+    page.evaluate("fill('#cr-find', 'simp'); fill('#cr-replace', 'simple')")
     assert page.wait_for("q('.cr-count').innerText === '第 1 / 2 处'", 5)
     page.evaluate("q('.cr-replace-one').click()")
     assert page.wait_for("texts()[0] === 'simple 一号' && review().active === 2", 4)
