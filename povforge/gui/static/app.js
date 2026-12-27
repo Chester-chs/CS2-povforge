@@ -14,6 +14,7 @@ document.addEventListener("alpine:init", () => {
     ...(typeof movieEditorState === 'function' ? movieEditorState() : {}),
     ...(typeof lyricsState === 'function' ? lyricsState() : {}),
     ...(typeof commentaryState === 'function' ? commentaryState() : {}),
+    ...(typeof captionReviewState === 'function' ? captionReviewState() : {}),
     videosOpen: false, libraryVideos: [], videosBusy: false, videosError: '', videoQuery: '', videoMode: 'all',
     videoFreeBytes: null, videoFolder: '', videoFoldersOpen: false,
     playingVideo: null, playerSrc: '', playerEvents: [], playerCurrent: 0, playerDuration: 0,
@@ -2455,7 +2456,8 @@ document.addEventListener("alpine:init", () => {
         ...(coop ? {teammate:c.teammate, teammate_name:c.teammate_name, switches:c.switches,
           auto_director:!!c.auto_director} : {})};
     },
-    async submitReel(watch, trial=false) {
+    // ``captions``: the proofread set the user just confirmed for exactly this selection, {sha256}.
+    async submitReel(watch, trial=false, captions=null) {
       if (this.weaponSelectionEmpty || this.reel.sources.some(s => s.loading || s.error)) return;
       const draft = this.reel, selection = draft.items;
       // Removing or moving a round mutates the same array while preflight is waiting.
@@ -2494,26 +2496,20 @@ document.addEventListener("alpine:init", () => {
         body.commentary = commentary;
         body.commentary_subtitles = subtitles;
         if (subtitles !== 'off' && source.commentaryStyle) body.commentary_style = {...source.commentaryStyle};
-        body.items = this.commentaryRequest().items;
-        if (this.weaponFiltered) {
-          const shots = this.commentaryShots(true);
-          if (!shots?.length) return;
-          const selected = new Set(shots.map(s => s.index));
-          // Keep explicit single-round boundaries if a filtered-out clip used to
-          // separate two neighbouring rounds in the user's presentation order.
-          body.items = body.items.filter((_, i) => selected.has(i))
-            .map(item => ({...item, end_round:item.end_round ?? item.round}));
-        }
+        body.items = this.commentaryReelItems();
+        if (!body.items) return;
+        if (captions && subtitles !== 'off') body.commentary_captions = captions;
         body.effects = {};
       }
       if (trial) body.trial = true;
       if (!await this.checkRecording({kind:'reel',items:body.items,trial}) || !body.items.length || !current()) return;
       let j;
       try { j = await this.post("/api/queue/add-reel", body); }
-      catch (e) { this.toast(e.message); return; }
+      catch (e) { this.toast(e.message); return false; }
       this.queue = j.queue; this.job = j;
       if (watch && !wasRunning && !j.queue?.paused && current()) { this.viewId = null; this.reelOpen = false; this.showRun = true; }
       else this.toast(this.t("queuedNote", { name: body.title }));
+      return true;
     },
     // --- reel effects ---
     fxDefaults() { return JSON.parse(JSON.stringify(this.fxMeta.defaults || {})); },

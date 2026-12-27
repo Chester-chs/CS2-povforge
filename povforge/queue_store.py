@@ -25,7 +25,7 @@ def load(path):
         data=json.loads(Path(path).read_text(encoding='utf-8'))
         if data.get('version') != 1 or not isinstance(data.get('items'),list) or len(data['items'])>MAX_ITEMS:
             raise ValueError('Unsupported task snapshot.')
-        from .reel import ReelItem
+        from .model import ReelItem
         ids=set(); items=[]
         for item in data['items']:
             if not isinstance(item,dict) or type(item.get('id')) is not int or item['id']<1 or item['id'] in ids:

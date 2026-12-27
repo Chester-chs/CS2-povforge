@@ -47,6 +47,8 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset
 _INSPECT_LOCK = threading.Lock()
 MAX_BODY_BYTES = 32 * 1024 * 1024        # any request; the largest accepted one is an editor image (24 MiB)
 AGENT_BODY_BYTES = 1024 * 1024           # an AI assistant's call: a few names and paths
+REVIEW_BODY_BYTES = 8 * 1024 * 1024      # the captions of one selection, far above any real reel
+MEDIA_GRANTS = 256                       # addresses of audio the page may play; the oldest goes first
 REJECTED_BODY_BYTES = 1024 * 1024        # how much of a refused request is read before answering
 REJECTED_BODY_SECONDS = 2.0              # ... and for how long in total
 REJECTED_BODY_PAUSE = 0.25               # a body of unknown length ends when nothing comes for this long
@@ -964,6 +966,59 @@ def _reel_commentary(source: str, item: dict) -> str:
     return normalized
 
 
+def _reel_rows(items: list, commentary: str) -> list[dict]:
+    """Reel rows as a task stores them. Admission and the caption review must read a selection alike."""
+    from ..reel import ReelItem
+    reel = []
+    for source in items:
+        fields = {"demo": str(source["demo"]), "steamid": str(source["steamid"]), "round": int(source["round"]),
+                  "mode": str(source.get("mode", "kills")), "opponent": str(source.get("opponent", "")),
+                  "weapons": source.get("weapons", []), "traits": source.get("traits", [])}
+        if "keep_outro" in source and source["keep_outro"] is not False:
+            if not commentary:
+                raise ValueError("请先添加赛事解说。 Choose a commentary source first.")
+            fields["keep_outro"] = source["keep_outro"]
+        for key in ("cut_start", "cut_end", "outro_seconds", "commentary_start", "commentary_end", "end_round"):
+            if source.get(key) is not None:
+                if not commentary:
+                    raise ValueError("手动选段请先添加赛事解说。 Choose commentary before editing rounds.")
+                fields[key] = source[key]
+        if fields["mode"] == "coop":
+            fields.update(teammate=source.get("teammate", ""), switches=source.get("switches", []),
+                          auto_director=source.get("auto_director", False))
+        validated = ReelItem(**fields)
+        fields["weapons"], fields["traits"] = list(validated.weapons), list(validated.traits)
+        if validated.mode == "coop":
+            fields["switches"] = [list(cut) for cut in validated.switches]
+            fields["teammate_name"] = str(source.get("teammate_name") or "")[:160]
+        reel.append({**fields, "name": str(source.get("name") or "")})
+    if not reel:
+        raise ValueError("No rounds in the reel.")
+    return reel
+
+
+def caption_store():
+    """Drafts and confirmed captions live beside the queue, outside the work files that can be cleared."""
+    from ..commentary.review import Store
+    return Store(app_dir() / "captions")
+
+
+def _confirmed_captions(value, task: dict) -> dict:
+    """The proofread captions a task names must exist, be intact and belong to this very selection.
+    Checked when the task is added and again before it starts, however long it waited."""
+    from ..commentary import review, reviewed
+    if not isinstance(value, dict) or not isinstance(value.get("sha256"), str):
+        raise ValueError(reviewed.DAMAGED)
+    language = task.get("commentary_subtitles", "auto")
+    source = task.get("commentary", "")
+    if not source or language == "off":
+        raise ValueError(reviewed.MISMATCH)
+    frozen = reviewed.load(caption_store().confirmed(value["sha256"]), value["sha256"])
+    if frozen.language != language or frozen.request != review.request_digest(task["reel"], source, language):
+        raise ValueError(reviewed.MISMATCH)
+    return {"sha256": frozen.sha256, "captions": sum(len(s.captions) for s in frozen.segments)}
+
+
 class Job:
     """One `povforge run` child process and what it has reported so far."""
 
@@ -1049,6 +1104,9 @@ class Job:
         source = item.get("commentary", "")
         if source != "" and _reel_commentary(source, item) != source:
             raise ValueError("The commentary source changed. Select the video again.")
+        # Captions the user confirmed are read before anything else: a task whose set is missing,
+        # damaged or made for another selection stops here and asks for a new confirmation.
+        confirmed = _confirmed_captions(item["commentary_captions"], item) if "commentary_captions" in item else None
         checks = recording_storage(prefs, item)
         if any(row['state'] == 'error' for row in checks):
             raise RuntimeError('Output/work folder is not writable, is not a directory, or has less than 512 MB free. Check Recording & saving.')
@@ -1074,6 +1132,9 @@ class Job:
                 payload["commentary_subtitles"] = item.get("commentary_subtitles", "auto")
                 if "commentary_style" in item:
                     payload["commentary_style"] = item["commentary_style"]
+                if confirmed is not None:
+                    payload["commentary_captions"] = {
+                        "path": str(caption_store().confirmed(confirmed["sha256"])), "sha256": confirmed["sha256"]}
             spec.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             args = ["--config", str(cfg), "reel", str(spec)]
         else:
@@ -1258,6 +1319,7 @@ class Queue:
         self.recovered = any(i['state']=='queued' for i in self.items)
         self.paused = self.recovered
         job.on_finish = self._finished
+        self._sweep_captions()
 
     def _save(self):
         from ..queue_store import save
@@ -1316,36 +1378,12 @@ class Queue:
 
     def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False,
                  hold=False, commentary: str = "", commentary_subtitles: str = "auto",
-                 commentary_style: dict | None = None) -> dict:
+                 commentary_style: dict | None = None, commentary_captions: dict | None = None) -> dict:
         """A highlight reel: items are {demo, steamid, round} in the order they appear;
-        ``fx`` the effects chosen for it (see effects.py)."""
+        ``fx`` the effects chosen for it (see effects.py). ``commentary_captions`` names the
+        captions the user proofread for exactly this selection: {"sha256": ...}."""
         from .. import effects
-        from ..reel import ReelItem
-        reel = []
-        for source in items:
-            fields = {"demo": str(source["demo"]), "steamid": str(source["steamid"]), "round": int(source["round"]),
-                      "mode": str(source.get("mode", "kills")), "opponent": str(source.get("opponent", "")),
-                      "weapons": source.get("weapons", []), "traits": source.get("traits", [])}
-            if "keep_outro" in source and source["keep_outro"] is not False:
-                if not commentary:
-                    raise ValueError("请先添加赛事解说。 Choose a commentary source first.")
-                fields["keep_outro"] = source["keep_outro"]
-            for key in ("cut_start", "cut_end", "outro_seconds", "commentary_start", "commentary_end", "end_round"):
-                if source.get(key) is not None:
-                    if not commentary:
-                        raise ValueError("手动选段请先添加赛事解说。 Choose commentary before editing rounds.")
-                    fields[key] = source[key]
-            if fields["mode"] == "coop":
-                fields.update(teammate=source.get("teammate", ""), switches=source.get("switches", []),
-                              auto_director=source.get("auto_director", False))
-            validated = ReelItem(**fields)
-            fields["weapons"], fields["traits"] = list(validated.weapons), list(validated.traits)
-            if validated.mode == "coop":
-                fields["switches"] = [list(cut) for cut in validated.switches]
-                fields["teammate_name"] = str(source.get("teammate_name") or "")[:160]
-            reel.append({**fields, "name": str(source.get("name") or "")})
-        if not reel:
-            raise ValueError("No rounds in the reel.")
+        reel = _reel_rows(items, commentary)
         sources = {row["demo"] for row in reel}
         if len(sources) > MATCH_SELECTION_LIMIT:
             distinct_demos = {demo_source(Path(path)).resolve() for path in sources}
@@ -1368,7 +1406,10 @@ class Queue:
                 from ..commentary.style import normalize_style
                 task["commentary_style"] = normalize_style(commentary_style)
             task["commentary"] = _reel_commentary(commentary, task)
-        elif commentary_subtitles != "auto" or commentary_style is not None:
+            if commentary_captions is not None:
+                # The task keeps the name of its own frozen set. Editing the draft later makes a new set.
+                task["commentary_captions"] = _confirmed_captions(commentary_captions, task)
+        elif commentary_subtitles != "auto" or commentary_style is not None or commentary_captions is not None:
             raise ValueError("请先添加赛事解说。 Choose a commentary source first.")
         return self._add(task, hold=hold)
 
@@ -1507,11 +1548,31 @@ class Queue:
         with self.lock:
             self.items = [i for i in self.items if i["id"] != item_id or i["state"] == "running"]
             self._save()
+            self._sweep_captions()
 
     def clear_finished(self) -> None:
         with self.lock:
             self.items = [i for i in self.items if i["state"] in ("queued", "running")]
             self._save()
+            self._sweep_captions()
+
+    def _sweep_captions(self) -> None:
+        """Confirmed captions belong to tasks. Once no task names a set, its file goes; the draft stays."""
+        if self.store is None or self.save_error or self.unreadable:
+            return
+        try:
+            queue = Path(self.store)
+            # Quarantine preserves a damaged queue for recovery. Its referenced sets
+            # cannot be inferred from the replacement queue, even after a restart.
+            if any(queue.parent.glob(queue.name + ".corrupt-*")):
+                return
+            from ..commentary.review import Store
+            used = {i["commentary_captions"]["sha256"] for i in self.items
+                    if isinstance(i.get("commentary_captions"), dict)}
+            # Beside this queue's own file, so a queue kept elsewhere never touches another one's sets.
+            Store(queue.parent / "captions").sweep(used)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, RuntimeError):
+            pass
 
 
 # --- setup (HLAE, FFmpeg, CS2) ------------------------------------------------------
@@ -1756,11 +1817,55 @@ def make_handler(app: App):
     # A path typed or posted by the page is not a local file selection. Grants live
     # for this server session; an admitted queue item keeps its own resolved source.
     commentary_files: set[str] = set()
-    previews: dict[str, tuple[Path, tuple]] = {}
+    previews: dict[str, tuple[Path, tuple, str]] = {}
     preview_lock = threading.Lock()
+    grants_lock = threading.Lock()
+    reviewing = []      # the caption review of this server, made on first use
 
     def media_stamp(st):
         return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+    def grant_media(sound: Path, folder: Path, suffix: str, kind: str) -> str:
+        """A one-session address for one cache file. The page never names a path."""
+        if (sound.suffix != suffix or sound.is_symlink() or sound.resolve(strict=True) != sound
+                or sound.parent != folder):
+            raise ValueError("试听缓存不可用。 Invalid audio preview.")
+        # Compare handles on both requests. On Windows stat() and
+        # fstat() can report different creation/change timestamps.
+        with sound.open("rb") as media:
+            st = os.fstat(media.fileno())
+            if st.st_nlink != 1:
+                raise ValueError("试听缓存不可用。 Invalid audio preview.")
+        token = secrets.token_urlsafe(24)
+        with grants_lock:       # the review asks for several pieces at once
+            while len(previews) >= MEDIA_GRANTS:
+                previews.pop(next(iter(previews)))
+            previews[token] = (sound, media_stamp(st), kind)
+        return "/api/commentary/media/" + token
+
+    def reviews():
+        if not reviewing:
+            from .. import tools
+            from ..config import Config
+            from .caption_review import Reviews
+
+            def config():
+                cfg = Config(output_dir=Path(app.prefs["output"]), work_dir_name=WORK_DIR_NAME)
+                cfg.compose.ffmpeg = tools.find_ffmpeg() or "ffmpeg"
+                cfg.record.fps = record_fps(app.prefs)
+                return cfg
+
+            def library():
+                folders = list(app.prefs["demo_folders"])
+                replays = app.auto.folder() if app.prefs.get("auto_mm") else None
+                if replays and replays.is_dir():
+                    folders.append(str(replays))
+                return scan_demos(folders, files=app.prefs.get("demo_files", []))
+
+            reviewing.append(Reviews(app, commentary_files, rows=_reel_rows, source=_reel_commentary, config=config,
+                                     work=lambda: work_dir(app.prefs), library=library, grant=grant_media,
+                                     keep_alive=lambda: inspecting(app)))
+        return reviewing[0]
 
     class Handler(BaseHTTPRequestHandler):
         csrf_token = secrets.token_urlsafe(32)
@@ -1884,13 +1989,13 @@ def make_handler(app: App):
                     if (not grant or self.headers.get("Sec-Fetch-Site", "same-origin") not in ("none", "same-origin")
                             or self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}")):
                         return self._send(404, b"not found", "text/plain")
-                    path, stamp = grant
+                    path, stamp, kind = grant
                     try:
                         if path.resolve(strict=True) == path and not path.is_symlink():
                             with path.open("rb") as stream:
                                 st = os.fstat(stream.fileno())
                                 if st.st_nlink == 1 and media_stamp(st) == stamp:
-                                    return self._stream_media(stream, st.st_size, "audio/mp4")
+                                    return self._stream_media(stream, st.st_size, kind)
                     except (OSError, RuntimeError):
                         pass
                     return self._send(404, b"not found", "text/plain")
@@ -2044,6 +2149,8 @@ def make_handler(app: App):
                 # taken for the next request on this connection.
                 return self._refuse("Send the request with a Content-Length.", 411)
             url = urlparse(self.path)
+            if url.path.startswith("/api/commentary/review/") and self._body_length() > REVIEW_BODY_BYTES:
+                return self._refuse("字幕内容过多，无法保存。 Too many captions to save.", 413)
             try:
                 if url.path.startswith('/api/editor/'):
                     return self._edit(url)
@@ -2052,6 +2159,11 @@ def make_handler(app: App):
                     return self._commentary_preview(b)
                 if url.path == "/api/commentary/windows":
                     return self._commentary_windows(b)
+                if url.path.startswith("/api/commentary/review/"):
+                    try:
+                        return self._json(*reviews().handle(url.path.removeprefix("/api/commentary/review/"), b))
+                    finally:
+                        app.last_seen = time.time()
                 if url.path == "/api/demos/refresh":
                     return self._json(self._demo_library(extract=True))
                 if url.path == '/api/preflight':
@@ -2360,6 +2472,8 @@ def make_handler(app: App):
                         app.prefs["notes_seen"] = True
                     if type(b.get('check_video')) is bool:
                         app.prefs['check_video'] = b['check_video']
+                    if type(b.get("commentary_review")) is bool:
+                        app.prefs["commentary_review"] = b["commentary_review"]
                     app.prefs["record_res"] = "1080"
                     if type(b.get("record_fps")) is int and b["record_fps"] in FRAME_RATES:
                         app.prefs["record_fps"] = b["record_fps"]
@@ -2436,7 +2550,9 @@ def make_handler(app: App):
                         app.queue.add_reel(b.get("title", ""), b.get("items") or [], b.get("summary", ""),
                                            b.get("effects"), trial=b.get('trial') is True, commentary=source,
                                            commentary_subtitles=b.get("commentary_subtitles", "auto"),
-                                           commentary_style=b.get("commentary_style"))
+                                           commentary_style=b.get("commentary_style"),
+                                           **({"commentary_captions": b["commentary_captions"]}
+                                              if "commentary_captions" in b else {}))
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
                     except (TypeError, KeyError, AttributeError):
@@ -2517,7 +2633,8 @@ def make_handler(app: App):
                         app.job.reset()
                     return self._json(app.job.snapshot())
                 if url.path == "/api/workfiles/clean":
-                    if editor.has_session() or app.inspecting or app.job.busy or any(i["state"] in ("queued", "running") for i in app.queue.snapshot()["items"]):
+                    if (editor.has_session() or app.inspecting or app.job.busy or (reviewing and reviewing[0].busy())
+                            or any(i["state"] in ("queued", "running") for i in app.queue.snapshot()["items"])):
                         return self._json({"error": "busy"}, 409)
                     freed = clean_work(app.prefs)
                     return self._json({"freed": freed, "bytes": 0, "path": str(work_dir(app.prefs))})
@@ -2687,20 +2804,8 @@ def make_handler(app: App):
                     video = inputs.resolve_video(source, Path(Path(demo).name), cache / "broadcasts",
                                                  ffmpeg, lambda _: None)
                     sound, duration = preview.prepare_audio(video, cache / "previews", ffmpeg)
-                    if (sound.suffix != ".m4a" or sound.is_symlink() or sound.resolve(strict=True) != sound
-                            or sound.parent != (cache / "previews").absolute()):
-                        raise ValueError("试听缓存不可用。 Invalid audio preview.")
-                    # Compare handles on both requests. On Windows stat() and
-                    # fstat() can report different creation/change timestamps.
-                    with sound.open("rb") as media:
-                        st = os.fstat(media.fileno())
-                        if st.st_nlink != 1:
-                            raise ValueError("试听缓存不可用。 Invalid audio preview.")
-                    token = secrets.token_urlsafe(24)
-                    if len(previews) >= 16:
-                        previews.pop(next(iter(previews)))
-                    previews[token] = (sound, media_stamp(st))
-                    return self._json({"src": "/api/commentary/media/" + token, "duration": duration})
+                    src = grant_media(sound, (cache / "previews").absolute(), ".m4a", "audio/mp4")
+                    return self._json({"src": src, "duration": duration})
             except ValueError as exc:
                 return self._json({"error": str(exc)}, 400)
             except (OSError, RuntimeError, subprocess.SubprocessError):

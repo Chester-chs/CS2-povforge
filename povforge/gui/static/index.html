@@ -23,10 +23,12 @@
 <link rel="stylesheet" href="/static/look.css">
 <link rel="stylesheet" href="/static/liquid.css">
 <link rel="stylesheet" href="/static/commentary.css">
+<link rel="stylesheet" href="/static/caption-review.css">
 <script type="module" src="/static/liquid.js"></script>
 <script defer src="/static/player-controls.js"></script>
 <script defer src="/static/text.js"></script>
 <script defer src="/static/commentary.js"></script>
+<script defer src="/static/caption-review.js"></script>
 <script defer src="/static/app.js"></script>
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
@@ -652,6 +654,16 @@
                 <p class="cc-error" role="alert" x-show="commentaryStyleError()" x-text="commentaryStyleError()"></p>
                 <div class="cc-preview"><span :style="commentaryPreview()" x-text="t('commentarySample')"></span></div>
               </div>
+            </template>
+            <template x-if="commentarySubtitles !== 'off'">
+              <label class="row cr-pref" for="commentary-review" x-effect="captionDraftLookup()">
+                <span class="row-main">
+                  <b x-text="t('crPref')"></b>
+                  <small x-text="prefs.commentary_review !== true ? t('crPrefOff') : captionDraftNote?.edited ? t('crPrefDraft', {n:captionDraftNote.edited}) : t('crPrefHelp')"></small>
+                </span>
+                <input id="commentary-review" type="checkbox" role="switch" class="switch" :checked="prefs.commentary_review === true"
+                       :disabled="recordChecking || commentarySubmitting" @change="setCaptionReviewPref($el.checked)">
+              </label>
             </template>
           </div>
         </template>
@@ -1903,6 +1915,259 @@
         <button type="button" class="btn primary cc-confirm" :disabled="commentaryReview().invalid"
                 @click="confirmCommentaryEditor()" x-text="commentaryAction()"></button>
       </footer>
+    </div>
+  </template>
+</dialog>
+
+<dialog class="sheet cr-sheet" aria-labelledby="cr-title" aria-describedby="cr-help"
+        @cancel.prevent="captionEscape()" @close="if (captionReview) closeCaptionReview()" @keydown="captionKeys($event)">
+  <template x-if="captionReview">
+    <div class="cr-form">
+      <header class="cr-head">
+        <div>
+          <h2 id="cr-title" tabindex="-1" autofocus x-text="t('crTitle')"></h2>
+          <p id="cr-help" class="cr-help" x-text="t(captionReview.phase === 'editing' ? 'crHelp' : 'crPrepareHelp')"></p>
+        </div>
+        <button type="button" class="icon-btn cr-close" @click="captionClose()" :title="t('crClose')" :aria-label="t('crClose')"><svg><use href="#i-x"/></svg></button>
+        <ul class="cr-facts" x-show="captionReview.phase === 'editing'" :aria-label="t('crFacts')">
+          <template x-for="(fact, i) in captionSummary()" :key="i"><li x-text="fact"></li></template>
+        </ul>
+      </header>
+
+      <section class="cr-progress" x-show="captionReview.phase === 'preparing'" aria-live="polite">
+        <span class="spinner"></span>
+        <b class="cr-stage" x-text="captionStage()"></b>
+        <span class="bar big" role="progressbar" :aria-label="captionStage()" :aria-valuenow="captionProgress()" aria-valuemin="0" aria-valuemax="100"><span :style="'width:' + captionProgress() + '%'"></span></span>
+        <p class="hint" x-text="t('crPrepareNote')"></p>
+        <button type="button" class="btn cr-cancel-prepare" @click="captionCancelPrepare()" x-text="t('cancel')"></button>
+      </section>
+
+      <section class="cr-failed" x-show="captionReview.phase === 'error'">
+        <p class="cr-error" role="alert" x-text="captionReview.error"></p>
+        <div>
+          <button type="button" class="btn cr-back" @click="captionBack()" x-text="t('crBack')"></button>
+          <button type="button" class="btn primary cr-retry" @click="captionPrepare()"><span x-text="t('crRetry')"></span></button>
+        </div>
+      </section>
+
+      <template x-if="captionReview.phase === 'editing' && captionSeg()">
+        <div class="cr-body" :inert="captionReview.confirming">
+          <div class="cr-pieces" role="tablist" x-show="captionReview.draft.segments.length > 1" :aria-label="t('crPiecesLabel')">
+            <template x-for="(seg, i) in captionReview.draft.segments" :key="seg.key">
+              <button type="button" role="tab" class="cr-piece" :class="seg.status" :aria-selected="i === captionReview.seg"
+                      @click="captionSelectPiece(i)">
+                <b x-text="captionPieceTitle(seg)"></b>
+                <span x-text="seg.player"></span>
+                <small class="num" x-text="seg.status === 'failed' ? t('crPieceFailed') : seg.status === 'silent' ? t('crPieceSilent') : t('crPieceCount', {n:seg.captions.length})"></small>
+                <i class="cr-dot" x-show="captionChanges(seg)" :title="t('crModified', {n:captionChanges(seg)})"></i>
+              </button>
+            </template>
+          </div>
+
+          <div class="cr-tools">
+            <button type="button" class="btn small cr-undo" :disabled="!captionReview.undo" @click="captionUndo()" title="Ctrl+Z" x-text="t('crUndo')"></button>
+            <button type="button" class="btn small cr-redo" :disabled="!captionReview.redo" @click="captionRedo()" title="Ctrl+Y" x-text="t('crRedoStep')"></button>
+            <button type="button" class="btn small cr-add" :disabled="!captionWritable()" @click="captionAdd()"><svg><use href="#i-plus"/></svg><span x-text="t('crAdd')"></span></button>
+            <button type="button" class="btn small cr-find-open" :aria-expanded="captionReview.find.open" title="Ctrl+F"
+                    @click="captionFindToggle()" x-text="t('crFind')"></button>
+            <span class="cr-save" :class="captionSaveState()" aria-live="polite"
+                  x-text="captionReview.saveError || t({saving:'crSaving', pending:'crPending', saved:'crSaved'}[captionSaveState()] || 'crAutosave')"></span>
+          </div>
+
+          <div class="cr-find" x-show="captionReview.find.open" role="search">
+            <input id="cr-find" class="text-input inline" type="text" autocomplete="off" spellcheck="false" maxlength="100"
+                   :placeholder="t('crFindWhat')" :aria-label="t('crFindWhat')" x-model="captionReview.find.query"
+                   @input="captionFindChanged()" @keydown.enter.prevent="if (!$event.isComposing) captionFindStep($event.shiftKey ? -1 : 1, false)">
+            <input id="cr-replace" class="text-input inline" type="text" autocomplete="off" spellcheck="false" maxlength="100"
+                   :placeholder="t('crReplaceWith')" :aria-label="t('crReplaceWith')" x-model="captionReview.find.replace"
+                   @input="captionReview.find.pending = null">
+            <div class="segmented tiny" role="radiogroup" x-show="captionReview.draft.segments.length > 1" :aria-label="t('crScope')">
+              <button type="button" role="radio" class="cr-scope-here" :aria-checked="captionReview.find.scope === 'here'"
+                      @click="captionReview.find.scope = 'here'; captionFindChanged()" x-text="t('crScopeHere')"></button>
+              <button type="button" role="radio" class="cr-scope-all" :aria-checked="captionReview.find.scope === 'all'"
+                      @click="captionReview.find.scope = 'all'; captionFindChanged()" x-text="t('crScopeAll')"></button>
+            </div>
+            <label class="cr-check"><input type="checkbox" x-model="captionReview.find.matchCase" @change="captionFindChanged()"><span x-text="t('crMatchCase')"></span></label>
+            <span class="num cr-count" aria-live="polite" x-text="captionMatchLabel()"></span>
+            <button type="button" class="btn small cr-prev" :disabled="!captionMatches().length" @click="captionFindStep(-1)" x-text="t('crPrev')"></button>
+            <button type="button" class="btn small cr-next" :disabled="!captionMatches().length" @click="captionFindStep(1)" x-text="t('crNext')"></button>
+            <button type="button" class="btn small cr-replace-one" :disabled="!captionMatches().length" @click="captionReplaceOne()" x-text="t('crReplaceOne')"></button>
+            <button type="button" class="btn small cr-replace-all" :disabled="!captionMatches().length" @click="captionReplaceAsk()" x-text="t('crReplaceAll')"></button>
+            <button type="button" class="icon-btn cr-find-close" @click="captionFindToggle(false)" :title="t('close')" :aria-label="t('close')"><svg><use href="#i-x"/></svg></button>
+            <p class="cr-pending" x-show="captionReview.find.pending" role="alert">
+              <span x-text="captionReview.find.pending ? t('crReplaceAsk', {n:captionReview.find.pending.captions, m:captionReview.find.pending.hits}) : ''"></span>
+              <button type="button" class="btn small primary cr-replace-yes" @click="captionReplaceAll()"><span x-text="t('crReplaceOne')"></span></button>
+              <button type="button" class="btn small cr-replace-no" @click="captionReview.find.pending = null" x-text="t('cancel')"></button>
+            </p>
+            <p class="cr-find-note" x-show="captionReview.find.note" role="status" x-text="captionReview.find.note"></p>
+          </div>
+
+          <div class="cr-main">
+            <div class="cr-list">
+              <p class="cr-banner" x-show="captionSeg().status !== 'ok' || captionSeg().error" role="status">
+                <span x-text="captionSeg().status === 'silent' ? t('crSilent') : t(captionSeg().status === 'failed' ? 'crPieceError' : 'crKept', {e:captionSeg().error || ''})"></span>
+                <button type="button" class="btn small cr-retry-piece" x-show="captionSeg().status === 'failed'" @click="captionRetryPiece()" x-text="t('crRetryPiece')"></button>
+              </p>
+              <template x-for="(c, i) in captionSeg().captions" :key="captionSeg().key + '/' + c.id">
+                <div class="cr-row" :class="captionRowClass(c)" @click="captionActivate(c)">
+                  <p class="cr-round-mark" x-show="captionRoundMark(captionSeg(), i)" x-text="t('roundN', {r:captionRoundMark(captionSeg(), i)})"></p>
+                  <button type="button" class="icon-btn cr-play" :disabled="!captionSeg().audio" @click.stop="captionRowPlay(c)"
+                          :title="t(captionReview.playing && captionReview.single === c.id ? 'crPause' : 'crPlayOne')"
+                          :aria-label="t(captionReview.playing && captionReview.single === c.id ? 'crPause' : 'crPlayOne') + ' · ' + t('crCaptionN', {n:i + 1})">
+                    <svg x-show="!(captionReview.playing && captionReview.single === c.id)"><use href="#i-play"/></svg>
+                    <svg x-show="captionReview.playing && captionReview.single === c.id" viewBox="0 0 24 24" class="cr-pause-icon"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+                  </button>
+                  <button type="button" class="cr-time num" @click.stop="captionToggleTimes(c)" :aria-expanded="captionReview.timesFor === c.id"
+                          :title="t('crEditTimes')" x-text="captionClock(c.start) + ' — ' + captionClock(c.end)"></button>
+                  <textarea class="cr-text" rows="1" maxlength="300" spellcheck="false" autocomplete="off" :id="'cr-text-' + c.id"
+                            :value="c.text" :placeholder="t('crTextPlaceholder')" :aria-label="t('crCaptionN', {n:i + 1})"
+                            x-effect="captionFit($el, c.text)"
+                            @focus="captionFocus(c)" @input="captionInput(c, $el)" @blur="captionBlur(c, $el)" @keydown="captionTextKey(c, $event)"
+                            @compositionstart="captionReview.composing = true"
+                            @compositionend="captionReview.composing = false; captionInput(c, $el)"></textarea>
+                  <span class="cr-state" x-show="captionState(captionSeg(), c)"
+                        x-text="t(captionState(captionSeg(), c) === 'added' ? 'crAdded' : 'crEdited')"></span>
+                  <template x-if="captionReview.timesFor === c.id">
+                    <div class="cr-times" @click.stop>
+                      <template x-for="field in ['start', 'end']" :key="field">
+                        <div class="cr-time-field">
+                          <label :for="'cr-' + field + '-' + c.id" x-text="t(field === 'start' ? 'crStart' : 'crEnd')"></label>
+                          <button type="button" class="btn small" :class="'cr-' + field + '-earlier'" @click="captionNudge(c, field, -1)"
+                                  :title="t('crEarlier')" :aria-label="t(field === 'start' ? 'crStart' : 'crEnd') + ' · ' + t('crEarlier')">−0.1</button>
+                          <input class="text-input inline num" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"
+                                 :class="'cr-' + field" :id="'cr-' + field + '-' + c.id" :value="captionClock(c[field])"
+                                 :aria-invalid="captionReview.timeError?.id === c.id" :aria-describedby="'cr-row-error-' + c.id"
+                                 @change="captionTimeTyped(c, field, $el)" @keydown.enter.prevent="$el.blur()">
+                          <button type="button" class="btn small" :class="'cr-' + field + '-later'" @click="captionNudge(c, field, 1)"
+                                  :title="t('crLater')" :aria-label="t(field === 'start' ? 'crStart' : 'crEnd') + ' · ' + t('crLater')">+0.1</button>
+                          <button type="button" class="btn small" :class="'cr-' + field + '-here'" :disabled="!captionSeg().audio"
+                                  @click="captionMark(c, field)" x-text="t('crUseHere')"></button>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+                  <template x-if="captionReview.active === c.id">
+                    <div class="cr-actions" @click.stop @mousedown.prevent>
+                      <button type="button" class="link small cr-split" :title="t('crSplitTip')" @click="captionSplit(c)" x-text="t('crSplit')"></button>
+                      <button type="button" class="link small cr-merge" x-show="i < captionSeg().captions.length - 1" @click="captionMerge(c)" x-text="t('crMerge')"></button>
+                      <button type="button" class="link small cr-add-below" @click="captionAdd(c)" x-text="t('crAddBelow')"></button>
+                      <button type="button" class="link small cr-times-toggle" @click="captionToggleTimes(c)" x-text="t('crEditTimes')"></button>
+                      <button type="button" class="link small cr-restore-one" x-show="c.ai != null && captionState(captionSeg(), c)"
+                              @click="captionRestoreOne(c)" x-text="t('crRestoreOne')"></button>
+                      <button type="button" class="link small cr-delete" @click="captionDelete(c)" x-text="t('crDelete')"></button>
+                    </div>
+                  </template>
+                  <p class="cr-error cr-row-error" role="alert" :id="'cr-row-error-' + c.id" x-show="captionReview.timeError?.id === c.id"
+                     x-text="captionReview.timeError?.id === c.id ? captionReview.timeError.text : ''"></p>
+                </div>
+              </template>
+              <p class="cr-empty hint" x-show="!captionSeg().captions.length && captionSeg().status === 'ok'" x-text="t('crNoCaptions')"></p>
+            </div>
+
+            <aside class="cr-side" :aria-label="t('crStyle')">
+              <div class="cr-preview" :class="{busy:captionReview.previewBusy}">
+                <img x-show="captionReview.preview" :src="captionReview.preview" :alt="t('crPreviewAlt')">
+                <span class="hint" x-show="!captionReview.preview" x-text="captionReview.previewError || t('crPreviewWait')"></span>
+              </div>
+              <small class="cr-preview-note" x-text="t('crPreviewNote')"></small>
+              <p class="cr-warn" x-show="captionReview.previewScale < 100" role="status" x-text="t('crLongWarn', {n:captionReview.previewScale})"></p>
+              <p class="cr-error" x-show="captionReview.previewError && captionReview.preview" role="alert" x-text="captionReview.previewError"></p>
+              <details class="cr-style" :open="captionReview.styleOpen" @toggle="captionReview.styleOpen = $el.open">
+                <summary x-text="t('crStyle')"></summary>
+                <div class="cr-style-controls">
+                  <label><span x-text="t('commentaryFont')"></span>
+                    <select class="select cr-font" @change="captionStyle('font', $el.value)">
+                      <template x-for="font in Object.keys(commentaryFonts)" :key="font">
+                        <option :value="font" :selected="commentaryStyle().font === font" x-text="lang === 'zh' ? commentaryFonts[font] : font"></option>
+                      </template>
+                    </select>
+                  </label>
+                  <label><span x-text="t('commentarySize')"></span>
+                    <input class="text-input inline cr-size" type="number" min="28" max="80" step="1" required :value="commentaryStyle().size"
+                           :aria-invalid="!!commentaryStyleError()" @input="captionStyle('size', $el.value === '' ? '' : Number($el.value))">
+                  </label>
+                  <label><span x-text="t('commentaryColor')"></span>
+                    <span class="cc-color">
+                      <input class="cr-color" type="color" :value="commentaryStyle().color" @input="captionStyle('color', $el.value.toUpperCase())">
+                      <span x-text="commentaryStyle().color"></span>
+                    </span>
+                  </label>
+                </div>
+                <p class="cr-error" role="alert" x-show="commentaryStyleError()" x-text="commentaryStyleError()"></p>
+                <small x-text="t('crStyleNote')"></small>
+              </details>
+              <p class="hint cr-keys" x-text="t('crKeys')"></p>
+            </aside>
+          </div>
+
+          <div class="cr-player">
+            <button type="button" class="icon-btn cr-toggle" :disabled="!captionSeg().audio || captionReview.audioLoading" @click="captionToggle()"
+                    :title="t(captionReview.playing ? 'crPause' : 'crPlay')" :aria-label="t(captionReview.playing ? 'crPause' : 'crPlay')">
+              <svg x-show="!captionReview.playing"><use href="#i-play"/></svg>
+              <svg x-show="captionReview.playing" viewBox="0 0 24 24" class="cr-pause-icon"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+            </button>
+            <button type="button" class="btn small cr-replay" :disabled="!captionSeg().audio || captionReview.active == null"
+                    @click="captionReplay()" x-text="t('crReplay')"></button>
+            <span class="num cr-position" x-text="captionClock(captionReview.position) + ' / ' + captionClock(captionTotal())"></span>
+            <canvas class="cr-wave" role="slider" tabindex="0" x-effect="captionDraw()" @resize.window="captionDraw()"
+                    @click="captionSeek($event)" @keydown.left.prevent="captionStep(-1)" @keydown.right.prevent="captionStep(1)"
+                    :aria-label="t('crSeek')" aria-valuemin="0" :aria-valuemax="Math.round(captionTotal())"
+                    :aria-valuenow="Math.round(captionReview.position)" :aria-valuetext="captionClock(captionReview.position)"></canvas>
+            <label class="cr-opt"><span x-text="t('crSpeed')"></span>
+              <select class="select cr-rate" @change="captionSetRate(Number($el.value))">
+                <template x-for="speed in captionSpeeds" :key="speed">
+                  <option :value="speed" :selected="speed === captionReview.rate" x-text="speed + '×'"></option>
+                </template>
+              </select>
+            </label>
+            <label class="cr-opt"><span x-text="t('crContext')"></span>
+              <select class="select cr-context" @change="captionReview.context = Number($el.value)">
+                <option value="0" :selected="!captionReview.context" x-text="t('crContextNone')"></option>
+                <template x-for="seconds in [0.5, 1, 2]" :key="seconds">
+                  <option :value="seconds" :selected="seconds === captionReview.context" x-text="t('crContextSec', {n:seconds})"></option>
+                </template>
+              </select>
+            </label>
+            <label class="cr-check"><input type="checkbox" class="cr-continuous" x-model="captionReview.continuous"><span x-text="t('crContinuous')"></span></label>
+            <label class="cr-check"><input type="checkbox" class="cr-follow" x-model="captionReview.follow"><span x-text="t('crFollow')"></span></label>
+            <p class="cr-error" role="alert" x-show="captionReview.audioError">
+              <span x-text="captionReview.audioError"></span>
+              <button type="button" class="btn small cr-audio-again" x-show="captionReview.audioGone" @click="captionAgain()" x-text="t('crAudioAgain')"></button>
+            </p>
+          </div>
+        </div>
+      </template>
+
+      <div class="cr-end">
+      <div class="cr-ask" x-show="captionReview.ask" role="alert">
+        <p x-text="captionAskText()"></p>
+        <div>
+          <button type="button" class="btn small primary cr-ask-redo" x-show="captionReview.ask?.type === 'redo'" @click="captionRedoNow()"><span x-text="t('crRedoYes')"></span></button>
+          <button type="button" class="btn small primary cr-ask-restore" x-show="captionReview.ask?.type === 'restore' && captionReview.ask.n" @click="captionRestore(false)"><span x-text="t('crRestoreHere')"></span></button>
+          <button type="button" class="btn small cr-ask-restore-all" x-show="captionReview.ask?.type === 'restore' && (captionReview.ask.many || !captionReview.ask.n)" @click="captionRestore(true)" x-text="t('crRestoreAll')"></button>
+          <button type="button" class="btn small primary cr-ask-confirm" x-show="captionReview.ask?.type === 'confirm'" @click="captionConfirm(true)"><span x-text="t('crConfirmAnyway')"></span></button>
+          <button type="button" class="btn small primary cr-ask-back" x-show="captionReview.ask?.type === 'changed'" @click="captionBack()"><span x-text="t('crBack')"></span></button>
+          <button type="button" class="btn small destructive cr-ask-abandon" x-show="captionReview.ask?.type === 'unsaved'" @click="captionAbandon()" x-text="t('crAbandon')"></button>
+          <button type="button" class="btn small cr-ask-no" @click="captionReview.ask = null"
+                  x-text="t(['redo', 'restore'].includes(captionReview.ask?.type) ? 'cancel' : ['confirm', 'unsaved'].includes(captionReview.ask?.type) ? 'crKeepEditing' : 'ok')"></button>
+        </div>
+      </div>
+      <p class="cr-note" x-show="captionReview.note && !captionReview.ask && captionReview.phase === 'editing'" role="status" x-text="captionReview.note"></p>
+
+      <footer class="cr-foot" x-show="captionReview.phase === 'editing'">
+        <button type="button" class="btn cr-back" :disabled="captionReview.confirming || captionReview.leaving" @click="captionLeave(true)" x-text="t('crBack')"></button>
+        <button type="button" class="btn cr-recognise" :disabled="captionReview.confirming" @click="captionRedoAsk()"
+                x-text="t(captionReview.draft?.segments.length > 1 ? 'crRedoPiece' : 'crRedo')"></button>
+        <button type="button" class="btn cr-restore" :disabled="captionReview.confirming || !captionReview.draft || !captionTotalChanges()"
+                @click="captionRestoreAsk()" x-text="t('crRestore')"></button>
+        <span class="cr-gap"></span>
+        <button type="button" class="btn cr-save-draft" :disabled="captionReview.confirming" @click="captionSaveDraft()" x-text="t('crSaveDraft')"></button>
+        <button type="button" class="btn primary cr-confirm" :disabled="captionReview.confirming" @click="captionConfirm()"><span x-text="captionConfirmLabel()"></span></button>
+      </footer>
+      </div>
+
+      <audio preload="none" hidden @timeupdate="captionProgressed($el)" @ended="captionProgressed($el)"
+             @pause="captionProgressed($el)" @error="captionAudioFailed()"></audio>
     </div>
   </template>
 </dialog>

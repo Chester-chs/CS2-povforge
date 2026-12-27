@@ -18,17 +18,17 @@
 
 Choose the player and rounds. **POVForge** plays the demo in CS2, records the first-person view and exports an MP4. Follow one player for an entire match, or combine highlights from up to 20 matches.
 
-> This guide follows `main`. The standalone **Commentary & subtitles** page and per-kill weapon filters are available in source. The v1.1.0 downloads predate both changes.
-
 ## Keys, commentary and captions
 
 **Follow the movement.** Turn on the key overlay for a match or a reel. Confirm W, A, S, D, Space and Ctrl or choose your own labels. They light up above the money counter based on the actions in the demo.
 
 **Hear the original call.** Open **Commentary & subtitles** in the sidebar, select one demo and add the same match's recording or a public Bilibili link. POVForge uses the clock and kill feed to match the commentary to the player's view. It isolates the voice locally and mixes it with the game's audio.
 
-**Choose the clip.** Consecutive rounds play in full, with no cuts between them. You can also listen to the broadcast and mark a start and end across rounds. Pick the font, size and color for Chinese or English captions. [See timing examples](docs/guide.en.md#match-commentary)
+**Choose the clip.** Consecutive rounds play in full, with no cuts between them. You can also listen to the broadcast and mark a start and end across rounds. [See timing examples](docs/guide.en.md#match-commentary)
 
-<p align="center"><a href="docs/images/controls-en.webp"><img src="docs/images/controls-en.webp" width="100%" alt="Confirm the key labels and select the commentary language"></a></p>
+**Review captions.** Caption review is on by default. Listen to each line, correct names and terms and adjust the timing, font, size and colour. Edits save automatically. Each queued video uses the copy you confirmed. Turn off review to use automatic captions. [See the walkthrough](docs/guide.en.md#check-captions-before-recording)
+
+<p align="center"><a href="docs/images/controls-en.webp"><img src="docs/images/controls-en.webp" width="100%" alt="Confirm the key labels and enable caption review before recording"></a></p>
 
 ## Quick start
 
@@ -53,7 +53,7 @@ You need **Windows 10 or 11**, Steam and Counter-Strike 2. FFmpeg is included. T
 
 <p align="center">
   <a href="docs/images/library.png"><img src="docs/images/library.png" width="49%" alt="Match library"></a>
-  <a href="docs/images/reel.png"><img src="docs/images/reel.png" width="49%" alt="Highlight editor"></a>
+  <a href="docs/images/reel-en.webp"><img src="docs/images/reel-en.webp" width="49%" alt="Filtering individual AWP kills in the highlights editor"></a>
 </p>
 
 ## More options
@@ -62,6 +62,9 @@ You need **Windows 10 or 11**, Steam and Counter-Strike 2. FFmpeg is included. T
 <summary><strong>Filters, player settings and editing</strong></summary>
 
 - **Filter individual kills.** Select AWP to keep just the three AWP kills from a round with three AWP and two AK kills. Consecutive hits stay together. Intervening kills with other weapons are cut out. Choose several weapons or utility types, or narrow the selection to smoke kills, no-scopes and other kill types.
+
+  <a href="docs/images/weapons-en.webp"><img src="docs/images/weapons-en.webp" width="100%" alt="Selecting AWP to keep only matching kills"></a>
+
 - **Cut the wait.** The kill modes and highlight reels can skip gaps over ten seconds. Keep three seconds after the earlier kill and five before the next.
 - **Match the setup.** Record at your own CS2 resolution or use a pro's published crosshair and viewmodel. Choose stretched 4:3 or black bars.
 - **Finish the edit.** Jump to a round or kill in the library, trim a cut or change the intro. For reels without commentary, sync kills to music, search for tracks cleared for commercial use or add lyrics.
@@ -91,7 +94,7 @@ Enable matchmaking autopilot, download a replay in CS2 and quit the game to star
 
 Closing the window normally hides it in the system tray. Recordings keep running. Double-click the orange icon or reopen the app to restore the window. Right-click the icon to check progress, open the output folder or quit when idle. You can turn off **Close to the system tray** in Settings. Browser mode and systems without a tray retain their usual close behavior.
 
-Click or press Esc to skip the startup animation. Reduced motion and tray restores skip it automatically. The app checks for updates. Version 1.0.2 refreshes standard installer shortcut icons and keeps custom icons and launch arguments.
+Click or press Esc to skip the startup animation. Reduced motion and tray restores skip it automatically. The app checks for updates. Since version 1.0.2, upgrading refreshes the icons of standard installer shortcuts and keeps custom icons and launch arguments.
 
 </details>
 

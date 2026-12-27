@@ -55,6 +55,21 @@ def workspace_site():
                 self.send_header('Content-Length',str(end-start+1))
                 if header:self.send_header('Content-Range',f'bytes {start}-{end}/{len(data)}')
                 self.end_headers();self.wfile.write(data[start:end+1]);return
+            if self.path in state.get('files', {}):
+                # A test's own media, with ranges so that the page can seek in it.
+                from povforge.reference import byte_range
+                data, kind = state['files'][self.path]
+                header = self.headers.get('Range')
+                start, end = byte_range(header, len(data)) if header else (0, len(data) - 1)
+                self.send_response(206 if header else 200)
+                self.send_header('Content-Type', kind)
+                self.send_header('Accept-Ranges', 'bytes')
+                self.send_header('Content-Length', str(end - start + 1))
+                if header:
+                    self.send_header('Content-Range', f'bytes {start}-{end}/{len(data)}')
+                self.end_headers()
+                self.wfile.write(data[start:end + 1])
+                return
             if self.path == '/':
                 return self.respond((STATIC / 'index.html').read_bytes(), 'text/html; charset=utf-8')
             if self.path.startswith('/static/'):
@@ -62,7 +77,7 @@ def workspace_site():
                 if STATIC.resolve() in f.parents and f.is_file():
                     return self.respond(f.read_bytes(), CONTENT_TYPES.get(f.suffix, 'application/octet-stream'))
             if self.path == '/api/state':
-                return self.respond(state)
+                return self.respond({k: v for k, v in state.items() if k not in ('routes', 'files')})
             if self.path == '/api/demos':
                 return self.respond(state.get('demos', demos))
             if self.path == '/api/library':
@@ -76,6 +91,10 @@ def workspace_site():
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+            if self.path in state.get('routes', {}):
+                # A test's own endpoint: returns (data, status).
+                data, status = state['routes'][self.path](body)
+                return self.respond(data, status=status)
             if self.path == '/api/demos/refresh':
                 return self.respond({'demos': state.get('demos', demos), 'issues': []})
             if self.path == '/api/preflight':

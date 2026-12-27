@@ -217,6 +217,17 @@ function commentaryState() {
       return {commentary:this.commentary, items:this.commentarySegments().map(item =>
         ({...this.reelRequestItem(item), ...cuts?.[cutKey(item)]}))};
     },
+    // The rounds exactly as the queue receives them. The caption review names a selection by them too.
+    commentaryReelItems() {
+      const items = this.commentaryRequest().items;
+      if (!this.weaponFiltered) return items;
+      const shots = this.commentaryShots(true);
+      if (!shots?.length) return null;
+      const selected = new Set(shots.map(s => s.index));
+      // Keep explicit single-round boundaries if a filtered-out clip used to
+      // separate two neighbouring rounds in the user's presentation order.
+      return items.filter((_, i) => selected.has(i)).map(item => ({...item, end_round:item.end_round ?? item.round}));
+    },
     // The recording clock can only be mapped by the backend, on an explicit user request.
     async matchCommentaryWindows() {
       const editor = this.commentaryEditor;
@@ -584,6 +595,21 @@ function commentaryState() {
         this.recomputeCommentary();
       }
       if (editor.watch == null) return;
+      if (this.captionReviewWanted?.()) {
+        // Captions are recognised and proofread now, before anything is recorded. What would stop the
+        // recording is found first, not after the proofreading.
+        const items = this.commentaryReelItems();
+        if (!items?.length) return;
+        // Taken now: the times and the weapon matches of this sheet were stored just above, and the
+        // guard of the sheet itself (from before they were) would call that a change.
+        const unchanged = this.commentaryGuard();
+        this.commentarySubmitting = true;
+        let ready = false;
+        try { ready = await this.checkRecording({kind:'reel', items, trial:false}); }
+        finally { this.commentarySubmitting = false; }
+        if (ready && unchanged()) this.openCaptionReview(editor.watch);
+        return;
+      }
       this.commentarySubmitting = true;
       try { await this.submitReel(editor.watch); }
       finally { this.commentarySubmitting = false; }

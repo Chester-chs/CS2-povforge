@@ -148,8 +148,9 @@ def load_prefs() -> dict:
     for key, (low, high, new) in SLIDERS.items():
         if type(prefs.get(key)) is not int or not low <= prefs[key] <= high:
             prefs[key] = new
+    # commentary_review: read and correct the recognised captions before recording (on unless turned off)
     for key, new in {**MUSIC_SWITCHES, **AGENT_SWITCHES, "close_to_tray": True,
-                     "keyboard": False, "reel_keyboard": False}.items():
+                     "keyboard": False, "reel_keyboard": False, "commentary_review": True}.items():
         if type(prefs.get(key)) is not bool:
             prefs[key] = new
     try:

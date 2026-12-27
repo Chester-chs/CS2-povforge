@@ -177,8 +177,8 @@ def _download(track: dict, path: Path, log, *, previous: int = 0) -> int:
     return size
 
 
-def _check_cache_path(path: Path) -> None:
-    """Check each directory before creating children, including Windows junctions."""
+def _check_cache_path(path: Path, *, existing: bool = False, directory: bool = False) -> None:
+    """Reject links and Windows junctions throughout a cache path. Reads must not create directories."""
     unsafe = "解说缓存路径不安全，请使用普通本地文件夹。"
     if str(path).replace("\\", "/").startswith("//") or ".." in path.parts or ":" in str(path)[2:]:
         raise RuntimeError(unsafe)
@@ -187,11 +187,13 @@ def _check_cache_path(path: Path) -> None:
         try:
             info = item.lstat()
         except FileNotFoundError:
+            if existing:
+                raise
             if item == path:
                 return
             item.mkdir(exist_ok=True)
             info = item.lstat()
-        expected = stat.S_ISREG if item == path else stat.S_ISDIR
+        expected = stat.S_ISREG if item == path and not directory else stat.S_ISDIR
         if not expected(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise RuntimeError(unsafe)
 

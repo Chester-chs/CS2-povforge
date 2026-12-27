@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import tools
@@ -47,6 +48,22 @@ CLEAR_GAP = 0.8             # a pause this long after a phrase clears the screen
 RUN_TIMEOUT = 3600          # seconds; a song takes a minute or two on a CPU
 
 _LOCK = threading.Lock()    # one download or recognition at a time
+
+
+class Stopped(Exception):
+    """The caller ended a recognition it had asked for. Not a failure, and nothing of it is kept."""
+
+
+@contextmanager
+def _turn(stop=None):
+    """Wait for the engine. A caller that can stop is not held behind another recognition."""
+    while not _LOCK.acquire(timeout=.25 if stop else -1):
+        if stop():
+            raise Stopped
+    try:
+        yield
+    finally:
+        _LOCK.release()
 
 
 class NotInstalled(RuntimeError):
@@ -176,14 +193,15 @@ def recognize(media: Path, progress=None, *, language: str = "auto", ffmpeg: str
             "lines": sum(1 for row in text.splitlines() if not row.endswith("]"))}
 
 
-def transcribe_voice(wav: Path, language: str, prompt: str) -> list[dict]:
-    """Transcribe an already isolated, mono 16 kHz commentary cut. Times are relative to that cut."""
+def transcribe_voice(wav: Path, language: str, prompt: str, stop=None) -> list[dict]:
+    """Transcribe an already isolated, mono 16 kHz commentary cut. Times are relative to that cut.
+    ``stop()`` is asked a few times a second: once true, the engine is ended and Stopped is raised."""
     if language not in ("zh", "en", "auto"):
         raise ValueError("Unsupported commentary language.")
     if not ready():
         raise NotInstalled("请先安装本地字幕识别组件。 The speech recogniser is missing.")
     flags = (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if sys.platform == "win32" else 0
-    with _LOCK, tempfile.TemporaryDirectory(prefix="povforge-voice-") as temp:
+    with _turn(stop), tempfile.TemporaryDirectory(prefix="povforge-voice-") as temp:
         out = Path(temp) / "speech"
         args = [str(engine_exe()), "-m", str(model_dir() / MODEL[0]), "-f", str(wav.resolve()), "-l", language,
                 "-ojf", "-of", str(out), "--vad", "-vm", str(model_dir() / VAD[0]), "-vsd", "320", "-vp", "140",
@@ -192,7 +210,10 @@ def transcribe_voice(wav: Path, language: str, prompt: str) -> list[dict]:
         if prompt:
             args += ["--prompt", prompt]
         try:
-            _run(args, None, flags)
+            if stop is None:
+                _run(args, None, flags)
+            else:
+                _run(args, None, flags, stop)
             result = json.loads(out.with_suffix(".json").read_text(encoding="utf-8", errors="replace"))
             segments = result["transcription"]
             if not isinstance(segments, list):
@@ -203,18 +224,27 @@ def transcribe_voice(wav: Path, language: str, prompt: str) -> list[dict]:
                                "Could not transcribe commentary. Retry or turn off subtitles.") from None
 
 
-def _run(cmd: list[str], progress, flags: int) -> None:
+def _run(cmd: list[str], progress, flags: int, stop=None) -> None:
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                             text=True, encoding="utf-8", errors="replace", creationflags=flags)
-    expired = threading.Event()
+    expired, stopped, ended = threading.Event(), threading.Event(), threading.Event()
 
-    def stop():
+    def overdue():
         expired.set()
         proc.kill()
 
-    watchdog = threading.Timer(RUN_TIMEOUT, stop)
+    def watch():
+        while not ended.wait(.2):
+            if stop():
+                stopped.set()
+                proc.kill()
+                return
+
+    watchdog = threading.Timer(RUN_TIMEOUT, overdue)
     watchdog.daemon = True
     watchdog.start()
+    if stop is not None:
+        threading.Thread(target=watch, daemon=True).start()
     tail: list[str] = []
     try:
         for line in proc.stdout:
@@ -225,10 +255,13 @@ def _run(cmd: list[str], progress, flags: int) -> None:
                 tail = (tail + [line.strip()])[-4:]
         proc.wait()
     finally:
+        ended.set()
         watchdog.cancel()
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+    if stopped.is_set():
+        raise Stopped
     if expired.is_set():
         raise RuntimeError("Recognising the lyrics took too long and was stopped. 识别超时，已停止。")
     if proc.returncode != 0:

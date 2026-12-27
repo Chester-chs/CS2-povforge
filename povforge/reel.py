@@ -15,7 +15,6 @@ kill moments are then cut out and joined, with the effects chosen for the reel
 from __future__ import annotations
 
 import json
-import math
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,7 +22,6 @@ from pathlib import Path
 import shutil
 import os
 import tempfile
-import re
 from contextlib import contextmanager, nullcontext
 
 from . import cut_rules, effects, camera, hlae
@@ -35,115 +33,7 @@ from .hlae import actual_starts, clip_id
 from .lead_in import round_openings
 from .media import frame_window, probe
 from . import pipeline
-from .model import KILL_TRAITS, Plan
-
-
-@dataclass(frozen=True)
-class ReelItem:
-    demo: str
-    steamid: str
-    round: int
-    mode: str = "kills"
-    opponent: str = ""
-    weapons: tuple[str, ...] = ()
-    teammate: str = ""
-    switches: tuple[tuple[int, str], ...] = ()
-    auto_director: bool = False
-    traits: tuple[str, ...] = ()      # kill types to keep (model.KILL_TRAITS); none = every kill
-    cut_start: float | None = None  # seconds from freeze end, not from the recorded clip
-    cut_end: float | None = None
-    keep_outro: bool = False
-    outro_seconds: float | None = None  # optional exact stop relative to the next respawn
-    commentary_start: float | None = None  # exact source times measured from the broadcast's start
-    commentary_end: float | None = None
-    end_round: int | None = None  # inclusive, for one uninterrupted commentary segment
-
-    def __post_init__(self):
-        if self.end_round is not None and (self.mode != "kills" or type(self.end_round) is not int
-                                            or not self.round <= self.end_round <= 1000):
-            raise ValueError("请选择有效的连续回合。 Invalid commentary round range.")
-        if self.broadcast_cut:
-            if (self.cut_start is not None or self.cut_end is not None or self.keep_outro
-                    or self.outro_seconds is not None
-                    or any(type(v) not in (int, float) or not 0 <= v <= 86400
-                           for v in (self.commentary_start, self.commentary_end))
-                    or self.commentary_end - self.commentary_start < .25 - 1e-8):
-                raise ValueError("请单独填写解说的开始和结束时间，至少相隔 0.25 秒。 "
-                                 "Choose both broadcast times, at least 0.25 seconds apart.")
-        if type(self.keep_outro) is not bool or (self.keep_outro and self.cut_end is not None):
-            raise ValueError("请选择结束时间或保留回合后的解说。 Choose one commentary ending.")
-        if self.outro_seconds is not None and (not self.keep_outro
-                or type(self.outro_seconds) not in (float, int) or not .01 <= self.outro_seconds <= 86400):
-            raise ValueError("请填写复活后要保留的秒数。 Invalid commentary duration after respawn.")
-        if self.custom_cut:
-            for value in (self.cut_start, self.cut_end):
-                if value is not None and (type(value) not in (int, float)
-                                          or not 0 <= value <= 86400 or not math.isfinite(value)):
-                    raise ValueError("请输入有效的回合时间。 Invalid round time.")
-            if self.mode != "kills":
-                raise ValueError("请在「解说与字幕」中手动选段。 Choose times in Commentary & subtitles.")
-            # An automatic start can include buy time before freeze end.
-            # game_window checks the actual duration against the selected demo.
-            if (self.cut_end is not None and self.cut_start is not None and self.last_round == self.round
-                    and self.cut_end - self.cut_start < .25 - 1e-8):
-                raise ValueError("结束时间须比开始时间至少晚 0.25 秒。 Select at least 0.25 seconds.")
-        if not isinstance(self.weapons,(list,tuple)) or len(self.weapons)>100:
-            raise ValueError('Invalid weapon filter.')
-        values=[]
-        for weapon in self.weapons:
-            if not isinstance(weapon,str): raise ValueError('Invalid weapon filter.')
-            weapon=weapon.lower().removeprefix('weapon_')
-            if not re.fullmatch(r'[a-z0-9_]{1,48}',weapon): raise ValueError('Invalid weapon filter.')
-            values.append(weapon)
-        object.__setattr__(self,'weapons',tuple(sorted(set(values))))
-        if (not isinstance(self.traits, (list, tuple)) or len(self.traits) > 100
-                or any(t not in KILL_TRAITS for t in self.traits)):
-            raise ValueError('Invalid kill type filter.')
-        object.__setattr__(self, 'traits', tuple(t for t in KILL_TRAITS if t in self.traits))
-        if self.mode not in {"kills", "kill_events", "kills_deaths", "duel", "coop"}:
-            raise ValueError("Unknown reel content mode.")
-        if self.round < 1 or not self.steamid or not self.demo:
-            raise ValueError("Choose a demo, player and valid round.")
-        if self.mode == "duel" and (not self.opponent or self.opponent == self.steamid):
-            raise ValueError("Choose two different opposing players for a duel.")
-        if type(self.auto_director) is not bool or (self.auto_director and (self.mode != "coop" or self.switches)):
-            raise ValueError("Automatic direction is available for clutch rounds without manual cuts.")
-        if self.mode == "coop" and (not isinstance(self.teammate, str)
-                                    or (not self.teammate.strip() and not self.auto_director)
-                                    or self.teammate == self.steamid):
-            raise ValueError("Choose a different player as the teammate.")
-        if not isinstance(self.switches, (list, tuple)) or len(self.switches) > 2048:
-            raise ValueError("Invalid camera switches.")
-        cuts = []
-        for cut in self.switches:
-            if (self.mode != "coop" or not isinstance(cut, (list, tuple)) or len(cut) != 2
-                    or type(cut[0]) is not int or cut[0] < 0 or not isinstance(cut[1], str)
-                    or cut[1] not in (self.steamid, self.teammate)):
-                raise ValueError("Invalid camera switch.")
-            cuts.append(tuple(cut))
-        object.__setattr__(self, "switches", tuple(cuts))
-
-    @property
-    def last_round(self) -> int:
-        return self.end_round if self.end_round is not None else self.round
-
-    @property
-    def broadcast_cut(self) -> bool:
-        return self.commentary_start is not None or self.commentary_end is not None
-
-    @property
-    def custom_cut(self) -> bool:
-        return (self.end_round is not None or self.broadcast_cut or self.keep_outro
-                or self.cut_start is not None or self.cut_end is not None)
-
-    @property
-    def filtered(self) -> bool:
-        return bool(self.weapons or self.traits)
-
-    def matches(self, death) -> bool:
-        """A kill passes when it uses a chosen weapon and has one of the chosen kill types."""
-        return ((not self.weapons or death.matches_weapons(self.weapons))
-                and (not self.traits or any(t in death.traits for t in self.traits)))
+from .model import Plan, ReelItem
 
 
 def load_spec(path: Path) -> tuple[str, list[ReelItem]]:
@@ -345,9 +235,12 @@ def log_skipped(stretches: int) -> None:
 
 def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = False,
         fx: dict | None = None, commentary: str = "", commentary_subtitles: str = "auto",
-        commentary_style: dict | None = None) -> Path:
+        commentary_style: dict | None = None, commentary_captions=None) -> Path:
+    """``commentary_captions``: captions the user proofread (commentary.reviewed.Reviewed). They are
+    burned in as they are, and the speech recogniser does not run."""
     cfg.record.limit_output()
-    if not commentary and (commentary_style is not None or any(it.custom_cut for it in items)):
+    if not commentary and (commentary_style is not None or commentary_captions is not None
+                           or any(it.custom_cut for it in items)):
         raise ValueError("请先添加赛事解说。 Choose a commentary source first.")
     if commentary:
         if len({it.demo for it in items}) != 1 or any(it.mode != "kills" for it in items):
@@ -357,7 +250,18 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
         from .commentary import ranges, service
         groups = ranges.group_rounds(items)
         alignment = service.prepare_reel(cfg, groups, commentary, _log, subtitles=commentary_subtitles,
-                                         style=commentary_style)
+                                         style=commentary_style, reviewed=commentary_captions)
+        if alignment.reviewed is not None:
+            # Fail before CS2 opens if the rounds, the weapons or the broadcast are no longer the proofread ones.
+            from .commentary.reviewed import MISMATCH
+            planned = list(alignment.planned_cuts(groups))
+            alignment.reviewed.check(alignment.source_key, commentary_subtitles,
+                                     [(audio.start, audio.end) for *_, audio, _ in planned])
+            for (_, item, *_), segment in zip(planned, alignment.reviewed.segments, strict=True):
+                if (item.steamid, item.round, item.last_round) != (segment.steamid, segment.round, segment.last_round):
+                    raise ValueError(MISMATCH)
+            _log(f"使用已确认的字幕，共 {sum(len(s.captions) for s in alignment.reviewed.segments)} 条。 "
+                 "Using the proofread captions.")
         order, starts, limits = ranges.record_order(cfg, groups, alignment, placeholder)
         try:
             return _plain_join(cfg, title, order, alignment=alignment, commentary_starts=starts,
@@ -366,6 +270,11 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
             work = pipeline.work_root(cfg) / "reel pieces" / safe_filename(title)
             if work.is_dir():
                 shutil.rmtree(work)
+            if alignment.voices is not None:
+                # Every commentary reel keeps its isolated cuts for a retry or a review. Old ones go here,
+                # so the folder stays within its budget for someone who never opens the caption review.
+                from .commentary import voices
+                voices.prune(alignment.voices, alignment.used)
     if any(it.mode == "coop" for it in items):
         if any(it.mode != "coop" for it in items):
             raise ValueError("Use one content mode per reel.")
@@ -697,13 +606,16 @@ def _plain_join(cfg: Config, title: str, order: list, *, alignment=None,
                 if isinstance(limit, BroadcastRange):
                     # This take already covers the full selected interval. Trim the
                     # picture and keys together with the speech, never freeze it.
-                    track = alignment.for_cut(number, tick, b - a, Path(tmp), size, broadcast=limit)
-                    if track is None:
+                    track = alignment.for_cut(number, tick, b - a, Path(tmp), size, broadcast=limit, piece=n - 1)
+                    # A piece the user saw without commentary, and confirmed without captions, keeps its
+                    # game sound. Anything else that cannot be isolated still stops the reel.
+                    if track is None and (alignment.reviewed is None or alignment.reviewed.spoken(n - 1)):
                         raise ValueError(f"第 {number} 回合未能提取所选解说。 "
                                          f"Missing selected commentary for round {number}.")
-                    b += track.extra
-                    order[n - 1] = (clip, a, b, [k for k in order[n - 1][3] if k < b - a])
-                    order.markers[n - 1] = [e for e in order.markers[n - 1] if e["at"] < b - a]
+                    if track is not None:
+                        b += track.extra
+                        order[n - 1] = (clip, a, b, [k for k in order[n - 1][3] if k < b - a])
+                        order.markers[n - 1] = [e for e in order.markers[n - 1] if e["at"] < b - a]
                 else:
                     tail = 0. if limit is None else min(pauses.LOOKAHEAD, max(0., limit - b) + pauses.MAX_HOLD)
                     track = alignment.for_cut(number, tick, b - a, Path(tmp), size, tail=tail)
@@ -730,7 +642,8 @@ def _plain_join(cfg: Config, title: str, order: list, *, alignment=None,
         pieces.append(piece)
     if alignment is not None and not mixed:
         raise ValueError("所有片段均未匹配到解说，未生成集锦。 No reel cuts matched the commentary.")
-    if alignment is not None and alignment.subtitles != "off" and not captioned:
+    if (alignment is not None and alignment.subtitles != "off" and not captioned
+            and getattr(alignment, "reviewed", None) is None):
         raise ValueError("所选片段未识别到解说字幕，请核对语言或关闭字幕。 No captions found. Check the language or turn off subtitles.")
     listing = out_dir / "list.txt"
     listing.write_text("".join(concat_line(p) for p in pieces), encoding="utf-8")

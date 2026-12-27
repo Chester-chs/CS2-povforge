@@ -10,11 +10,12 @@ from pathlib import Path
 
 from .. import demo, lyrics, pipeline
 from ..fsutil import atomic_write_text
-from . import captions, cuts, pauses, ranges
+from . import captions, cuts, pauses, ranges, voices
 from .audio import validate_broadcast
 from .inputs import resolve_video
 from .match import Match, match_round
 from .model import DemoRound, Timeline
+from .reviewed import MISMATCH, START_SLACK, Reviewed
 from .scan import Reader
 from .source import build_timeline
 from .style import normalize_style
@@ -152,28 +153,49 @@ class Alignment:
     clocks: dict[tuple[str, int], cuts.RoundClock] = field(default_factory=dict)
     selections: dict = field(default_factory=dict)
     data: demo.DemoData | None = None
+    reviewed: Reviewed | None = None    # proofread captions: the recogniser is not asked again
+    source_key: str = ""                # which broadcast, as a proofread caption set names it
+    identity: str = ""                  # of the broadcast file, for cuts that were already isolated
+    voices: Path | None = None
+    used: set[str] = field(default_factory=set)     # the kept cuts this run read or wrote
+    planned: tuple[cuts.BroadcastRange, ...] = ()  # before a late first frame moved the in-point
 
-    def for_cut(self, number: int, tick: float, length: float, folder: Path, size: tuple[int, int],
-                *, tail: float | None = None, broadcast: cuts.BroadcastRange | None = None) -> Soundtrack | None:
-        """None requests exact extraction. A zero tail locks the picture but still finds a speech exit."""
-        if number not in self.offsets:
-            return None
-        freeze, base = self.offsets[number]
-        at = base + (tick - freeze) / self.rate
-        if broadcast:
-            if (not math.isclose(at, broadcast.start, abs_tol=1e-5)
-                    or not math.isclose(length, broadcast.duration, abs_tol=1e-5)):
-                raise ValueError("解说与画面时间不符。 Broadcast and picture ranges differ.")
-            at, length = broadcast.start, broadcast.duration
-        if not 0 <= at < at + length <= self.duration + 1e-6:
-            return None
-        voice = folder / "voice.wav"
+    def planned_cuts(self, items):
+        """Every piece of the finished video in order, on the broadcast clock, before anything is recorded."""
+        for index, item in enumerate(items):
+            selection = self.selections.get(item)
+            if selection is not None:
+                for tick, audio, ticks in selection.cuts():
+                    yield index, item, selection, tick, audio, ticks
+
+    def _look(self, at: float, length: float, tail: float | None, broadcast) -> float:
         # Keep a short guard past the allowed edit to distinguish a breath
         # from a pause caused only by the end of the decoded file.
         if broadcast and (broadcast.respawn_at is not None or broadcast.result_at is not None):
-            look = max(0., min(.4, self.duration - at - length))
-        else:
-            look = 0. if tail is None else max(0., min(tail + .4, self.duration - at - length))
+            return max(0., min(.4, self.duration - at - length))
+        return 0. if tail is None else max(0., min(tail + .4, self.duration - at - length))
+
+    def voice_name(self, at: float, length: float, *, tail: float | None = None,
+                   broadcast: cuts.BroadcastRange | None = None) -> str:
+        """Where the isolated cut is kept, or '' when cuts are not kept."""
+        if self.voices is None or not self.identity:
+            return ""
+        return voices.key(self.identity, at, length, self._look(at, length, tail, broadcast), tail, broadcast)
+
+    def cut_voice(self, number: int, at: float, length: float, voice: Path, *, tail: float | None = None,
+                  broadcast: cuts.BroadcastRange | None = None) -> tuple[float, float] | None:
+        """Isolate one cut and close it at a speech pause: where its picture and its speech end."""
+        if not 0 <= at < at + length <= self.duration + 1e-6:
+            return None
+        look = self._look(at, length, tail, broadcast)
+        stored = self.voice_name(at, length, tail=tail, broadcast=broadcast)
+        if stored:
+            self.used.add(stored)
+            # The same samples were isolated for proofreading, or for an earlier take of this cut.
+            ends = voices.fetch(self.voices, stored, voice)
+            if ends is not None:
+                self.log(f"R{number} · 复用已提取的解说人声 / reusing the isolated commentary")
+                return ends
         try:
             try:
                 self.extractor.extract(self.source, at, length + look, voice)
@@ -199,12 +221,99 @@ class Alignment:
                 self.log(f"R{number} · 等解说停顿，延长 {final - length:.2f} 秒 / extended to a speech pause")
             elif spoken_end < length - .05:
                 self.log(f"R{number} · 解说提前 {length - spoken_end:.2f} 秒在停顿处结束 / voice ends before the cut")
+        if stored:
+            voices.store(self.voices, stored, voice, final, spoken_end)
+        return final, spoken_end
+
+    def _original(self, piece, broadcast):
+        """Undo only Selection.from_recorded_start, never a change to an edit or a weapon boundary."""
+        if broadcast and piece is not None and 0 <= piece < len(self.planned):
+            planned = self.planned[piece]
+            delta = broadcast.start - planned.start
+
+            def shifted(expected, actual):
+                if expected is None or actual is None:
+                    return actual == expected
+                return abs(actual - max(0., expected - delta)) < 1e-6
+
+            if (0 < delta <= START_SLACK and abs(planned.end - broadcast.end) < 1e-6
+                    and shifted(planned.result_at, broadcast.result_at)
+                    and shifted(planned.respawn_at, broadcast.respawn_at)):
+                return planned, delta
+        return broadcast, 0.
+
+    def for_cut(self, number: int, tick: float, length: float, folder: Path, size: tuple[int, int],
+                *, tail: float | None = None, broadcast: cuts.BroadcastRange | None = None,
+                piece: int | None = None) -> Soundtrack | None:
+        """None requests exact extraction. A zero tail locks the picture but still finds a speech exit.
+        ``piece`` is the cut's place in the finished video, which names its proofread captions."""
+        if number not in self.offsets:
+            return None
+        freeze, base = self.offsets[number]
+        at = base + (tick - freeze) / self.rate
+        if broadcast:
+            if (not math.isclose(at, broadcast.start, abs_tol=1e-5)
+                    or not math.isclose(length, broadcast.duration, abs_tol=1e-5)):
+                raise ValueError("解说与画面时间不符。 Broadcast and picture ranges differ.")
+            at, length = broadcast.start, broadcast.duration
+        if self.reviewed is not None:
+            if piece is None:
+                raise ValueError(MISMATCH)
+            if self.reviewed.for_interval(piece, at, length).silent:
+                return None  # the user confirmed a game-only piece, not another isolation attempt
+        # A late first frame changes the samples mixed into this take, never the recogniser's
+        # input. Isolate the planned interval once and trim only the copy for this export.
+        original, delay = self._original(piece, broadcast)
+        voice = folder / "voice.wav"
+        samples = folder / "planned.wav" if delay else voice
+        source_start, source_length = (original.start, original.duration) if original else (at, length)
+        ends = self.cut_voice(number, source_start, source_length, samples, tail=tail, broadcast=original)
+        if ends is None:
+            return None
+        final, spoken_end = ends
+        if delay:
+            if final <= delay or not voices.trim_start(samples, voice, delay):
+                raise ValueError("无法同步解说人声。 Could not align the commentary with the first frame.")
+            final -= delay
+            spoken_end = max(0., spoken_end - delay)
         subtitle_filter = ""
         if self.subtitles != "off":
-            lines = captions.recognize(voice, spoken_end, self.subtitles, self.players, self.log)
+            if self.reviewed is not None:
+                # The user already read and corrected these. Recognising again would undo that.
+                lines = self.reviewed.lines(piece, at, length, spoken_end)
+                self.log(f"R{number} · 使用已确认的 {len(lines)} 条字幕 / proofread captions")
+                missing, short = self.reviewed.lost(piece, at, length, spoken_end)
+                if missing or short:
+                    # The video is still made. What it could not show as confirmed is named, never hidden.
+                    self.log(_lost_note(number, missing, short))
+            else:
+                if original and piece is not None and self.voices is not None and self.identity:
+                    from . import review
+                    name = self.voice_name(source_start, source_length, tail=tail, broadcast=original)
+                    heard = review.speech(samples, name, self.subtitles, self.players,
+                                          self.voices.parent / "captions-v1", self.log, False)
+                    lines = captions.lines(heard, spoken_end, self.players, delay=delay)
+                else:
+                    lines = captions.recognize(voice, spoken_end, self.subtitles, self.players, self.log)
+                self.log(f"R{number} · {len(lines)} 条解说字幕 / commentary captions")
             subtitle_filter = lyrics.ass_filter(lines, folder, size, spoken=True, style=self.style)
-            self.log(f"R{number} · {len(lines)} 条解说字幕 / commentary captions")
         return Soundtrack(voice, subtitle_filter, final - length)
+
+
+def _lost_note(number: int, missing: list[str], short: list[str]) -> str:
+    """One line for the task log: the confirmed captions a recorded piece could not show as confirmed."""
+    def named(texts):
+        return "".join(f"「{text}」" for text in texts[:20]) + (f" …(+{len(texts) - 20})" if len(texts) > 20 else "")
+
+    told = []
+    if missing:
+        told.append(f"未显示 / not shown: {named(missing)}")
+    if short:
+        told.append(f"被缩短 / shortened: {named(short)}")
+    return (f"R{number} · 警告：这个片段有 {len(missing)} 条已确认的字幕未能显示，{len(short)} 条被缩短超过 "
+            f"{START_SLACK:g} 秒（录制的片段起点或解说结束处与校对时不同）。 "
+            f"Warning: in this piece {len(missing)} confirmed caption(s) could not be shown and {len(short)} "
+            f"lost more than {START_SLACK:g} s. " + "; ".join(told))
 
 
 class _NoMatchingKills(ValueError):
@@ -230,7 +339,15 @@ def preview_windows(cfg, items, source: str, log) -> list[dict]:
     return result
 
 
-def prepare_reel(cfg, items, source: str, log, *, subtitles="auto", style=None) -> Alignment:
+def source_key(source: str, movie: Path, identity: str = "") -> str:
+    """Name the broadcast in a way that survives clearing the work files and downloading it again."""
+    if source.strip().lower().startswith("https://"):
+        return "bilibili:" + movie.stem        # BV id and episode, as resolve_video names the download
+    return "file:" + (identity or _identity(movie))
+
+
+def prepare_reel(cfg, items, source: str, log, *, subtitles="auto", style=None,
+                 reviewed: Reviewed | None = None) -> Alignment:
     captions.language(subtitles)
     style = normalize_style(style)
     path = Path(items[0].demo)
@@ -304,9 +421,23 @@ def prepare_reel(cfg, items, source: str, log, *, subtitles="auto", style=None) 
                              "The broadcast clock jumps across this selection. Choose a continuous recording.")
         audio = selections[item].audio
         log(f"R{item.round}–R{item.last_round} · {_timecode(audio.start)} – {_timecode(audio.end)}")
-    if subtitles != "off":
-        captions.ensure_ready(log)
     from ..gui.prefs import app_dir
     extractor = VoiceExtractor(cfg.compose.ffmpeg, app_dir() / "models", log)
-    return Alignment(movie, duration, timeline.tickrate, offsets, extractor, log, subtitles,
-                     timeline.players, style, selections=selections, data=data)
+    try:
+        identity = _identity(movie)
+    except OSError:
+        identity = ""       # nothing is kept or reused for a broadcast that cannot be read
+    alignment = Alignment(movie, duration, timeline.tickrate, offsets, extractor, log, subtitles,
+                          timeline.players, style, selections=selections, data=data,
+                          reviewed=reviewed if subtitles != "off" else None,
+                          source_key=source_key(source, movie, identity) if identity else "",
+                          identity=identity, voices=cache / "voices-v1")
+    alignment.planned = tuple(audio for *_, audio, _ in alignment.planned_cuts(items))
+    if subtitles != "off" and reviewed is None:
+        from . import review
+        for audio in alignment.planned:
+            name = alignment.voice_name(audio.start, audio.duration, broadcast=audio)
+            if review.cached_speech(name, subtitles, timeline.players, cache / "captions-v1") is None:
+                captions.ensure_ready(log)  # a missing component must be found before recording
+                break
+    return alignment

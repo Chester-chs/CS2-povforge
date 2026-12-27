@@ -12,7 +12,7 @@ Run the installer, then click the red-orange **P** on the desktop or Start menu 
 
 For a portable copy, download **[PovForge-windows.zip](https://github.com/Chester-chs/CS2-povforge/releases/latest/download/PovForge-windows.zip)**, extract the entire archive and open `PovForge.exe` inside the extracted folder. Do not run it from inside the ZIP.
 
-[Releases](https://github.com/Chester-chs/CS2-povforge/releases/latest) contains release notes and all downloads. This README describes the current source; the published installer may not yet contain unreleased changes.
+[Releases](https://github.com/Chester-chs/CS2-povforge/releases/latest) contains release notes and all downloads. This guide describes the current source; the published installer may not yet contain unreleased changes.
 
 ## Before your first recording
 
@@ -39,7 +39,7 @@ Click **Add folder** and choose the parent folder for your events. Drop RAR or Z
 
 Import Perfect World and 5E ZIPs or individual `.dem` files here. Keep the original 5E match ID in the filename because some recordings have a generic server name. For recognized matches, POVForge disables TrueView prediction to avoid the camera jumping to a wall when scoped. Old predicted clips stay in the work folder and the next recording uses the new settings. Try a sample from a round with a kill to check the result.
 
-Each of the six recording and editing modes accepts up to **20 matches per selection**. Use **Select multiple** for whole matches. In a larger library, search or select matches individually, or fill the selection in list order. Deselect one match to choose another.
+**Commentary & subtitles** takes one demo at a time. Each of the other six recording and editing modes accepts up to **20 matches per selection**. Use **Select multiple** for whole matches. In a larger library, search or select matches individually, or fill the selection in list order. Deselect one match to choose another.
 
 **Arrange your matches.** Maps with an explicit number in a best-of-three series start in **Map 1 → Map 2 → Map 3** order. For example, `m1-ancient` precedes `m2-dust2` in the same series, even if Dust2 was extracted last. You can arrange unnumbered demos by hand.
 
@@ -236,6 +236,17 @@ Rounds start in numerical order. If you drag a round or use the arrows, only con
 **Keep post-round commentary** lets the call continue into the next buy. Leave the duration blank for a late pause before play resumes, or choose the seconds to keep after respawn. To go beyond that buy, use **Broadcast timing**. An explicit end takes precedence over pause detection. Continuous speech can still need a manual cut.
 
 **Sound and subtitles.** A one-time download of about 78 MB enables local voice separation. The app mixes speech with reduced game audio. The local recogniser needs about 557 MB unless already installed for lyrics. Choose Chinese, English, auto-detect or Off. Preview the font, size and color. The default is white Microsoft YaHei at size 52. Some background sound may remain and captions may mishear names or game terms.
+
+#### Check captions before recording
+
+1. In **Commentary & subtitles**, select a demo, a player, the rounds and the matching broadcast. Choose Chinese, English or automatic detection. **Check and edit captions before recording (recommended)** is on by default.
+2. Choose **Make the reel** or **Add to queue**, check the clip ranges and continue. POVForge matches the broadcast, separates speech and transcribes it on your PC. CS2 stays closed during review.
+3. In **Caption review**, choose a clip. Play a single line, slow it down, add a little context or keep playing. Click the text to edit. Press `Enter` for the next line or `Ctrl+Enter` to split at the cursor. You can merge, insert or delete lines and restore the original text.
+4. Use **Adjust times** to nudge a boundary or set it to the playback position. Times such as `00:12.35` are relative to this clip. **Find and replace** shows the number of matches before fixing a name across lines. Press `Ctrl+Z` to undo.
+5. Edits save automatically. You can also choose **Save draft**. Wait for the saved message before closing. Reopen the same demo, broadcast and language to resume. **Retry this clip** keeps manually entered lines. Replacing them with a new transcription requires confirmation.
+6. Choose **Confirm and record** or **Confirm and add to queue**. Each queued task keeps its own confirmed copy through pauses, retries and restarts. Editing a draft later leaves that copy intact. A different selection, broadcast or language requires another confirmation.
+
+Changing the font, size or colour does not trigger recognition. With review off, the video uses automatic captions and your draft stays saved. Both modes reuse the isolated speech and original transcript while the clip, recognition settings and cache are unchanged. If the recording starts late or speech ends earlier, the task log lists confirmed lines that were lost or substantially shortened.
 
 Choose an uninterrupted broadcast with a readable clock, round number or score and kill feed. If the broadcast contains cuts or inserts, record the continuous parts separately. The app warns you before capture when it cannot align the recording or detects a large clock jump. The work folder holds cached broadcasts, preview audio and matching results. Standard reels, samples, effects and music remain in their original modes.
 

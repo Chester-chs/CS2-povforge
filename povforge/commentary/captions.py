@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import unicodedata
 
-from .. import lyric_asr, lyrics
+from .. import lyric_asr
 
 
 LANGUAGES = ("auto", "zh", "en", "off")
@@ -84,13 +84,14 @@ def _split(text):
         yield text
 
 
-def lines(segments, duration, players=()):
+def lines(segments, duration, players=(), *, delay=0.):
     """Whisper offsets are in milliseconds. Clamp, split and join tiny fragments per cut."""
+    from .. import lyrics                   # loads Pillow: only once there is something to time
     roster = _roster(players)
     rows = []
     for seg in segments:
         try:
-            start, end = (float(seg["offsets"][k]) / 1000 for k in ("from", "to"))
+            start, end = (float(seg["offsets"][k]) / 1000 - delay for k in ("from", "to"))
             raw = seg["text"]
         except (KeyError, ValueError, TypeError, OverflowError):
             continue
@@ -130,11 +131,15 @@ def lines(segments, duration, players=()):
     return result
 
 
+def prompt(lang: str, players: tuple[str, ...]) -> str:
+    """What the recogniser is told before it listens: the game, a few terms and who is playing."""
+    names = ", ".join(list(_roster(players).values())[:12])
+    if lang == "zh":
+        return "CS2 中文解说。刚枪，反清，补枪，包匪，烟雾弹，闪光弹，A 点，B 点，警家。" + names
+    return "CS2. " + names
+
+
 def recognize(voice: Path, duration: float, lang: str, players: tuple[str, ...], log):
     log("正在识别解说字幕。 Transcribing commentary on this PC …")
-    names = ", ".join(list(_roster(players).values())[:12])
-    prompt = "CS2. " + names
-    if lang == "zh":
-        prompt = "CS2 中文解说。刚枪，反清，补枪，包匪，烟雾弹，闪光弹，A 点，B 点，警家。" + names
-    segments = lyric_asr.transcribe_voice(voice, lang, prompt)
+    segments = lyric_asr.transcribe_voice(voice, lang, prompt(lang, players))
     return lines(segments, duration, players)

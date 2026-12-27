@@ -96,6 +96,16 @@ def _cmd_reel(args, cfg) -> None:
         language(subtitles)
         if not commentary.strip():
             raise ValueError("Choose a commentary source first.")
+    confirmed = data.get("commentary_captions")
+    if confirmed is not None:
+        # Captions the user proofread: {"path", "sha256"}. Read before CS2 opens; the file must be the
+        # confirmed one, byte for byte.
+        from .commentary import reviewed
+        if (not commentary.strip() or subtitles == "off" or not isinstance(confirmed, dict)
+                or not isinstance(confirmed.get("path"), str) or not isinstance(confirmed.get("sha256"), str)
+                or len(confirmed["sha256"]) != 64):
+            raise ValueError(reviewed.DAMAGED)
+        confirmed = reviewed.load(confirmed["path"], confirmed["sha256"])
     if args.trial:
         if commentary.strip():
             raise ValueError("Commentary is unavailable with --trial.")
@@ -104,7 +114,8 @@ def _cmd_reel(args, cfg) -> None:
         return
     reel.run(cfg, args.title or title, items, placeholder=args.placeholder, fx=reel.load_effects(spec),
              **({"commentary": commentary, "commentary_subtitles": subtitles} if commentary.strip() else {}),
-             **({"commentary_style": style} if style is not None else {}))
+             **({"commentary_style": style} if style is not None else {}),
+             **({"commentary_captions": confirmed} if confirmed is not None else {}))
 
 
 def _commentary_rounds(spec: str | None) -> set[int] | None:

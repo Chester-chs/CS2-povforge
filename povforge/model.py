@@ -7,6 +7,8 @@ disk and resumed later, e.g. render overlays today and record tomorrow.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import math
+import re
 
 
 # How a kill was made, as the demo records it: through smoke, without the scope, through
@@ -138,3 +140,111 @@ class Plan:
 
     def total_seconds(self) -> float:
         return sum(s.duration_seconds(self.tickrate) for s in self.segments)
+
+
+@dataclass(frozen=True)
+class ReelItem:
+    demo: str
+    steamid: str
+    round: int
+    mode: str = "kills"
+    opponent: str = ""
+    weapons: tuple[str, ...] = ()
+    teammate: str = ""
+    switches: tuple[tuple[int, str], ...] = ()
+    auto_director: bool = False
+    traits: tuple[str, ...] = ()      # kill types to keep (model.KILL_TRAITS); none = every kill
+    cut_start: float | None = None  # seconds from freeze end, not from the recorded clip
+    cut_end: float | None = None
+    keep_outro: bool = False
+    outro_seconds: float | None = None  # optional exact stop relative to the next respawn
+    commentary_start: float | None = None  # exact source times measured from the broadcast's start
+    commentary_end: float | None = None
+    end_round: int | None = None  # inclusive, for one uninterrupted commentary segment
+
+    def __post_init__(self):
+        if self.end_round is not None and (self.mode != "kills" or type(self.end_round) is not int
+                                            or not self.round <= self.end_round <= 1000):
+            raise ValueError("请选择有效的连续回合。 Invalid commentary round range.")
+        if self.broadcast_cut:
+            if (self.cut_start is not None or self.cut_end is not None or self.keep_outro
+                    or self.outro_seconds is not None
+                    or any(type(v) not in (int, float) or not 0 <= v <= 86400
+                           for v in (self.commentary_start, self.commentary_end))
+                    or self.commentary_end - self.commentary_start < .25 - 1e-8):
+                raise ValueError("请单独填写解说的开始和结束时间，至少相隔 0.25 秒。 "
+                                 "Choose both broadcast times, at least 0.25 seconds apart.")
+        if type(self.keep_outro) is not bool or (self.keep_outro and self.cut_end is not None):
+            raise ValueError("请选择结束时间或保留回合后的解说。 Choose one commentary ending.")
+        if self.outro_seconds is not None and (not self.keep_outro
+                or type(self.outro_seconds) not in (float, int) or not .01 <= self.outro_seconds <= 86400):
+            raise ValueError("请填写复活后要保留的秒数。 Invalid commentary duration after respawn.")
+        if self.custom_cut:
+            for value in (self.cut_start, self.cut_end):
+                if value is not None and (type(value) not in (int, float)
+                                          or not 0 <= value <= 86400 or not math.isfinite(value)):
+                    raise ValueError("请输入有效的回合时间。 Invalid round time.")
+            if self.mode != "kills":
+                raise ValueError("请在「解说与字幕」中手动选段。 Choose times in Commentary & subtitles.")
+            # An automatic start can include buy time before freeze end.
+            # game_window checks the actual duration against the selected demo.
+            if (self.cut_end is not None and self.cut_start is not None and self.last_round == self.round
+                    and self.cut_end - self.cut_start < .25 - 1e-8):
+                raise ValueError("结束时间须比开始时间至少晚 0.25 秒。 Select at least 0.25 seconds.")
+        if not isinstance(self.weapons,(list,tuple)) or len(self.weapons)>100:
+            raise ValueError('Invalid weapon filter.')
+        values=[]
+        for weapon in self.weapons:
+            if not isinstance(weapon,str): raise ValueError('Invalid weapon filter.')
+            weapon=weapon.lower().removeprefix('weapon_')
+            if not re.fullmatch(r'[a-z0-9_]{1,48}',weapon): raise ValueError('Invalid weapon filter.')
+            values.append(weapon)
+        object.__setattr__(self,'weapons',tuple(sorted(set(values))))
+        if (not isinstance(self.traits, (list, tuple)) or len(self.traits) > 100
+                or any(t not in KILL_TRAITS for t in self.traits)):
+            raise ValueError('Invalid kill type filter.')
+        object.__setattr__(self, 'traits', tuple(t for t in KILL_TRAITS if t in self.traits))
+        if self.mode not in {"kills", "kill_events", "kills_deaths", "duel", "coop"}:
+            raise ValueError("Unknown reel content mode.")
+        if self.round < 1 or not self.steamid or not self.demo:
+            raise ValueError("Choose a demo, player and valid round.")
+        if self.mode == "duel" and (not self.opponent or self.opponent == self.steamid):
+            raise ValueError("Choose two different opposing players for a duel.")
+        if type(self.auto_director) is not bool or (self.auto_director and (self.mode != "coop" or self.switches)):
+            raise ValueError("Automatic direction is available for clutch rounds without manual cuts.")
+        if self.mode == "coop" and (not isinstance(self.teammate, str)
+                                    or (not self.teammate.strip() and not self.auto_director)
+                                    or self.teammate == self.steamid):
+            raise ValueError("Choose a different player as the teammate.")
+        if not isinstance(self.switches, (list, tuple)) or len(self.switches) > 2048:
+            raise ValueError("Invalid camera switches.")
+        cuts = []
+        for cut in self.switches:
+            if (self.mode != "coop" or not isinstance(cut, (list, tuple)) or len(cut) != 2
+                    or type(cut[0]) is not int or cut[0] < 0 or not isinstance(cut[1], str)
+                    or cut[1] not in (self.steamid, self.teammate)):
+                raise ValueError("Invalid camera switch.")
+            cuts.append(tuple(cut))
+        object.__setattr__(self, "switches", tuple(cuts))
+
+    @property
+    def last_round(self) -> int:
+        return self.end_round if self.end_round is not None else self.round
+
+    @property
+    def broadcast_cut(self) -> bool:
+        return self.commentary_start is not None or self.commentary_end is not None
+
+    @property
+    def custom_cut(self) -> bool:
+        return (self.end_round is not None or self.broadcast_cut or self.keep_outro
+                or self.cut_start is not None or self.cut_end is not None)
+
+    @property
+    def filtered(self) -> bool:
+        return bool(self.weapons or self.traits)
+
+    def matches(self, death) -> bool:
+        """A kill passes when it uses a chosen weapon and has one of the chosen kill types."""
+        return ((not self.weapons or death.matches_weapons(self.weapons))
+                and (not self.traits or any(t in death.traits for t in self.traits)))
