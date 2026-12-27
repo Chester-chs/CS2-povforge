@@ -59,14 +59,14 @@ def test_modes_reorder_without_switching_pages_and_restore(workspace_site):
             key(page, "ArrowUp", 38, alt=True)
             assert page.wait_for("document.activeElement.dataset.mode === 'assistant' && !app.orderLanding", 3)
             page.evaluate("app.modeSave", await_promise=True)
-            changed[-2:] = ["assistant", "commentary"]
+            changed[-2:] = ["assistant", "execute"]
             assert page.evaluate(order) == state["prefs"]["mode_order"] == changed
             assert page.evaluate(selected) == "match"
             assert "AI 助手" in page.evaluate("document.querySelector('.mode-announcement').textContent")
             key(page, "ArrowDown", 40)
-            assert page.evaluate("document.activeElement.dataset.mode") == "commentary"
+            assert page.evaluate("document.activeElement.dataset.mode") == "execute"
             key(page, "Enter", 13)
-            assert page.wait_for(f"{selected} === 'commentary'", 3)
+            assert page.wait_for(f"{selected} === 'execute'", 3)
             page.call("Page.reload", ignoreCache=True)
             # Page.reload can return while the previous document still reports
             # booted. Wait for the new sidebar and its bound accessibility text.

@@ -159,7 +159,8 @@ class Misc(unittest.TestCase):
         a = kb.render({"FORWARD": True, "FIRE": True})
         self.assertIs(a, kb.render({"FORWARD": True, "FIRE": True}))
         self.assertEqual(len(a), kb.size[0] * kb.size[1] * 4)
-        self.assertIs(a, kb.render({"FORWARD": True}))                    # no mouse on the overlay
+        self.assertNotEqual(a, kb.render({"FORWARD": True}))
+        self.assertNotEqual(a, kb.render({"FORWARD": True, "RIGHTCLICK": True}))
         self.assertNotEqual(a, kb.render({}))
 
     def test_hud(self):

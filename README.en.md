@@ -18,9 +18,20 @@
 
 Choose the player and rounds. **POVForge** plays the demo in CS2, records the first-person view and exports an MP4. Follow one player for an entire match, or combine highlights from up to 20 matches.
 
+## Match utility and team executes
+
+**Study a single smoke.** Open **Match utility**, choose NiKo and round 21, then click **Only this throw** next to the Arch smoke. You can also select the round or match to watch the throws in order. Once the aim is confirmed, the crosshair area is magnified 2.5× for three seconds.
+
+**See how the team takes A.** Open **Team executes**, choose an attack by round and site, then review the throws and pick an entry fragger. In FURIA’s round 6 on Mirage, four players throw eight grenades. Watch each lineup full screen, compare their timing in split screen, then follow molodoy into the site.
+
+<p align="center">
+  <a href="docs/images/utility-en.webp"><img src="docs/images/utility-en.webp" width="49%" alt="Match utility · Select individual throws from NiKo’s round 21"></a>
+  <a href="docs/images/execute-en.webp"><img src="docs/images/execute-en.webp" width="49%" alt="Team executes · Review eight throws by four players and choose the entry fragger"></a>
+</p>
+
 ## Keys, commentary and captions
 
-**Follow the movement.** Turn on the key overlay for a match or a reel. Confirm W, A, S, D, Space and Ctrl or choose your own labels. They light up above the money counter based on the actions in the demo.
+**Follow the inputs.** Turn on the key overlay for full matches, kill POVs or highlights. The default labels are W, A, S, D, Space, Ctrl and Shift (walk). You can change them under **Edit keys**. The mouse appears next to the keys above the money counter. Its buttons light up separately or together for the primary and secondary attacks recorded in the demo.
 
 **Hear the original call.** Open **Commentary & subtitles** in the sidebar, select one demo and add the same match's recording or a public Bilibili link. POVForge uses the clock and kill feed to match the commentary to the player's view. It isolates the voice locally and mixes it with the game's audio.
 
@@ -28,7 +39,7 @@ Choose the player and rounds. **POVForge** plays the demo in CS2, records the fi
 
 **Review captions.** Caption review is on by default. Listen to each line, correct names and terms and adjust the timing, font, size and colour. Edits save automatically. Each queued video uses the copy you confirmed. Turn off review to use automatic captions. [See the walkthrough](docs/guide.en.md#check-captions-before-recording)
 
-<p align="center"><a href="docs/images/controls-en.webp"><img src="docs/images/controls-en.webp" width="100%" alt="Confirm the key labels and enable caption review before recording"></a></p>
+<p align="center"><a href="docs/images/controls-en.webp"><img src="docs/images/controls-en.webp" width="100%" alt="Confirm seven key labels, check the mouse overlay and enable caption review"></a></p>
 
 ## Quick start
 
@@ -50,6 +61,8 @@ You need **Windows 10 or 11**, Steam and Counter-Strike 2. FFmpeg is included. T
 | Highlight reel | Rounds with three or more kills or a won clutch. Add a double kill by hand, drop a round or drag it into a new position. |
 | Commentary & subtitles | Rounds 8, 9 and 10 form one continuous clip. Rounds 1, 5 and 7 form three. Use broadcast times to include post-round commentary. |
 | Duels · Clutches | Follow two opponents through their encounters or watch teammates finish a round together. |
+| Match utility | Select one smoke, flash, fire grenade or HE, or combine a player’s throws from a round or match into one video. |
+| Team executes | Learn each lineup, compare the players in sync and follow the entry fragger into the site. |
 
 <p align="center">
   <a href="docs/images/library.png"><img src="docs/images/library.png" width="49%" alt="Match library"></a>

@@ -25,6 +25,8 @@ def normalize(row):
     item = ReelItem(demo='profile', steamid='profile', round=1, weapons=row.get('weapons', []),
                     traits=row.get('traits', []))
     keys = keyboard_options(options)
+    keys.pop('utility_keyboard', None)  # Utility videos have an independent switch, outside these presets.
+    keys.pop('execute_keyboard', None)
     if 'keyboard' in keys:  # old presets saved only the match switch
         keys.setdefault('reel_keyboard', False)
         keys.setdefault('key_bindings', {})

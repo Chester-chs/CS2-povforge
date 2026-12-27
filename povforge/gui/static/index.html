@@ -22,11 +22,14 @@
 <link rel="stylesheet" href="/static/player-controls.css">
 <link rel="stylesheet" href="/static/look.css">
 <link rel="stylesheet" href="/static/liquid.css">
+<link rel="stylesheet" href="/static/utility.css">
 <link rel="stylesheet" href="/static/commentary.css">
 <link rel="stylesheet" href="/static/caption-review.css">
 <script type="module" src="/static/liquid.js"></script>
 <script defer src="/static/player-controls.js"></script>
 <script defer src="/static/text.js"></script>
+<script defer src="/static/utility.js"></script>
+<script defer src="/static/execute.js"></script>
 <script defer src="/static/commentary.js"></script>
 <script defer src="/static/caption-review.js"></script>
 <script defer src="/static/app.js"></script>
@@ -77,13 +80,16 @@
 </template>
 <template x-ref="keyControls">
   <label class="row-main" :for="switchId">
-    <b x-text="t('optKeyboard')"></b>
-    <small x-text="prefs[keySetting] ? keySummary : t('optKeyboardHelp')"></small>
+    <b x-text="t(['utility_keyboard','execute_keyboard'].includes(keySetting) ? 'utilityOverlay' : 'optKeyboard')"></b>
+    <small x-text="keySetting === 'execute_keyboard' ? t('executeOverlayHelp') : keySetting === 'utility_keyboard' ? t('utilityOverlayHelp') : keyboardEnabled(keySetting) ? keySummary : t('optKeyboardHelp')"></small>
+    <template x-if="['utility_keyboard','execute_keyboard'].includes(keySetting) && keyboardEnabled(keySetting)">
+      <small x-text="keyLabels"></small>
+    </template>
   </label>
-  <button type="button" class="btn small key-edit" x-show="prefs[keySetting]" :disabled="keySaving || recordChecking || profileBusy"
+  <button type="button" class="btn small key-edit" x-show="keyboardEnabled(keySetting)" :disabled="keySaving || recordChecking || profileBusy"
           aria-haspopup="dialog" @click="openKeyEditor(keySetting)" x-text="t(keysConfirmed ? 'keysEdit' : 'keysConfirm')"></button>
   <span class="liquid-track">
-    <input type="checkbox" class="switch" :id="switchId" :checked="prefs[keySetting] === true"
+    <input type="checkbox" class="switch" :id="switchId" :checked="keyboardEnabled(keySetting)"
            :disabled="keySaving || recordChecking || profileBusy" @change="toggleKeys(keySetting, $el)">
   </span>
 </template>
@@ -212,8 +218,8 @@
 
 <!-- ================= content ================= -->
 <div class="workspace-frame">
-<main class="content" :class="{'glass-workspace': booted && !page && !settingsOpen && !videosOpen && !setupOpen && !runVisible && (libraryOpen || reelOpen)}">
-<div class="recording-views" :class="{ 'library-layout': booted && libraryOpen && !setupOpen && !runVisible, 'editor-layout': booted && reelOpen && !libraryOpen && !setupOpen && !runVisible }" x-show="!page && !settingsOpen && !videosOpen">
+<main class="content" :class="{'glass-workspace': booted && !page && !settingsOpen && !videosOpen && !setupOpen && !runVisible && (libraryOpen || reelOpen || analysisMode)}">
+<div class="recording-views" :class="{ 'library-layout': booted && libraryOpen && !setupOpen && !runVisible, 'editor-layout': booted && (reelOpen || analysisMode) && !libraryOpen && !setupOpen && !runVisible }" x-show="!page && !settingsOpen && !videosOpen">
   <!-- The library is the everyday home; setup is an explicit, separate view. -->
   <section class="page library" x-cloak x-show="booted && libraryOpen && !setupOpen && !runVisible">
     <header class="library-head">
@@ -407,7 +413,7 @@
   </section>
 
   <!-- match: choose player, rounds, options -->
-  <section class="page match" x-cloak x-show="demo && !libraryOpen && !setupOpen && !reelOpen && !inspecting && !runVisible">
+  <section class="page match" x-cloak x-show="demo && !libraryOpen && !setupOpen && !reelOpen && !analysisMode && !inspecting && !runVisible">
     <button class="back-library link" @click="openLibrary()"><span aria-hidden="true">‹</span><span x-text="t('backLibrary')"></span></button>
     <header class="match-head">
           <img class="map-scene" x-show="demo" :src="demo ? '/api/map-thumbnail?map=' + encodeURIComponent(demo.map) : ''" alt="" x-on:error="$el.style.visibility = 'hidden'" x-on:load="$el.style.visibility = 'visible'">
@@ -1166,6 +1172,248 @@
     </div>
   </section>
 
+  <!-- Utility and team executes share the demo picker, with separate analyses and drafts. -->
+  <template x-if="analysisMode && !setupOpen && !runVisible">
+    <section class="page utility-page" :class="analysisMode">
+      <header class="title-block">
+        <h1 x-text="analysisDraft.review ? t(executeOpen ? 'executeReviewTitle' : 'utilityReviewTitle') : modeName(analysisMode)"></h1>
+        <p x-show="!executeOpen || !execute.review" x-text="t(executeOpen ? 'modeExecuteHelp' : utility.review ? 'utilityTiming' : 'modeUtilityHelp')"></p>
+      </header>
+      <div class="utility-source">
+        <select :id="analysisMode + '-demo'" class="select" :value="analysisDraft.path" :aria-label="t('utilityDemo')"
+                :disabled="libraryRefreshing || analysisDraft.review" @change="pickUtility($event.target.value,analysisMode)">
+          <option value="" x-text="t(!demosLoaded ? 'loadingLibrary' : demos.length ? 'utilityDemo' : 'noDemos')"></option>
+          <template x-for="d in orderedLibrary" :key="d.path">
+            <option :value="d.path" :selected="analysisDraft.path === d.path" x-text="utilityDemoLabel(d)"></option>
+          </template>
+        </select>
+        <button type="button" class="btn" x-show="!analysisDraft.review" :disabled="libraryRefreshing" @click="chooseFolder('demos')">
+          <svg><use href="#i-folder"/></svg><span x-text="t('demoFolder')"></span>
+        </button>
+        <button type="button" class="icon-btn" x-show="!analysisDraft.review" :title="t('refresh')" :aria-label="t('refresh')"
+                @click="loadDemos(true)" :disabled="libraryRefreshing"><svg><use href="#i-refresh-cw"/></svg></button>
+      </div>
+      <p class="hint" x-show="libraryRefreshing || analysisDraft.loading" role="status">
+        <span class="spinner small"></span><span x-text="t(analysisDraft.loading ? (executeOpen ? 'executeReading' : 'utilityReading') : 'readingArchives')"></span>
+      </p>
+      <p class="hint err" x-show="libraryError" x-text="libraryError"></p>
+      <template x-for="(issue, index) in libraryIssues" :key="index">
+        <p class="footnote err" x-text="t('archiveFailed', {name:issue.archive, error:issue.error})"></p>
+      </template>
+      <p class="utility-message" x-show="analysisDraft.error || (analysisDraft.revision && !(executeOpen ? execute.groups : utility.rows).length)" role="status">
+        <span x-text="analysisDraft.error || t(executeOpen ? 'executeEmpty' : 'utilityEmpty')"></span>
+        <button class="btn" @click="pickUtility(analysisDraft.path,analysisMode)" x-text="t('utilityRefresh')"></button>
+      </p>
+      <template x-if="analysisDraft.review">
+        <div>
+          <label class="utility-title">
+            <span x-text="t('reelName')"></span>
+            <input type="text" class="text-input inline" maxlength="150" x-model="analysisDraft.title" :disabled="analysisDraft.submitting" :placeholder="executeOpen ? executeTitle() : utilityTitle()">
+          </label>
+          <p role="alert" x-show="analysisDraft.submitError" class="utility-message">
+            <span x-text="analysisDraft.submitError"></span>
+            <button class="btn" :disabled="analysisDraft.submitting" @click="pickUtility(analysisDraft.path,analysisMode)" x-text="t('utilityRefresh')"></button>
+          </p>
+        </div>
+      </template>
+      <template x-if="utilityOpen && utility.rows.length">
+        <div>
+          <div class="utility-filters" x-show="!utility.review">
+            <div class="utility-kinds" role="group" :aria-label="t('utilityType')">
+              <template x-for="kind in ['', ...utilityKinds]" :key="kind || 'all'">
+                <button type="button" class="btn" :data-kind="kind" :aria-pressed="utility.filters.kind === kind" @click="utility.filters.kind = kind">
+                  <span x-text="t(kind ? 'utility_' + kind : 'utilityAll')"></span>
+                  <small class="num" x-text="kind ? utility.rows.filter(r => r.kind === kind).length : utility.rows.length"></small>
+                </button>
+              </template>
+              <button type="button" class="link small utility-reset" @click="resetUtilityFilters()" x-text="t('utilityReset')"></button>
+            </div>
+            <label><span x-text="t('reelPlayer')"></span>
+              <select class="select" id="utility-player" x-model="utility.filters.player">
+                <option value="" x-text="t('utilityAll')"></option>
+                <template x-for="p in utilityPlayers(utility.rows)" :key="p.steamid">
+                  <option :value="p.steamid" :selected="p.steamid === utility.filters.player" x-text="p.name"></option>
+                </template>
+              </select>
+            </label>
+            <label><span x-text="t('utilityRound')"></span>
+              <select class="select" id="utility-round" x-model="utility.filters.round">
+                <option value="" x-text="t('utilityAll')"></option>
+                <template x-for="num in [...new Set(utility.rows.map(r => r.round))]" :key="num">
+                  <option :value="num" :selected="String(num) === utility.filters.round" x-text="t('roundN',{r:num})"></option>
+                </template>
+              </select>
+            </label>
+            <label><span x-text="t('utilityTeam')"></span>
+              <select class="select" id="utility-team" x-model="utility.filters.team">
+                <option value="" x-text="t('utilityAll')"></option><option>T</option><option>CT</option>
+              </select>
+            </label>
+            <label class="utility-place"><span x-text="t('utilityPlace')"></span>
+              <input type="search" id="utility-place" class="text-input inline" x-model="utility.filters.place" :placeholder="t('utilitySearch')">
+            </label>
+          </div>
+          <div class="utility-scope group row" role="group" x-show="!utility.review && utility.filters.player"
+               aria-labelledby="utility-scope-label" aria-describedby="utility-scope-hint">
+            <span class="row-main">
+              <b id="utility-scope-label" x-text="t('utilitySinglePlayer')"></b>
+              <small id="utility-scope-hint" x-text="t('utilityReplace')"></small>
+            </span>
+            <button type="button" class="btn small utility-scope-match" @click="selectPlayerUtility(false)"
+                    :disabled="!playerUtilityRows(false).length">
+              <span x-text="t('utilityWholeMatch')"></span>
+              <small class="num" x-text="playerUtilityRows(false).length"></small>
+            </button>
+            <button type="button" class="btn small utility-scope-round" @click="selectPlayerUtility(true)"
+                    :disabled="!playerUtilityRows(true).length">
+              <span x-text="utility.filters.round ? t('utilityOneRound',{r:utility.filters.round}) : t('utilityPickRound')"></span>
+              <small class="num" x-show="utility.filters.round" x-text="playerUtilityRows(true).length"></small>
+            </button>
+          </div>
+          <div class="utility-actions" x-show="!utility.review">
+            <b role="status" x-text="t('utilityCount',{n:filteredUtility().length,total:utility.rows.length})"></b>
+            <button class="link small utility-all" @click="selectUtilityResults()" :disabled="!filteredUtility().length" x-text="t('utilitySelect')"></button>
+            <button class="link small utility-clear" @click="utility.chosen.clear()" :disabled="!utility.chosen.size" x-text="t('utilityClear')"></button>
+          </div>
+          <div x-show="utility.review" class="group row key-option" x-data="{keySetting:'utility_keyboard', switchId:'opt-utility-keyboard'}" x-html="$refs.keyControls.innerHTML"></div>
+          <div class="utility-list group workspace-sheet">
+            <p x-show="!utility.review && !filteredUtility().length" class="utility-message" x-text="t('utilityNoResults')"></p>
+            <template x-for="r in utility.review ? selectedUtility() : filteredUtility()" :key="r.id">
+              <div class="utility-row" :data-kind="r.kind">
+                <label class="utility-choice" :id="'utility-throw-' + r.id">
+                  <input type="checkbox" :checked="utility.chosen.has(r.id)" :disabled="utility.review"
+                       @change="$event.target.checked ? utility.chosen.add(r.id) : utility.chosen.delete(r.id)">
+                  <span class="utility-event">
+                    <b x-text="utilityName(r)"></b>
+                    <span class="utility-instruction" x-text="utilityInstruction(r)"></span>
+                    <small class="num" x-text="t('roundN',{r:r.round}) + ' · ' + (r.time >= 0 ? '+' : '') + r.time.toFixed(1) + ' s'"></small>
+                  </span>
+                  <span><b x-text="r.player || r.steamid"></b><small x-text="r.team"></small></span>
+                  <span><small x-text="t('utilityOrigin')"></small><span x-text="r.place || utilityXYZ(r.origin) || t('utilityUnknown')"></span>
+                    <small x-show="utility.review && r.place" x-text="utilityXYZ(r.origin)"></small></span>
+                  <span><small x-text="t('utilityTarget')"></small><span x-text="utilityTarget(r) || utilityXYZ(r.target) || t('utilityUnknown')"></span>
+                    <small x-show="utility.review && utilityTarget(r)" x-text="utilityXYZ(r.target)"></small></span>
+                  <span><small x-text="t('utilitySpawn')"></small><span x-text="utilityXYZ(r.spawn) || t('utilityUnknown')"></span></span>
+                </label>
+                <button type="button" class="btn small utility-only" x-show="!utility.review" :disabled="utility.review || utility.submitting"
+                        :aria-describedby="'utility-throw-' + r.id" @click="selectOnlyUtility(r.id)" x-text="t('utilityOnly')"></button>
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+      <template x-if="executeOpen && execute.groups.length">
+        <div>
+          <div x-show="!execute.review">
+            <div class="execute-filters">
+              <div class="utility-kinds" role="group" :aria-label="t('executeSites')">
+                <template x-for="site in ['', 'A', 'B']" :key="site || 'all'">
+                  <button class="btn" :data-site="site" :aria-pressed="site === execute.site" @click="filterExecutes('site',site)"
+                          x-text="site ? t('executeSite',{site}) : t('utilityAll')"></button>
+                </template>
+              </div>
+              <label for="execute-round" x-text="t('utilityRound')"></label>
+              <select id="execute-round" class="select" :value="execute.round" @change="filterExecutes('round',$event.target.value)">
+                <option value="" x-text="t('utilityAll')"></option>
+                <template x-for="num in [...new Set(execute.groups.map(g => g.round))]" :key="num">
+                  <option :value="num" :selected="String(num) === execute.round" x-text="t('roundN',{r:num})"></option>
+                </template>
+              </select>
+              <small role="status" x-text="t('executeCount',{n:visibleExecutes().length})"></small>
+            </div>
+            <div class="execute-groups group workspace-sheet">
+              <p x-show="!visibleExecutes().length" class="utility-message" x-text="t('executeNone')"></p>
+              <template x-for="g in visibleExecutes()" :key="g.id">
+                <button type="button" class="execute-choice" :aria-pressed="execute.selected?.id === g.id" @click="selectExecute(g)">
+                  <span class="tick" :class="{on:execute.selected?.id === g.id}"><svg><use href="#i-check"/></svg></span>
+                  <b x-text="executeLabel(g)"></b>
+                  <span x-text="g.throws.map(r => (r.player || r.steamid) + ' ' + t('utility_' + r.kind)).join(' → ')"></span>
+                  <small class="num" x-text="executeCounts(g)"></small>
+                </button>
+              </template>
+            </div>
+          </div>
+          <template x-if="execute.review">
+            <div class="group row key-option" x-data="{keySetting:'execute_keyboard', switchId:'opt-execute-keyboard'}" x-html="$refs.keyControls.innerHTML"></div>
+          </template>
+          <template x-if="execute.selected">
+            <section class="execute-preview">
+              <div class="group-title with-control">
+                <h2 x-text="executeLabel(execute.selected) + ' · ' + executeCounts(execute.selected)"></h2>
+                <small x-text="t('executeAudio')"></small>
+              </div>
+              <div class="group workspace-sheet execute-stages">
+                <section>
+                  <h3><span>1</span><b x-text="t('executeTutorial')"></b><small class="num" x-text="executeDuration('tutorial')"></small></h3>
+                  <p class="hint" x-text="t('executeHelp')"></p>
+                  <small class="execute-clock" x-text="t('executeClock')"></small>
+                  <ol class="execute-timeline">
+                    <template x-for="r in execute.selected.throws" :key="r.id">
+                      <li :data-kind="r.kind">
+                        <span class="num" x-text="executeOffset(r.tick)"></span>
+                        <b x-text="r.player || r.steamid"></b>
+                        <span class="utility-event"><b x-text="utilityName(r)"></b></span>
+                        <small class="utility-instruction" x-text="utilityInstruction(r)"></small>
+                      </li>
+                    </template>
+                  </ol>
+                </section>
+                <section>
+                  <h3><span>2</span><b x-text="t('executeTimeline')"></b><small class="num" x-text="executeDuration('split')"></small></h3>
+                  <p class="hint">
+                    <span x-text="t('executeSplitHelp')"></span>
+                    <span class="execute-layout-help" x-text="executeLayoutHelp()"></span>
+                  </p>
+                  <ol class="execute-panels" :class="{'execute-three':executePanels().length === 3,
+                                                     'execute-five':executePanels().length === 5}">
+                    <template x-for="p in executePanels()" :key="p.steamid">
+                      <li><b x-text="p.name"></b><small x-text="p.kinds.length ? p.kinds.map(k => t('utility_' + k)).join(' → ') : t('executeEntry')"></small></li>
+                    </template>
+                  </ol>
+                  <div class="execute-cut">
+                    <span class="num" x-text="executeAnchor()"></span>
+                    <span aria-hidden="true">→</span>
+                    <b class="num" x-text="executeOffset(execute.selected.split_tick) + ' · ' + t('executeCut')"></b>
+                  </div>
+                </section>
+                <section>
+                  <h3><span>3</span><b x-text="t('executePush')"></b><small class="num" x-text="executeDuration('push')"></small></h3>
+                  <div class="execute-entry">
+                    <label for="execute-entry" x-text="t('executeEntry')"></label>
+                    <select id="execute-entry" class="select" x-model="execute.entry" :disabled="execute.review">
+                      <option value="" disabled x-text="t('executePick')"></option>
+                      <template x-for="p in execute.selected.players" :key="p.steamid">
+                        <option :value="p.steamid" :selected="p.steamid === execute.entry"
+                                x-text="(p.player || p.steamid) + (p.steamid === execute.selected.entry ? ' · ' + t('executeRecommended') : '')"></option>
+                      </template>
+                    </select>
+                    <small x-show="executeRewind()" x-text="executeRewind()"></small>
+                  </div>
+                </section>
+              </div>
+            </section>
+          </template>
+        </div>
+      </template>
+      <template x-if="executeOpen ? !!execute.selected : utility.rows.length">
+        <div class="toolbar glass-surface utility-bar">
+          <div class="who">
+            <b x-text="utilityMap()"></b>
+            <small x-text="executeOpen ? executeSummary() : t('utilitySelected',{n:utility.chosen.size})"></small>
+          </div>
+          <button class="btn primary utility-review" x-show="!analysisDraft.review" :disabled="executeOpen ? !executeEntry() : !utility.chosen.size"
+                  @click="executeOpen ? reviewExecute(true) : reviewUtility(true)" x-text="t(executeOpen ? 'executeReview' : 'utilityReview')"></button>
+          <button class="btn utility-back" x-show="analysisDraft.review" :disabled="analysisDraft.submitting"
+                  @click="executeOpen ? reviewExecute(false) : reviewUtility(false)" x-text="t(executeOpen ? 'executeEdit' : 'utilityEdit')"></button>
+          <button class="link small why-not" x-show="analysisDraft.review && whyNotSetup" @click="openSetup()" x-text="whyNotSetup"></button>
+          <button class="btn primary utility-record" x-show="analysisDraft.review" @click="executeOpen ? startExecute() : startUtility()"
+                  :disabled="analysisDraft.submitting || recordChecking || keySaving || !!whyNotSetup"
+                  x-text="t(analysisDraft.submitting ? 'utilitySending' : job.state === 'running' || queue.paused ? 'utilityQueue' : 'utilityConfirm')"></button>
+        </div>
+      </template>
+    </section>
+  </template>
+
   <!-- recording / finished / failed -->
   <section class="page narrow run" x-show="runVisible">
     <header class="title-block">
@@ -1267,7 +1515,7 @@
   <h2 class="settings-heading" x-text="t('recordingSettings')"></h2>
   <p class="hint" id="record-native-radar" x-text="t('nativeRadarHelp')"></p>
   <ul class="group">
-      <li class="row record-profiles" x-show="!(reelOpen && reel.commentaryOnly)">
+      <li class="row record-profiles" x-show="!analysisMode && !(reelOpen && reel.commentaryOnly)">
         <label class="row-main" for="record-profile"><b x-text="lang==='zh'?'录制预设':'Recording presets'"></b><small x-text="lang==='zh'?'保存模式、帧率、武器和录制选项；选手与保存位置单独确认。':'Save mode, FPS, weapons and recording options. Review players and destinations separately.'"></small></label>
         <div class="profile-choices"><select id="record-profile" class="select" x-model="profileSelected" @change="applyRecordingProfile()" :disabled="profileBusy"><option value="" x-text="lang==='zh'?'选择预设…':'Choose preset…'"></option><template x-for="p in (prefs.record_profiles || [])" :key="p.name"><option :value="p.name" x-text="p.name"></option></template></select><button class="btn small" x-show="profileSelected" :disabled="profileBusy" @click="removeRecordingProfile()" x-text="t('remove')"></button></div>
         <details class="profile-create"><summary x-text="lang==='zh'?'保存当前配置':'Save current options'"></summary><label for="profile-name" class="hint" x-text="lang==='zh'?'预设名称（同名会覆盖）':'Preset name (replaces the same name)'"></label><div><input id="profile-name" class="input" maxlength="40" x-model="profileName" :placeholder="lang==='zh'?'例如：AWP 120 帧':'e.g. AWP 120 FPS'"><button class="btn profile-save" :disabled="profileBusy || !profileName.trim() || (reelOpen && weaponSelectionEmpty)" @click="saveRecordingProfile()" x-text="lang==='zh'?'保存':'Save'"></button></div></details>
@@ -2177,10 +2425,10 @@
   <template x-if="keyEditor">
     <div class="key-form">
       <h2 id="keys-title" x-text="t('keysQuestion')"></h2>
-      <p id="keys-help" x-text="t('keysHelp')"></p>
+      <p id="keys-help" x-text="t('keysHelp') + ' ' + t('keysMouseHelp')"></p>
       <div class="key-fields">
         <template x-for="action in keyActions" :key="action">
-          <label :class="{'key-wide':action === 'JUMP' || action === 'DUCK'}">
+          <label :class="{'key-wide':action === 'JUMP'}">
             <span x-text="t('key_' + action)"></span>
             <select class="select" :data-action="action" :disabled="keySaving"
                     @change="keyEditor.keys[action] = $el.value; keyEditor.error = ''">
@@ -2202,7 +2450,7 @@
                 @click="saveKeys(keyEditor.setting, false)" x-text="t('keysDisable')"></button>
         <button type="button" class="btn primary key-confirm" :disabled="keySaving || !!keyProblem(keyEditor.keys)"
                 @click="saveKeys(keyEditor.setting, true)"
-                x-text="t(keyEditor.resume ? 'keysContinue' : prefs[keyEditor.setting] ? 'keysConfirm' : 'keysEnable')"></button>
+                x-text="t(keyEditor.resume ? 'keysContinue' : keyboardEnabled(keyEditor.setting) ? 'keysConfirm' : 'keysEnable')"></button>
       </div>
     </div>
   </template>

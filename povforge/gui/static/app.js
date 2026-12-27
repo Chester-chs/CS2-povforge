@@ -2,8 +2,8 @@
 
 // The texts (TEXT) are in text.js, which index.html loads first.
 
-// Keep these six display labels in sync with povforge/key_bindings.py.
-const DEFAULT_KEYS = {FORWARD:'W', LEFT:'A', BACK:'S', RIGHT:'D', JUMP:'SPACE', DUCK:'CTRL'};
+// Keep the movement labels first, in sync with povforge/key_bindings.py.
+const DEFAULT_KEYS = {FORWARD:'W', LEFT:'A', BACK:'S', RIGHT:'D', JUMP:'SPACE', DUCK:'CTRL', WALK:'SHIFT'};
 // A separate workspace for a single match. The recorder still receives "kills" items.
 const COMMENTARY_MODE = {value:'commentary', label:'modeCommentary', help:'modeCommentaryHelp', icon:'languages'};
 const OVERLAY_KEYS = ['SPACE','CTRL','SHIFT','ALT','TAB','CAPS','ENTER','UP','DOWN','LEFT','RIGHT',
@@ -15,6 +15,9 @@ document.addEventListener("alpine:init", () => {
     ...(typeof lyricsState === 'function' ? lyricsState() : {}),
     ...(typeof commentaryState === 'function' ? commentaryState() : {}),
     ...(typeof captionReviewState === 'function' ? captionReviewState() : {}),
+    ...(typeof utilityState === 'function' ? utilityState() : {}),
+    ...(typeof executeState === 'function' ? executeState() : {}),
+    utilityOpen: false, executeOpen: false,
     videosOpen: false, libraryVideos: [], videosBusy: false, videosError: '', videoQuery: '', videoMode: 'all',
     videoFreeBytes: null, videoFolder: '', videoFoldersOpen: false,
     playingVideo: null, playerSrc: '', playerEvents: [], playerCurrent: 0, playerDuration: 0,
@@ -349,17 +352,41 @@ document.addEventListener("alpine:init", () => {
       }
       return '';
     },
-    get keysConfirmed() { return !this.keyProblem(this.prefs.key_bindings); },
-    get keySummary() {
-      if (!this.keysConfirmed) return this.t('keysPending');
+    get currentKeyBindings() {
       const keys = this.prefs.key_bindings;
-      return this.t('keysSummary', {moves:this.keyActions.slice(0,4).map(k => this.keyName(keys[k])).join(' '),
-        jump:this.keyName(keys.JUMP), duck:this.keyName(keys.DUCK)});
+      if (!keys || Object.keys(keys).length !== this.keyActions.length - 1) return keys;
+      // Only migrate a valid six-key preference. If Shift was reassigned,
+      // follow each displaced default until we find the newly free label.
+      const displaced = new Map();
+      for (const action of this.keyActions.slice(0, -1)) {
+        const key = keys[action];
+        if (!this.keyChoices.includes(key) || displaced.has(key)) return keys;
+        displaced.set(key, DEFAULT_KEYS[action]);
+      }
+      let walk = DEFAULT_KEYS.WALK;
+      while (displaced.has(walk)) walk = displaced.get(walk);
+      return {...keys, WALK:walk};
     },
+    get keysConfirmed() { return !this.keyProblem(this.currentKeyBindings); },
+    keyboardSetting(mode) {
+      if (mode === 'match') return 'keyboard';
+      return mode === 'execute' || mode === 'utility' ? mode + '_keyboard' : 'reel_keyboard';
+    },
+    keyboardEnabled(setting) {
+      return setting === 'utility_keyboard' || setting === 'execute_keyboard'
+        ? this.prefs[setting] !== false : this.prefs[setting] === true;
+    },
+    get keyLabels() {
+      if (!this.keysConfirmed) return this.t('keysPending');
+      const keys = this.currentKeyBindings;
+      return this.t('keysSummary', {moves:this.keyActions.slice(0,4).map(k => this.keyName(keys[k])).join(' '),
+        jump:this.keyName(keys.JUMP), duck:this.keyName(keys.DUCK), walk:this.keyName(keys.WALK)});
+    },
+    get keySummary() { return this.keyLabels + ' · ' + this.t('keysMouseSummary'); },
     openKeyEditor(setting, resume=false) {
       if (this.keyEditor || this.keySaving) return false;
       return new Promise(resolve => {
-        this.keyEditor = {setting, resume, resolve, error:'', keys:{...(this.keysConfirmed ? this.prefs.key_bindings : DEFAULT_KEYS)}};
+        this.keyEditor = {setting, resume, resolve, error:'', keys:{...(this.keysConfirmed ? this.currentKeyBindings : DEFAULT_KEYS)}};
         this.$nextTick?.(() => this.$refs.keysDialog.showModal());
       });
     },
@@ -375,13 +402,13 @@ document.addEventListener("alpine:init", () => {
     },
     toggleKeys(setting, input) {
       // The switch follows saved preferences, never the unconfirmed selection.
-      input.checked = this.prefs[setting] === true;
+      input.checked = this.keyboardEnabled(setting);
       if (input.checked) return this.saveKeys(setting, false);
       return this.openKeyEditor(setting);
     },
     async saveKeys(setting, enabled) {
       if (this.keySaving || (enabled && this.keyProblem(this.keyEditor?.keys))) return;
-      const before = { [setting]:this.prefs[setting] === true, key_bindings:this.prefs.key_bindings || {} };
+      const before = { [setting]:this.keyboardEnabled(setting), key_bindings:this.prefs.key_bindings || {} };
       this.keySaving = true;
       this.prefs[setting] = enabled;
       if (enabled) this.prefs.key_bindings = {...this.keyEditor.keys};
@@ -401,11 +428,11 @@ document.addEventListener("alpine:init", () => {
     async prepareRecordingPrefs(selection) {
       // A promoted sample retains its own immutable settings. Check new jobs,
       // including batches and samples, before the server snapshots preferences.
-      const setting = selection?.kind === 'reel' ? 'reel_keyboard' : 'keyboard';
-      if (selection && !selection.trial_source && this.prefs[setting] === true && !this.keysConfirmed)
+      const setting = this.keyboardSetting(selection?.kind === 'reel' ? selection.mode : 'match');
+      if (selection && !selection.trial_source && this.keyboardEnabled(setting) && !this.keysConfirmed)
         return this.openKeyEditor(setting, true);
       await this.savePrefs();
-      return !selection || !!selection.trial_source || !this.prefs[setting] || this.keysConfirmed;
+      return !selection || !!selection.trial_source || !this.keyboardEnabled(setting) || this.keysConfirmed;
     },
     async saveRecordingProfile() {
       if (this.reelOpen && this.reel.commentaryOnly) return;
@@ -449,6 +476,7 @@ document.addEventListener("alpine:init", () => {
       if(this.recordChecking || this.profileBusy || this.keySaving || this.keyEditor)return false;
       this.recordChecking=true;
       try {
+        if (!body && this.analysisMode) body = this.analysisTask;
         if (!await this.prepareRecordingPrefs(Array.isArray(body) ? body[0] : body)) return false;
         const task=body || (this.reelOpen?{kind:'reel',items:(this.reel.commentaryOnly ? this.commentarySegments() : this.reel.items).map(c=>({steamid:c.steamid,name:c.name}))}
           :{kind:'match',steamid:this.player?.steamid || '',name:this.player?.name || ''});
@@ -917,6 +945,7 @@ document.addEventListener("alpine:init", () => {
     // Players whose folder receives the current task's video. The backend files a
     // reel under its A players only (a duel's opponent B is not the owner).
     get destinationPlayers() {
+      if (this.analysisMode) return this.analysisTask.items;
       if (this.reelOpen) {
         const out = [];
         if (this.reel.content === 'coop' && this.reel.autoDirector) {
@@ -936,14 +965,14 @@ document.addEventListener("alpine:init", () => {
       return this.prefs.by_player === false || this.libraryOpen || this.setupOpen || this.videosOpen || this.settingsOpen || this.runVisible;
     },
     get multiFolderPath() {
-      if (this.destinationHidden || !this.reelOpen || this.destinationPlayers.length < 2) return '';
+      if (this.destinationHidden || !(this.reelOpen || this.analysisMode) || this.destinationPlayers.length < 2) return '';
       const base = this.prefs.output || '';
       return base + (base.includes('\\') ? '\\' : '/') + ((this.prefs.lang || 'zh') === 'en' ? 'Multi-player reels' : '多人集锦');
     },
     get playerFolderList() {
       if (this.destinationHidden) return [];
       const players = this.destinationPlayers;
-      if (this.reelOpen && players.length > 1) return [];
+      if ((this.reelOpen || this.analysisMode) && players.length > 1) return [];
       return players.map(p => [p.steamid, {folder:p.name.replace(/[<>:"\/\\|?*]/g, '_'),
         ...this.prefs.player_folders?.[p.steamid], name:p.name}]);
     },
@@ -1057,6 +1086,8 @@ document.addEventListener("alpine:init", () => {
     // --- sidebar modes: only the order changes, never the active page or any draft ---
     get defaultModes() {
       return [{value:'match', label:'modeMatch', icon:'film'}, ...this.reelModes, COMMENTARY_MODE,
+        {value:'utility', label:'modeUtility', icon:'target'},
+        {value:'execute', label:'modeExecute', icon:'map'},
         {value:'auto', label:'settingsAuto', icon:'download'},
         {value:'assistant', label:'assistantNav', icon:'message-circle'}];
     },
@@ -1068,6 +1099,7 @@ document.addEventListener("alpine:init", () => {
     get activeMode() {
       if (this.page) return this.page;
       if (this.settingsOpen || this.videosOpen) return '';
+      if (this.analysisMode) return this.analysisMode;
       return this.reelOpen ? (this.reel.commentaryOnly ? 'commentary' : this.reel.content) : 'match';
     },
     get modeTabStop() {
@@ -1082,6 +1114,7 @@ document.addEventListener("alpine:init", () => {
     },
     openMode(value) {
       if (value === 'match') return this.openMatchMode();
+      if (value === 'utility' || value === 'execute') return this.openAnalysis(value);
       if (value === 'auto') return this.openAuto();
       if (value === 'assistant') return this.openAssistant();
       this.openReel(false, value);
@@ -1153,12 +1186,19 @@ document.addEventListener("alpine:init", () => {
         document.querySelector('.content')?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       });
     },
-    openLibrary() { this.page = ''; this.closeVideo(); this.videosOpen = false; this.settingsOpen = false; this.leaveInspection(); this.libraryOpen = true; this.setupOpen = false; this.showRun = false; this.viewId = null; this.scrollContentTop(); this.loadVideos(); },
+    get analysisMode() { return this.executeOpen ? 'execute' : this.utilityOpen ? 'utility' : ''; },
+    get analysisDraft() { return this.executeOpen ? this.execute : this.utility; },
+    get analysisTask() { return this.executeOpen ? this.executeTask() : this.utilityTask(); },
+    openLibrary() {
+      this.page = ''; this.closeVideo(); this.videosOpen = false; this.settingsOpen = false; this.leaveInspection();
+      this.utilityOpen = this.executeOpen = false; this.libraryOpen = true; this.setupOpen = false;
+      this.showRun = false; this.viewId = null; this.scrollContentTop(); this.loadVideos();
+    },
     openMatchMode() {
       if (this.reel.commentaryOnly) this.switchCommentaryDraft(false);
       this.reelOpen = false; this.openLibrary();
     },
-    get libraryDraft() { return this.reelOpen ? this.reel : this.matchBatch; },
+    get libraryDraft() { return this.analysisMode ? null : this.reelOpen ? this.reel : this.matchBatch; },
     get selectionFull() { return (this.libraryDraft?.sources.length || 0) >= this.matchSelectionLimit; },
     get selectListedLabel() {
       const draft = this.libraryDraft;
@@ -1403,6 +1443,7 @@ document.addEventListener("alpine:init", () => {
     // --- highlight reel ---
     openReel(fromMatch, content = 'kills') {
       this.page = '';
+      this.utilityOpen = this.executeOpen = false;
       this.closeVideo();
       this.videosOpen = false;
       this.settingsOpen = false;
@@ -1954,6 +1995,8 @@ document.addEventListener("alpine:init", () => {
       try { await this.loadVideos(); } finally { this.videosBusy = false; }
     },
     modeName(mode) {
+      if (mode === 'utility') return this.t('modeUtility');
+      if (mode === 'execute') return this.t('modeExecute');
       return mode === 'match' ? this.t('modeMatch') : this.reelModes.some(m => m.value === mode)
         ? this.t(this.reelModes.find(m => m.value === mode).label) : (this.lang === 'zh' ? '已有视频' : 'Existing video');
     },
@@ -1983,7 +2026,7 @@ document.addEventListener("alpine:init", () => {
     get filteredVideos() {
       return this.libraryVideos.filter(v => (this.videoMode === 'all' || this.videoModeKey(v) === this.videoMode) && this.videoInView(v));
     },
-    videoModeKey(v) { return ['match', ...this.reelModes.map(m => m.value)].includes(v.mode) ? v.mode : 'unknown'; },
+    videoModeKey(v) { return ['match', 'utility', 'execute', ...this.reelModes.map(m => m.value)].includes(v.mode) ? v.mode : 'unknown'; },
     // Mode chips for the library: every mode present in the current folder/search,
     // in sidebar order, with counts. The selected mode stays visible even at zero.
     get videoModeChips() {
@@ -2369,13 +2412,14 @@ document.addEventListener("alpine:init", () => {
     estimateResources(estimate, mode) {
       if (!estimate.seconds) return '';
       const size = String(this.videoPlan.frame);      // videos made before v1.0.6 were all 1080P
-      const keyboard = this.prefs[mode === 'match' ? 'keyboard' : 'reel_keyboard'] === true;
-      const keys = this.keysConfirmed ? this.prefs.key_bindings : DEFAULT_KEYS;
+      const keyboard = this.keyboardEnabled(this.keyboardSetting(mode));
+      const keys = this.keysConfirmed ? this.currentKeyBindings : DEFAULT_KEYS;
       const samples = this.libraryVideos.filter(v => !v.missing && v.duration > 0 && v.elapsed > 0 && v.profile?.mode === mode &&
         String(v.profile.frame || [1920, 1080]) === size &&
         v.profile.fps === (this.prefs.record_fps || 60) && v.profile.native_radar === true &&
         (v.profile.keyboard ?? false) === keyboard &&
-        (!keyboard || this.keyActions.every(k => (v.profile.key_bindings ?? DEFAULT_KEYS)[k] === keys[k])) &&
+        // A completed video keeps its original labels. Six-key videos have no walk overlay.
+        (!keyboard || this.keyActions.every(k => v.profile.key_bindings?.[k] === keys[k])) &&
         (mode !== 'match' || (v.profile.continuous_match ?? false) === this.continuousSelection)).slice(0,10);
       if (samples.length < 3) return this.lang === 'zh' ? '本机完成 3 次同类录制后，可估算制作耗时和成片大小。' : 'Time and output-size estimates become available after 3 similar recordings on this PC.';
       const rates = samples.map(v => v.elapsed/v.duration).sort((a,b)=>a-b), sizes = samples.map(v=>v.size/v.duration).sort((a,b)=>a-b);
@@ -2884,6 +2928,9 @@ document.addEventListener("alpine:init", () => {
         for (const path of row.aliases || []) aliases[this.folderKey(path)] = this.folderKey(row.path);
       this.demoAliases = aliases;
       this.demos = rows;
+      for (const mode of ['utility', 'execute']) {
+        if (this[mode]?.path && !rows.some(d => d.path === this[mode].path)) this.pickUtility('', mode);
+      }
       this.alignDraftsWithLibrary();
     },
     async loadDemos(extract = false) {
@@ -2908,6 +2955,7 @@ document.addEventListener("alpine:init", () => {
     async pickDemo(path) {
       if (this.reel.commentaryOnly) this.switchCommentaryDraft(false);
       const request = ++this.inspectRequest;
+      this.utilityOpen = this.executeOpen = false;
       this.libraryOpen = false;
       this.showRun = false; this.setupOpen = false; this.reelOpen = false; this.customRounds = false; this.skipWaiting = false; this.lastPath = path;
       this.inspecting = true; this.inspectError = ""; this.demo = null; this.player = null;
@@ -3088,13 +3136,18 @@ document.addEventListener("alpine:init", () => {
       this.closeVideo();
       this.videosOpen = false;
       this.settingsOpen = false; this.setupOpen = false; this.reelOpen = false;
+      const mode = it.reel?.[0]?.mode;
+      if (this.analysisMode && mode !== this.analysisMode) this.libraryOpen = true;
+      this.utilityOpen = mode === 'utility';
+      this.executeOpen = mode === 'execute';
+      if (this.analysisMode) this.libraryOpen = false;
       this.viewId = it.state === "running" ? null : it.id;
       this.showRun = true;
     },
     async cancel() { const j = await this.post("/api/cancel"); this.queue = j.queue || this.queue; this.job = j; },
     async again(toReel = false) {
       this.viewId = null; this.showRun = false;
-      if (toReel) this.reelOpen = true;
+      if (toReel && !this.analysisMode) this.reelOpen = true;
       if (this.job.state !== "running") this.job = await this.post("/api/reset");
     },
     async openPath(path, select = false) {

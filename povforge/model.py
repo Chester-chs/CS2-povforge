@@ -161,6 +161,10 @@ class ReelItem:
     commentary_start: float | None = None  # exact source times measured from the broadcast's start
     commentary_end: float | None = None
     end_round: int | None = None  # inclusive, for one uninterrupted commentary segment
+    throw_id: str = field(default="", kw_only=True)
+    revision: str = field(default="", kw_only=True)
+    execute_id: str = field(default="", kw_only=True)
+    entry: str = field(default="", kw_only=True)
 
     def __post_init__(self):
         if self.end_round is not None and (self.mode != "kills" or type(self.end_round) is not int
@@ -204,8 +208,21 @@ class ReelItem:
                 or any(t not in KILL_TRAITS for t in self.traits)):
             raise ValueError('Invalid kill type filter.')
         object.__setattr__(self, 'traits', tuple(t for t in KILL_TRAITS if t in self.traits))
-        if self.mode not in {"kills", "kill_events", "kills_deaths", "duel", "coop"}:
+        if self.mode not in {"kills", "kill_events", "kills_deaths", "duel", "coop", "utility", "execute"}:
             raise ValueError("Unknown reel content mode.")
+        if self.mode in ("utility", "execute"):
+            selection = self.throw_id if self.mode == "utility" else self.execute_id
+            if (not isinstance(selection, str) or not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,100}", selection)
+                    or not isinstance(self.revision, str) or not re.fullmatch(r"[a-f0-9]{64}", self.revision)):
+                raise ValueError("Invalid utility selection.")
+            if self.mode == "execute" and (not isinstance(self.entry, str) or not re.fullmatch(r"[0-9]{1,20}", self.entry)):
+                raise ValueError("Choose a valid entry player.")
+        elif self.throw_id or self.revision:
+            raise ValueError("Unexpected utility selection.")
+        if self.mode == "execute" and self.throw_id:
+            raise ValueError("Unexpected utility selection.")
+        if self.mode != "execute" and (self.entry or self.execute_id):
+            raise ValueError("Unexpected execute selection.")
         if self.round < 1 or not self.steamid or not self.demo:
             raise ValueError("Choose a demo, player and valid round.")
         if self.mode == "duel" and (not self.opponent or self.opponent == self.steamid):

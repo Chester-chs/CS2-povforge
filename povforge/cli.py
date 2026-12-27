@@ -13,6 +13,12 @@ from .config import load_config
 def _cmd_inspect(args, cfg) -> None:
     from .pipeline import work_root
     work = Path(args.work) if args.work else work_root(cfg)
+    if args.utility or args.execute:
+        import json
+        from .utility import inspect
+        result = inspect(Path(args.demo), work, executes=args.execute)
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False), flush=True)
+        return
     if args.json:                       # what the app reads (it runs this in a child process)
         import json
         from .gui.server import inspect_demo
@@ -109,6 +115,8 @@ def _cmd_reel(args, cfg) -> None:
     if args.trial:
         if commentary.strip():
             raise ValueError("Commentary is unavailable with --trial.")
+        if any(item.mode in ("utility", "execute") for item in items):
+            raise ValueError("Utility and execute reels are unavailable with --trial.")
         from .trial import run_reel
         run_reel(cfg, args.title or title, items, reel.load_effects(spec), args.placeholder)
         return
@@ -495,6 +503,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("inspect", help="show map, rounds and players of a demo")
     s.add_argument("demo")
+    analysis = s.add_mutually_exclusive_group()
+    analysis.add_argument("--utility", action="store_true", help="report every live smoke, flash, fire and HE throw as JSON")
+    analysis.add_argument("--execute", action="store_true", help="find synchronized attacking utility and entry POVs")
     s.add_argument("--json", action="store_true", help="everything the app shows, as one JSON line")
     s.add_argument("--work", help="output folder (with --json)")
     s.set_defaults(func=_cmd_inspect)

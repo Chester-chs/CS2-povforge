@@ -29,7 +29,8 @@ WORK_DIR_NAME = "工作文件"     # inside the output folder; same as Config.wo
 ACCENTS = ("blue", "purple", "pink", "red", "orange", "yellow", "green", "white")   # white replaced graphite
 FONTS = ("system", "segoe", "yahei", "simsun", "arial")
 FRAME_RATES = (24, 30, 60, 120, 144, 240)
-SIDEBAR_MODES = ("match", "kill_events", "kills_deaths", "duel", "coop", "kills", "commentary", "auto", "assistant")
+SIDEBAR_MODES = ("match", "kill_events", "kills_deaths", "duel", "coop", "kills", "commentary", "utility", "execute",
+                 "auto", "assistant")
 # Slider ranges of the appearance page: setting -> (lowest, highest, value of a new install).
 GLASS_TRANSPARENCY_MAX = 80     # 0 is the standard glass; past 80 the labels on it get hard to read
 SLIDERS = {"popup_radius": (0, 28, 14), "glass_transparency": (0, GLASS_TRANSPARENCY_MAX, 0)}
@@ -96,7 +97,8 @@ def load_prefs() -> dict:
     f = app_dir() / "app.json"
     prefs = {"output": str(default_output()), "demo_folders": [str(Path.home() / "Downloads")],
              "demo_order": [],
-             "intro": True, "keyboard": False, "reel_keyboard": False, "key_bindings": {}, "lang": "",
+             "intro": True, "keyboard": False, "reel_keyboard": False, "utility_keyboard": True, "execute_keyboard": True,
+             "key_bindings": {}, "lang": "",
              "upload": True, "appearance": "auto", "accent": "blue", "font": "system",
              **{key: new for key, (_, _, new) in SLIDERS.items()},
              **MUSIC_SWITCHES,
@@ -150,7 +152,8 @@ def load_prefs() -> dict:
             prefs[key] = new
     # commentary_review: read and correct the recognised captions before recording (on unless turned off)
     for key, new in {**MUSIC_SWITCHES, **AGENT_SWITCHES, "close_to_tray": True,
-                     "keyboard": False, "reel_keyboard": False, "commentary_review": True}.items():
+                     "keyboard": False, "reel_keyboard": False, "utility_keyboard": True, "execute_keyboard": True,
+                     "commentary_review": True}.items():
         if type(prefs.get(key)) is not bool:
             prefs[key] = new
     try:

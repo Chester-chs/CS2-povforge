@@ -286,6 +286,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
     from . import reel
     job_suffix = "events-native-preview" if placeholder else "events-native"
     filtered = any(item.weapons for item in items)
+    lessons = None
     fx = effects.normalize(fx) if trial_views and items[0].mode == "kills" else effects.for_event_reel(fx)
     effects.check_music(fx)
     if items and items[0].mode == "duel":
@@ -294,7 +295,12 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
     if trial_views is None:
         sources = load_sources(cfg, items)
         # Validate every source before launching CS2.
-        views = select_views(items, sources, *pace, motion=_motion_loader(sources))
+        if any(item.mode == "utility" for item in items):
+            from . import utility
+            views, lessons = utility.plan_throws(items, sources, cfg.overlay.key_bindings)
+            fx = effects.normalize({})
+        else:
+            views = select_views(items, sources, *pace, motion=_motion_loader(sources))
         if fx["skip_quiet"] and items[0].mode != "duel":
             whole = len(views)
             views = _skip_quiet(views, sources, items[0].mode)
@@ -311,6 +317,9 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
         grouped.setdefault((view.demo, view.steamid), []).append(view)
     spans, contexts = {}, {}
     for n, ((demo, sid), wanted) in enumerate(grouped.items(), 1):
+        if items[0].mode == "utility":
+            from .utility import verify_source
+            verify_source(items[0])
         reel._log(f"Reel source {n}/{len(grouped)}: {Path(demo).name}")
         remaining = {v.round for v in wanted}
 
@@ -323,7 +332,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                 try:
                     info = probe(clips[i], cfg.compose.ffmpeg)
                 except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError):
-                    if not filtered or not (whole_match or cached_events):
+                    if not (filtered or lessons) or not (whole_match or cached_events):
                         raise
                     reel._log(f"Round {seg.round_number}: skipped an unreadable cached take.")
                     continue
@@ -337,12 +346,13 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                     return first > v.start_tick + edge
 
                 def short(v):       # a shorter death hold is allowed, if the death itself is on screen
-                    return v.event_ticks[-1] in v.kill_ticks and stop < v.end_tick - edge
+                    return (lessons is not None or v.event_ticks[-1] in v.kill_ticks) and stop < v.end_tick - edge
                 if cached_events:
                     # Other event selections may start late or end mid-action.
                     if any(late(v) or short(v) for v in group):
                         continue
-                elif whole_match and any(late(v) or ((filtered or v == closed) and short(v)) for v in group):
+                elif whole_match and any(late(v) or ((filtered or lessons is not None or v == closed) and short(v))
+                                         for v in group):
                     # A whole-match recording stops soon after the round: record this round again
                     # when the video's last shot needs more than it holds, or a round's opening
                     # starts before it.
@@ -351,6 +361,14 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                     cuts = {v: cut_view(v, plan, clips[i], actual, duration) for v in group}
                 except ValueError:
                     continue
+                if lessons is not None:
+                    # The last crosshair adjustment can precede projectile creation
+                    # by several ticks. A take with only the projectile isn't enough.
+                    if any(first > row["motion"]["aim_tick"] + edge or short(v)
+                           for v in group for row in lessons[v]):
+                        if whole_match or cached_events:
+                            continue
+                        raise ValueError("原录像未覆盖完整投掷，请补录。 Recording misses the lineup or effect.")
                 if filtered and getattr(info, "fps", 0):
                     try:
                         for v, (_, a, b, _) in cuts.items():
@@ -361,7 +379,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                             continue  # Another recording can have a different frame origin.
                         raise
                 # Accept a complete round from a single tick clock, including on retry.
-                if not filtered:
+                if not filtered and lessons is None:
                     pipeline.refresh_frag_index(job, plan, sources[demo][0])
                 spans.update(cuts)
                 contexts[(demo, sid, seg.round_number)] = job, plan
@@ -372,7 +390,7 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
             plan = pipeline.load_plan(full)
             collect(full, plan, [full / 'clips' / f'clip_{i:03d}.mp4' for i in range(len(plan.segments))],
                     whole_match=True)
-        if remaining and (trial_views or items[0].mode in ("kill_events", "kills_deaths")):
+        if remaining and (trial_views or items[0].mode in ("kill_events", "kills_deaths", "utility")):
             cache_suffix = "reel" if items[0].mode == "kills" else job_suffix
             for job in pipeline.recording_jobs(cfg, demo, sid, suffix=cache_suffix):
                 plan = pipeline.load_plan(job)
@@ -398,14 +416,21 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
                     if v.round in remaining:
                         a, b = cover.get(v.round, (v.start_tick, v.end_tick))
                         cover[v.round] = min(a, v.start_tick), max(b, v.end_tick)
+                options = {"fixed_rounds": set(cover)} if lessons is not None else {}
                 plan, job = pipeline.make_plan(cfg, demo, sid, remaining.copy(), job_suffix=job_suffix,
-                                               trim_to_kills=pace, event_ticks=ticks, cover=cover or None)
+                                               trim_to_kills=pace, event_ticks=ticks, cover=cover or None, **options)
+            if items[0].mode == "utility":
+                verify_source(items[0])
             collect(job, plan, pipeline.make_recording(cfg, job, placeholder))
     if any(v not in spans for v in views):
         raise RuntimeError("Some selected events are missing from the recordings; no incomplete reel was published.")
     windows = {}
     for v in views:
         windows.setdefault((v.demo, v.steamid, v.round), []).append(spans[v])
+    if lessons is not None:
+        from .utility_video import render
+        verify_source(items[0])
+        return render(cfg, title, views, lessons, spans, windows, contexts, sources[items[0].demo])
     work = pipeline.work_root(cfg)
     from .compose import safe_filename
     try:

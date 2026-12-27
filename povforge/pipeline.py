@@ -603,6 +603,9 @@ def make_overlays(cfg: Config, job: Path, clips: list[Path] | None = None) -> li
         stem = out_dir / cid
         stamp = (f"{start}+{frames}@{cfg.record.fps}/{cfg.record.height} {cfg.overlay} "
                  f"{cfg.record.game_hud} {placeholder} {keyboard is not None} v5")
+        if keyboard is not None:
+            # Rebuild layers that predate the walk key. The recorded POV is still valid.
+            stamp += " keyboard-mouse-v2"
         if (done.exists() and done.read_text() == stamp
                 and (keyboard is None or Path(f"{stem}_keyboard.mov").is_file())):
             renderers = {"minimap": minimap, "keyboard": keyboard, "hud": hud}

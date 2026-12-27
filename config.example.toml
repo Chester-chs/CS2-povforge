@@ -32,9 +32,11 @@ minimap = true
 minimap_size = 360               # pixels at 1080p (scaled for other heights)
 show_enemies = false             # true = enemies on the minimap too
 keyboard = true                  # keycaps in match recordings
-reel_keyboard = false            # keycaps in all highlight reel modes
+reel_keyboard = false            # keycaps in highlight reels
+utility_keyboard = true          # independent toggle for utility tutorials
+execute_keyboard = true          # keys and mouse on each POV in team executes
 # These labels describe actions in the demo. They do not change the game's controls.
-key_bindings = { FORWARD = "W", LEFT = "A", BACK = "S", RIGHT = "D", JUMP = "SPACE", DUCK = "CTRL" }
+key_bindings = { FORWARD = "W", LEFT = "A", BACK = "S", RIGHT = "D", JUMP = "SPACE", DUCK = "CTRL", WALK = "SHIFT" }
 keyboard_scale = 1.0
 sync_offset_frames = 0.0         # nudge overlays if they lead/lag the video
 place_label = false              # location name under the minimap

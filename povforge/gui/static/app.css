@@ -454,7 +454,7 @@ svg { width: 16px; height: 16px; flex: none; fill: none; }
 .sheet-actions { display: flex; justify-content: center; gap: 8px; margin-top: 10px; width: 100%; }
 .sheet-actions .btn { flex: 1; }
 
-/* Native dialog keeps focus and Escape inside the six-key editor. */
+/* Native dialog keeps focus and Escape inside the key editor. */
 .key-option { margin: 16px 0; }
 .key-option .row-main { gap: 3px; }
 .key-sheet:not([open]) { display: none; }
@@ -467,9 +467,9 @@ svg { width: 16px; height: 16px; flex: none; fill: none; }
 .key-form h2 { font-size: 18px; }
 .key-form p { line-height: 1.6; }
 .key-fields { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px 10px; margin: 4px 0; }
-.key-fields label { display: grid; gap: 5px; font-size: 13px; }
+.key-fields label { display: grid; min-width: 0; gap: 5px; font-size: 13px; }
 .key-fields .key-wide { grid-column: span 2; }
-.key-fields .select { width: 100%; max-width: none; height: 36px; font-size: 14px; font-weight: 600; text-align: center; }
+.key-fields .select { width: 100%; min-width: 0; max-width: none; height: 36px; font-size: 14px; font-weight: 600; text-align: center; }
 .key-note, .key-actions { display: flex; align-items: center; gap: 8px; }
 .key-note p { flex: 1; font-size: 12px; }
 .key-reset { text-decoration: underline; text-underline-offset: 3px; }
@@ -478,7 +478,6 @@ svg { width: 16px; height: 16px; flex: none; fill: none; }
 .key-actions .btn { font-size: 13px; height: 34px; }
 @media (max-width: 460px) {
   .key-fields { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .key-fields .key-wide { grid-column: auto; }
 }
 .notes { width: 100%; max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 10px 12px; border-radius: 10px; text-align: left;
   background: var(--fill); font: 12.5px/1.55 var(--font); white-space: pre-wrap; user-select: text; }

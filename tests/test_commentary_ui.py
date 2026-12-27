@@ -556,3 +556,88 @@ def test_commentary_controls_restore_original_options(workspace_site):
             assert page.wait_for("!app.commentary && field.checkVisibility() && !field.disabled", 5)
         finally:
             page.close()
+
+
+@pytest.mark.skipif(cdp.find_browser() is None, reason="Edge/Chrome required")
+def test_commentary_key_confirmation_and_late_responses_stay_in_highlights(workspace_site):
+    url, state = workspace_site
+    state["effects"] = {"defaults": effects.normalize({}), "presets": {}}
+    state["prefs"].update(reel_keyboard=True, player_look=False)
+    with cdp.Browser(size=(1220, 780)) as browser:
+        page = browser.page()
+        try:
+            page.call("Page.enable")
+            page.call("Page.addScriptToEvaluateOnNewDocument",
+                      source="window.errors=[];window.addEventListener('error',e=>errors.push(e.message))")
+            page.call("Page.navigate", url=url)
+            assert page.wait_for("window.Alpine && document.querySelectorAll('.demo-card').length===5", 30)
+            page.evaluate("""window.app=Alpine.$data(document.body);window.q=s=>document.querySelector(s);
+              window.go=mode=>q('button[data-mode='+mode+']').click();
+              window.record='.reel .toolbar .btn.primary';
+              window.link='https://www.bilibili.com/video/BV1234567890/?p=3';
+              window.queued=[];window.hold=true;
+              const post=app.post.bind(app);
+              app.post=async (url,body)=>{
+                if(url==='/api/pick') return new Promise(resolve=>window.pick=resolve);
+                if(url==='/api/preflight' && hold) return new Promise(resolve=>window.release=resolve);
+                if(url.endsWith('/analyze')) return {
+                  map:'de_ancient',revision:'match',tickrate:10,throws:[
+                    {id:'s',kind:'smoke',steamid:'1',player:'A',round:1,tick:10,time:1},
+                    {id:'f',kind:'flash',steamid:'2',player:'B',round:1,tick:20,time:2}],
+                  executes:[{id:'team',round:1,site:'A',team:'T',entry:'1',players:[{steamid:'1',player:'A'}],
+                    throw_ids:['s','f'],flash_tick:25,split_tick:25,entry_tick:25,start_tick:1,end_tick:40}]};
+                if(url.startsWith('/api/queue/add-')){
+                  queued.push({url,body});return {...app.job,queue:app.queue};
+                }
+                return post(url,body);
+              };
+              app.openMatchMode();app.pickDemo(app.demos[0].path)""", await_promise=True)
+            page.evaluate("app.pickPlayer(app.playersOf(app.demo)[0]);app.openReel(true)")
+            assert page.wait_for("!q('.reel-commentary') && !q(record).disabled", 4)
+            page.evaluate("go('commentary');app.selectLibraryDemo(app.demos[0].path)", await_promise=True)
+            assert page.evaluate("!app.reel.items.length")
+            page.evaluate("app.toggleReelRound(app.reelGrids[0].rounds[0].c)")
+            assert page.wait_for("q('.reel-commentary input')?.checkVisibility() && q(record).disabled", 4)
+            page.evaluate("""window.field=q('.reel-commentary input');
+                field.value=link;field.dispatchEvent(new Event('input',{bubbles:true}))""")
+            assert page.wait_for("app.commentary===link && !q('.sample-reel').checkVisibility()", 3)
+            page.evaluate("q(record).click()")
+            assert page.wait_for("q('.cc-editor').open && !q('.key-sheet').open", 3)
+            page.evaluate("q('.cc-confirm').click()")
+            assert page.wait_for("q('.key-sheet').open && app.keyEditor.setting==='reel_keyboard'", 3)
+            page.evaluate("q('.key-confirm').click()")
+            assert page.wait_for("typeof release==='function'", 3)
+            page.evaluate("go('utility');hold=false;release({ok:true})")
+            assert page.wait_for("!app.recordChecking && app.utilityOpen && !app.commentary", 4)
+            assert page.evaluate("!queued.length && !app.showRun && app.keysConfirmed")
+            page.evaluate("go('commentary')")
+            assert page.wait_for("q('.reel-commentary input')?.value===link && q('.reel-commentary input').checkVisibility()", 3)
+            page.evaluate("q('.reel-commentary button:last-child').click()")
+            assert page.wait_for("typeof pick==='function' && q(record).disabled", 3)
+            page.evaluate("go('execute');pick({path:'C:/test/late.mkv'})")
+            assert page.wait_for("app.executeOpen && !app.commentary && !app.reel.sources[0].pickingCommentary", 3)
+            for mode in ('execute', 'utility'):
+                page.evaluate(f"go('{mode}');app.pickUtility(app.demos[0].path,'{mode}')", await_promise=True)
+                if mode == 'execute':
+                    assert page.wait_for("q('.execute-choice')", 3)
+                    page.evaluate("q('.execute-choice').click()")
+                else:
+                    assert page.wait_for("q('.utility-row input')", 3)
+                    page.evaluate("q('.utility-row input').click()")
+                assert page.wait_for("q('.utility-review')?.matches(':enabled')", 3)
+                page.evaluate("q('.utility-review').click()")
+                assert page.wait_for("q('.utility-record')?.checkVisibility()", 3)
+                page.evaluate("q('.utility-record').click()")
+                assert page.wait_for(f"queued.at(-1)?.url==='/api/queue/add-{mode}'", 3)
+            assert page.evaluate("queued.length===2 && queued.every(x=>!('commentary' in x.body))")
+            page.evaluate("go('commentary')")
+            assert page.wait_for("q('.reel-commentary input')?.value===link && q('.reel-commentary input').checkVisibility() && !q(record).disabled", 4)
+            page.evaluate("app.startReel(false);app.confirmCommentaryEditor()", await_promise=True)
+            assert page.evaluate("queued.length===3 && queued[2].body.commentary===link && !Object.keys(queued[2].body.effects).length")
+            page.evaluate("q('.reel-commentary button').click()")
+            assert page.wait_for("q('.reel-commentary input')?.value==='' && q(record).disabled", 3)
+            page.evaluate("go('kills')")
+            assert page.wait_for("!q('.reel-commentary') && q('.sample-reel').checkVisibility() && q('#opt-reel-keyboard').checked", 3)
+            assert page.evaluate("errors") == []
+        finally:
+            page.close()

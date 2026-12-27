@@ -182,6 +182,8 @@ Choose a player, rounds and recording settings, then use **Try a 10s sample**. P
 | Kills + deaths · round order | Kills and the selected player's deaths in order. By default each round plays uncut from its first event to its last. |
 | Duels · each A → B | Encounters where two confirmed opponents kill each other. Each encounter shows A's first-person view, then B's. Swap the pair to reverse the order. |
 | Clutch teamwork | Follow a solo or two-player clutch, with a lead-in, teammate kill replays and the round result. Each round is followed by its own opponent POVs. |
+| Match utility | Select one smoke, flash, fire grenade or HE, or combine a player’s throws from a round or match into one video. |
+| Team executes | Learn each lineup, compare the players in sync and follow the entry fragger into the site. |
 
 **Choosing the rounds:** in **Demo kill POV**, **Demo kills and deaths POV**, **Head-to-head data** and **Highlight reel**, pick the demos and the player, and **Rounds to record** lists every round of each match. For a single round, press **None**, then click that round. With several matches, choose for each one and press **None** on those you do not want. Dots are kills, a red line means the player died, and a dashed round has nothing to record. Weapon filters apply only within those rounds. Choose All weapons to restore your selection. In a highlight reel, **Pick for me** returns to the automatic choice.
 
@@ -212,6 +214,32 @@ In Kill POV, Kills/deaths POV and Highlights, turn on **Victim perspective** to 
 Opponent replays start **5 seconds before death** and follow the fall for **up to 3 seconds**. When CS2 switches to another player, the next clip starts immediately. Replays near a round or demo boundary may be shorter.
 
 Opponent replays soften the white flash when a player is blinded. The timing of the flash, the player's brightness setting and the smoke remain visible as recorded.
+
+### Match utility
+
+**Record a single throw.** Pick a player and a round, then click **Only this throw** beside the grenade you want. Use the release time and destination to distinguish two smokes in the same round. This clears other selections, including hidden rows. Check any additional throws you want before reviewing the list.
+
+If the same player throws an unselected grenade soon afterwards, the clip ends early and may miss the full smoke bloom. Effects already visible in the game remain in the picture.
+
+Open one demo and pick a player. Under **Single-player reel**, choose **Select match** or pick a round and use **Select round**. These actions replace the old selection and clear side, grenade and location filters. You can still add or remove individual throws. Review the list to record all selected smokes, flashes, fire grenades and HE grenades in chronological order in one MP4.
+
+Clips usually start about five seconds before the throw, earlier when the player needs time to line up or start a run. Once the player has aimed, the original crosshair area is enlarged 2.5× for three seconds. Play then resumes at normal speed. Clips usually end about two seconds after the effect, limited by the end of the round or the player's death. Overlapping throws share the footage but each gets its own freeze.
+
+The two lines on the left show the grenade and technique. LMB and RMB indicate the left and right mouse buttons. Both are shown for a combined throw. A single step and a running throw have separate labels. Unconfirmed destinations show only the grenade type. The independent **Keyboard and mouse overlay** is on by default. Confirm or remap the seven keys before recording. Mouse input needs no setup.
+
+### Team executes
+
+Open **Team executes** in the sidebar, select a demo, then filter by site and round. Select an attack to see the throw order, technique, panel positions and estimated duration. A timestamp of **+4.00 s** means four seconds after the split screen begins. Choose the entry fragger under **Full-screen entry POV** and click **Review execute**.
+
+Each group produces one MP4 with game audio and three sections.
+
+1. **Full-screen throw guide** shows every throw in release order, including multiple throws by the same player. Once the aim is confirmed, the area around the crosshair is magnified 2.5× and held for three seconds. For a very short lineup the app may capture at a higher frame rate, then export at the frame rate you chose. If the recording has no verifiable aim frame, the throw plays at normal speed.
+2. **Synchronized split screen** gives each player a fixed panel. The active panel lights up at release. An inset shows the aim point while all views keep moving on the same clock. Only one game audio track plays. Two throwers appear side by side. With three, the entry fragger gets the large left panel if they threw utility. A separate entry player fills a fourth panel. Four views form a 2×2 grid and five use two above three. Narrow panels crop around the crosshair, so some HUD elements near the edges may be out of view.
+3. **Full-screen entry POV** normally begins at the key flash pop. If someone throws later, the split screen shows the remaining throws first. The entry replay then starts about 0.4 seconds before the flash. With no flash, the last grenade effect sets the cut.
+
+The independent **Keyboard and mouse overlay** is on by default. It shows seven keys and both mouse buttons, including simultaneous presses. Check your bindings and click **Confirm recording**. During a recording or when the queue is paused, the button reads **Confirm and queue**.
+
+The app suggests groups, callouts and entry players based on destinations, timing, movement and engagements in the demo. An attack may include smaller selectable groups. Broader callouts appear when the exact lineup is uncertain. For a few individual throws by one player, use **Match utility**.
 
 ### Match commentary
 
@@ -261,7 +289,7 @@ For the `reel` JSON, set the top-level `commentary` to the broadcast file or Bil
 ## Video options
 
 - **Videos of yourself follow your CS2 resolution, videos of other people are 1080P; 24, 30, 60, 120, 144 or 240 FPS selectable from a menu.** Higher frame rates require more processing time and disk space. The game's HUD is kept and demo playback controls are hidden. Choose where finished videos are saved; by default a folder named after the player's in-game ID is created on first use and reused later.
-- **Key display** can be enabled separately for full matches and reels. Confirm W, A, S and D for movement, Space for jump and Ctrl for crouch, or choose your own six keys. The demo records actions, so a wheel jump also lights up the jump key. The display omits the mouse and leaves your CS2 bindings alone. POVForge skips the overlay if the demo lacks input data.
+- **Key overlay** can be enabled separately for full matches and reels. The default keys are W, A, S and D for movement, Space for jump, Ctrl for crouch and Shift for walk. The walk key sits above A and lights up when the demo reports the walk action. Existing layouts keep all six previous labels. If Shift was assigned to crouch, the freed Ctrl key is used for walk. Use **Edit keys** to change it. The mouse appears beside the keys. Its left and right buttons show primary and secondary attack and can light up together. The demo records game actions, so actual bindings may differ. A wheel jump also lights up the jump key. Changing labels leaves your CS2 bindings alone. POVForge skips the overlay if the demo lacks input data.
 - **Full matches** support an intro and round chapters. FACEIT demos with a recognizable match ID can use a match-room intro. Other demos can use a scoreboard.
 - **Highlight editing:** transitions, grading, slow motion, kill effects, titles and background music. Cinema bars fit the game picture and its radar inside the frame.
 - **Reference effects:** import a local video or supported Bilibili/YouTube link, preview it, select up to 60 seconds and describe one effect. Review the proposal before applying it. Supported effects are template approximations; object-tracked effects such as a ring around a moving knife are not supported. Use a local file if a site blocks downloading.

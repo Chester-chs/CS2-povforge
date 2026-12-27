@@ -20,6 +20,8 @@ class OverlaySettings:
     show_enemies: bool = False
     keyboard: bool = True            # match recordings
     reel_keyboard: bool = field(default=False, kw_only=True)  # all reel modes
+    utility_keyboard: bool = field(default=True, kw_only=True)  # individual throw tutorials
+    execute_keyboard: bool = field(default=True, kw_only=True)  # team execute tutorials and entry
     key_bindings: dict[str, str] = field(default_factory=normalize_bindings, kw_only=True)
     keyboard_scale: float = 1.0      # 1.0 = sized for 1080p
     sync_offset_frames: float = 0.0  # shift overlays if a recording shows drift

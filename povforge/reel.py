@@ -45,7 +45,9 @@ def load_spec(path: Path) -> tuple[str, list[ReelItem]]:
                       cut_start=i.get("cut_start"), cut_end=i.get("cut_end"),
                       keep_outro=i.get("keep_outro", False), outro_seconds=i.get("outro_seconds"),
                       commentary_start=i.get("commentary_start"), commentary_end=i.get("commentary_end"),
-                      end_round=i.get("end_round"))
+                      end_round=i.get("end_round"),
+                      throw_id=i.get("throw_id", ""), revision=i.get("revision", ""),
+                      execute_id=i.get("execute_id", ""), entry=i.get("entry", ""))
              for i in data.get("items", [])]
     if not items:
         raise ValueError("The highlight reel has no rounds.")
@@ -275,6 +277,9 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
                 # so the folder stays within its budget for someone who never opens the caption review.
                 from .commentary import voices
                 voices.prune(alignment.voices, alignment.used)
+    if any(it.mode == "execute" for it in items):
+        from .execute_recording import run_execute
+        return run_execute(cfg, title, items, placeholder)
     if any(it.mode == "coop" for it in items):
         if any(it.mode != "coop" for it in items):
             raise ValueError("Use one content mode per reel.")

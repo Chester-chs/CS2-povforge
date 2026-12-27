@@ -7,7 +7,7 @@ import pytest
 from povforge import queue_store, record_profiles, recordings
 from povforge.config import Config, load_config
 from povforge.gui import server
-from povforge.key_bindings import DEFAULT_BINDINGS
+from povforge.key_bindings import DEFAULT_BINDINGS, normalize_bindings
 from test_gui_security import http_app, session_token
 from test_queue_recovery import SavedJob
 
@@ -29,6 +29,45 @@ def test_gui_defaults_are_unconfirmed_and_preserve_existing_match_switch():
     server.save_prefs({"keyboard": "false", "reel_keyboard": 1, "key_bindings": {"FORWARD": "X"}})
     prefs = server.load_prefs()
     assert not prefs["keyboard"] and not prefs["reel_keyboard"] and prefs["key_bindings"] == {}
+
+
+@pytest.mark.parametrize("custom, walk", [
+    ({}, "SHIFT"), ({"DUCK": "shift"}, "CTRL"),
+    ({"DUCK": "SHIFT", "JUMP": "CTRL", "FORWARD": "SPACE"}, "W"),
+])
+def test_existing_six_key_layout_keeps_every_label_when_walk_is_added(tmp_path, custom, walk):
+    old = {k: custom.get(k, v) for k, v in DEFAULT_BINDINGS.items() if k != "WALK"}
+    expected = {**{k: v.upper() for k, v in old.items()}, "WALK": walk}
+    assert normalize_bindings(old) == expected
+    assert normalize_bindings(expected) == expected
+    assert "WALK" not in old
+    server.save_prefs({"keyboard": True, "key_bindings": old})
+    assert server.load_prefs()["key_bindings"] == expected
+    prefs = {"record_profiles": [{"name": "Old", "mode": "match", "options": {"key_bindings": old}}]}
+    record_profiles.apply(prefs, "Old")
+    assert prefs["key_bindings"] == expected
+    config = tmp_path / "legacy.toml"
+    config.write_text("[overlay.key_bindings]\n" + "\n".join(f'{k} = "{v}"' for k, v in old.items()))
+    assert load_config(config).overlay.key_bindings == expected
+    path = tmp_path / "queue.json"
+    item = {"id": 1, "kind": "reel", "state": "queued", "rounds": [], "reel": REEL,
+            "settings": {"reel_keyboard": True, "key_bindings": old}}
+    assert not queue_store.save(path, [item])
+    original = path.read_bytes()
+    jobs, error = queue_store.load(path)
+    assert not error and jobs[0]["settings"]["key_bindings"] == expected
+    assert path.read_bytes() == original
+
+
+def test_only_a_complete_legacy_layout_gets_an_automatic_walk_label():
+    with pytest.raises(ValueError):
+        normalize_bindings({**DEFAULT_BINDINGS, "DUCK": "SHIFT"})
+    with pytest.raises(ValueError):
+        normalize_bindings({k: v for k, v in DEFAULT_BINDINGS.items() if k != "DUCK"})
+    with pytest.raises(ValueError):
+        normalize_bindings({**DEFAULT_BINDINGS, "WALK": "MOUSE1"})
+    with pytest.raises(ValueError):
+        normalize_bindings({k: "SHIFT" for k in DEFAULT_BINDINGS if k != "WALK"})
 
 
 def test_keyboard_preferences_save_together_or_not_at_all(http_app, monkeypatch):

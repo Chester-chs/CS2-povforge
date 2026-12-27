@@ -496,6 +496,15 @@ def load_motion(path: str | Path, target_steamid: str) -> tuple[pd.DataFrame, pd
     return yaw[yaw["steamid"] == target_steamid], _load_keys(parser, target_steamid)
 
 
+def _button_trace(raw, source):
+    raw = raw.sort_values("tick")
+    changed = _mask(raw["usercmd_buttonstate_2"]) if "usercmd_buttonstate_2" in raw else None
+    cols = decode_buttons(_mask(raw[source]), changed)
+    keys = pd.DataFrame({"tick": raw["tick"].to_numpy(), **cols})
+    keys.attrs["source"] = source
+    return keys
+
+
 def _load_keys(parser, target_steamid: str) -> pd.DataFrame:
     """The target player's key states per tick; empty when the demo carries no input data."""
     keys = pd.DataFrame(columns=["tick", *BUTTON_FIELDS])
@@ -507,13 +516,34 @@ def _load_keys(parser, target_steamid: str) -> pd.DataFrame:
             continue
         if source not in raw or raw[source].isna().all():
             continue
-        raw = raw[raw["steamid"].map(_sid) == target_steamid].sort_values("tick")
-        changed = _mask(raw["usercmd_buttonstate_2"]) if "usercmd_buttonstate_2" in raw else None
-        cols = decode_buttons(_mask(raw[source]), changed)
-        keys = pd.DataFrame({"tick": raw["tick"].to_numpy(), **cols})
-        keys.attrs["source"] = source
+        keys = _button_trace(raw[raw["steamid"].map(_sid) == target_steamid], source)
         break
     return keys
+
+
+def load_key_window(path, steamids, start, stop):
+    """Read simultaneous POVs in one pass. Decode tap edges separately per player."""
+    parser = _parser(Path(path))
+    pending = set(steamids)
+    # A prior key change can still be visible at the beginning of the shot.
+    ticks = list(range(max(0, start - MIN_PRESS_TICKS - 1), stop + 1))
+    traces = {}
+    for source in _MASK_SOURCES:
+        if not pending:
+            break
+        wanted = [source] + (["usercmd_buttonstate_2"] if source.startswith("usercmd") else [])
+        try:
+            raw = parser.parse_ticks(wanted, players=sorted(map(int, pending)), ticks=ticks)
+        except Exception:
+            continue
+        if raw is None or raw.empty or not {source, "steamid", "tick"} <= set(raw):
+            continue
+        for sid, frame in raw.groupby("steamid", sort=False):
+            player = _sid(sid)
+            if player in pending and frame[source].notna().any():
+                traces[player] = _button_trace(frame, source)
+                pending.remove(player)
+    return traces
 
 
 # What the player's own HUD shows, sampled every tick for the followed player.

@@ -1,35 +1,41 @@
-## PovForge v1.2.0
+## PovForge v1.3.0
 
-### 解说与字幕
+### 对局道具
 
-- **独立页面**　赛事解说从「高光集锦」移到侧边栏新增的「解说与字幕」。选一场 Demo 和一名选手，粘贴同场比赛的 B 站解说链接或选择本地录像。软件自动匹配解说，在本机分离人声，按原声生成中文或英文字幕。
-- **自选起止时间**　连续的回合合成一段，保留中间的买枪和解说。也可以试听录播，标记开始和结束，让画面跟着解说跨回合录制，或保留回合结束后的点评。
-- **录制前校对字幕**　默认开启。逐句试听并修改文字和时间，可以拆分、合并、查找替换和撤销。草稿自动保存。点击确认后，每个任务会保留自己的确认稿，暂停、重试或重启都不会重新识别。关闭校对时，成片使用自动字幕。
-- **字幕样式**　预览并调整字体、字号和颜色。
+在侧边栏选择「对局道具」，打开 Demo，选一名选手。可以录他全场或指定回合的投掷，也可以只选一颗烟、闪、火或雷。录制前能核对道具名称和投法，选中的投掷会按时间顺序合成一条第一视角视频。
 
-### 武器筛选与按键
+画面保留走位和瞄准过程。确认瞄点后，准星周围放大 2.5 倍并定格 3 秒。投法会区分左右键、双键、走一步、跑投和跳投。无法确认瞄点时保留原速。
 
-- **按单次击杀筛选武器**　只选 AWP 时，AWP → AK-47 → AWP 会分成两段，剪掉中间的 AK-47 击杀。连续的匹配击杀仍然连着播，没有匹配击杀的回合会跳过。可以叠加穿烟、盲狙等击杀类型。
-- **按键可视化**　1.1.0 加入的六个自定义键位仍显示在左下角金额上方。跨回合的解说录制中，选手复活后按键会重新显示。
+### 爆弹配合
 
-### 优化
+侧边栏新增独立的「爆弹配合」。按回合和包点选择一波进攻，查看每颗道具的出手时间，选择突破手。一个视频依次展示三段内容。
 
-- 更换武器筛选后，可复用已有录像重新剪辑。受害者回放、击杀计数、慢动作和音乐卡点只跟随保留下来的击杀。
-- 未变化的片段可复用已分离的人声和自动字幕。更换字幕样式不会重新识别。录制起点或解说结束位置变动时，任务日志会提示未能显示或明显缩短的字幕。
+1. **逐颗全屏教学**　同一名选手连续投出的多颗道具也会逐一演示。
+2. **同步分屏**　2 至 5 个视角按比赛时间播放，出手时高亮对应画面。分屏保留游戏原声，瞄点小窗不打断其他选手的动作。
+3. **全屏突破**　看突破手如何配合关键闪光进入包点。若还有队友后续投掷，会先看完投掷，再回看突破。
 
-### Commentary & subtitles
+点位和突破手根据 Demo 数据推断。具体点位无法确认时，软件会显示较宽泛的位置或道具名称。
 
-- **A page of its own.** Match commentary has moved from Highlight reel to **Commentary & subtitles** in the sidebar. Choose a demo and a player, then paste the Bilibili link of the same match or select a local recording. POVForge matches the commentary, isolates the voice on your PC and writes Chinese or English captions in the language spoken.
-- **Choose your own start and end.** Consecutive rounds become one continuous clip that keeps the buy time and the commentary in between. You can also listen to the broadcast, mark a start and an end, and let the picture follow the commentary across rounds or keep the reaction after a round.
-- **Caption review** is on by default. Listen to each line, edit text and timing, split, merge, find and replace, or undo. Drafts save automatically. Each queued video keeps its own confirmed copy through pauses, retries and restarts. Turn off review to use automatic captions.
-- **Caption style.** Preview and adjust the font, size and color.
+### 键鼠可视化
 
-### Weapon filters and key overlay
+整场录像、击杀视角和高光集锦等模式新增鼠标左右键和静步键（默认 Shift）。原有六键设置会保留。对局道具和爆弹配合各有独立开关，录制前可修改键位。
 
-- **Weapons are filtered kill by kill.** With only AWP selected, AWP → AK-47 → AWP becomes two shots and the AK-47 kill is cut out. Consecutive matching kills stay together, and rounds with no match are skipped. Kill types such as through smoke and no-scope can be combined with weapons.
-- **Key overlay.** The six custom keys from 1.1.0 stay above the money counter in the bottom left. In commentary clips that span several rounds, they return when the player respawns.
+### Match utility
 
-### Improvements
+Open **Match utility** in the sidebar and choose a demo and player. Select the whole match, one round or individual smokes, flashes, fire grenades and HE grenades. Review the names and techniques before recording. Selected throws play in chronological order in one POV video.
 
-- After you change the weapon filter, existing footage can be reused and cut again. Victim replays, the kill counter, slow motion and music cues follow only the kills that remain.
-- Unchanged clips can reuse cached speech and automatic captions. Changing the subtitle style does not trigger recognition. If a cut starts late or speech ends earlier, the task log flags confirmed lines that are missing or substantially shorter.
+The video shows the approach and aim. A verified lineup gets a 2.5× close-up for three seconds. The overlay distinguishes left, right and combined mouse presses, one-step throws, running throws and jump throws. Unverified aim frames play at normal speed.
+
+### Team executes
+
+Open the new **Team executes** page, filter by round and site, review the throw order and pick the entry fragger. Each video has three parts.
+
+1. **Full-screen throw guide** shows each release, including multiple throws by the same player.
+2. **Synchronized split screen** shows two to five live POVs with game audio. Each panel lights up on release. Aim insets let you study the lineup while the team keeps moving.
+3. **Full-screen entry POV** shows the push as the key flash pops. If another throw comes later, you see it first and then replay the entry.
+
+The app infers callouts and entry players from the demo. When the exact lineup is uncertain, it shows a broader location or just the grenade name.
+
+### Keyboard and mouse overlay
+
+Full matches, kill POVs, highlights and other supported modes now show both mouse buttons and the walk key (Shift by default). Existing six-key layouts carry over. Match utility and team executes have separate overlay switches. You can edit the key labels before recording.

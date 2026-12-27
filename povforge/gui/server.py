@@ -83,7 +83,9 @@ def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None
         lines.append(f"videos = {_toml_str(str(videos))}")
     labels = normalize_bindings(prefs.get("key_bindings"))
     lines += ["", "[overlay]", f"keyboard = {str(prefs.get('keyboard') is True).lower()}",
-             f"reel_keyboard = {str(prefs.get('reel_keyboard') is True).lower()}", "",
+             f"reel_keyboard = {str(prefs.get('reel_keyboard') is True).lower()}",
+             f"utility_keyboard = {str(prefs.get('utility_keyboard', True) is True).lower()}",
+             f"execute_keyboard = {str(prefs.get('execute_keyboard', True) is True).lower()}", "",
              "[overlay.key_bindings]", *(f"{key} = {_toml_str(label)}" for key, label in labels.items()), "",
              "[intro]", f"enabled = {str(bool(prefs['intro'])).lower()}", "",
              "[highlights]", "enabled = false", "",      # highlights are made as a reel now
@@ -114,6 +116,8 @@ def write_job_config(prefs: dict, videos: Path | None = None, looks: dict | None
         if re.fullmatch(r"\d{1,20}", sid) and sid not in (looks or {}):
             lines += ["", f'[record.looks."{sid}"]', "picture_only = true", *window(size), "commands = []"]
     lines += ["", "[compose]", "crf = 15", 'preset = "medium"', ""]
+    if prefs.get("utility_language") == "en":
+        lines.append('chapter_lang = "en"')
     f = app_dir() / "last-run.toml"
     app_dir().mkdir(parents=True, exist_ok=True)
     f.write_text("\n".join(lines), encoding="utf-8")
@@ -966,7 +970,7 @@ def _reel_commentary(source: str, item: dict) -> str:
     return normalized
 
 
-def _reel_rows(items: list, commentary: str) -> list[dict]:
+def _reel_rows(items: list, commentary: str, *, reviewed=False) -> list[dict]:
     """Reel rows as a task stores them. Admission and the caption review must read a selection alike."""
     from ..reel import ReelItem
     reel = []
@@ -983,6 +987,14 @@ def _reel_rows(items: list, commentary: str) -> list[dict]:
                 if not commentary:
                     raise ValueError("手动选段请先添加赛事解说。 Choose commentary before editing rounds.")
                 fields[key] = source[key]
+        if fields["mode"] in ("utility", "execute"):
+            if not reviewed:
+                raise ValueError("Select utility from the match overview first.")
+            fields["revision"] = source["revision"]
+            if fields["mode"] == "execute":
+                fields.update(execute_id=source["execute_id"], entry=source["entry"])
+            else:
+                fields["throw_id"] = source["throw_id"]
         if fields["mode"] == "coop":
             fields.update(teammate=source.get("teammate", ""), switches=source.get("switches", []),
                           auto_director=source.get("auto_director", False))
@@ -1377,13 +1389,13 @@ class Queue:
         self._add_many(fields, batch_id=batch_id)
 
     def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False,
-                 hold=False, commentary: str = "", commentary_subtitles: str = "auto",
+                 hold=False, reviewed=False, commentary: str = "", commentary_subtitles: str = "auto",
                  commentary_style: dict | None = None, commentary_captions: dict | None = None) -> dict:
         """A highlight reel: items are {demo, steamid, round} in the order they appear;
         ``fx`` the effects chosen for it (see effects.py). ``commentary_captions`` names the
         captions the user proofread for exactly this selection: {"sha256": ...}."""
         from .. import effects
-        reel = _reel_rows(items, commentary)
+        reel = _reel_rows(items, commentary, reviewed=reviewed and not trial and not commentary)
         sources = {row["demo"] for row in reel}
         if len(sources) > MATCH_SELECTION_LIMIT:
             distinct_demos = {demo_source(Path(path)).resolve() for path in sources}
@@ -1411,6 +1423,10 @@ class Queue:
                 task["commentary_captions"] = _confirmed_captions(commentary_captions, task)
         elif commentary_subtitles != "auto" or commentary_style is not None or commentary_captions is not None:
             raise ValueError("请先添加赛事解说。 Choose a commentary source first.")
+        if reel[0]["mode"] in ("utility", "execute"):
+            task["utility_language"] = "en" if self.prefs.get("lang") == "en" else "zh"
+            switch = reel[0]["mode"] + "_keyboard"
+            return self._add(task, hold=hold, saved_settings={switch: True, **self.prefs})
         return self._add(task, hold=hold)
 
     def record_trial_selection(self, item_id: int) -> dict:
@@ -1482,6 +1498,19 @@ class Queue:
             task_prefs = {**self.prefs, "reel_keyboard": False, "key_bindings": {},
                           **settings(item.get('settings', {}))}
             mode = (item.get('reel') or [{}])[0].get('mode', 'kills') if item.get('kind') == 'reel' else 'match'
+            if mode == "utility":
+                # An old selection used the highlight switch. Respect its saved
+                # choice even if the preference changed since it was queued.
+                saved = item.get("settings", {})
+                enabled = saved.get("utility_keyboard", saved.get("reel_keyboard", True)) is True
+                task_prefs.update(utility_keyboard=enabled, reel_keyboard=enabled,
+                                  utility_language=item.get("utility_language", "zh"))
+            elif mode == "execute":
+                # New tasks snapshot this switch. Older tasks predate the overlay
+                # and did not give their users a chance to confirm the bindings.
+                enabled = item.get("settings", {}).get("execute_keyboard") is True
+                task_prefs.update(execute_keyboard=enabled, reel_keyboard=enabled,
+                                  utility_language=item.get("utility_language", "zh"))
             item['_record_profile'] = signature(task_prefs, mode, item=item)
             self._save()
         try:
@@ -1518,6 +1547,12 @@ class Queue:
                 metadata = [known.get(i['demo']) for i in completed.get('reel', [])] if isinstance(known,dict) else []
                 completed['maps'] = list(dict.fromkeys(m['map'] for m in metadata
                     if isinstance(m,dict) and isinstance(m.get('map'),str) and m['map']))
+                # Utility inspection is separate from the match library's map cache.
+                # Its reviewed task always refers to one demo, even with a custom title.
+                if (not completed['maps'] and completed.get('map') and completed.get('reel')
+                        and completed['reel'][0].get('mode') in ('utility', 'execute')):
+                    from ..intro import pretty_map
+                    completed['maps'] = [pretty_map(completed['map'])]
             remember(app_dir(), completed, self.prefs, snap.get('elapsed', 0))
         self._start_next()
 
@@ -1812,8 +1847,10 @@ class App:
 def make_handler(app: App):
     from ..library_player import LibraryPlayer
     from .movie_editor import MovieEditor, IMAGE_LIMIT
+    from .utility_library import Library
     player=LibraryPlayer()
     editor = MovieEditor()
+    utilities = Library()
     # A path typed or posted by the page is not a local file selection. Grants live
     # for this server session; an admitted queue item keeps its own resolved source.
     commentary_files: set[str] = set()
@@ -2166,6 +2203,26 @@ def make_handler(app: App):
                         app.last_seen = time.time()
                 if url.path == "/api/demos/refresh":
                     return self._json(self._demo_library(extract=True))
+                if url.path in ("/api/utility/analyze", "/api/queue/add-utility",
+                                "/api/execute/analyze", "/api/queue/add-execute"):
+                    name = b.get("path") if isinstance(b, dict) else None
+                    if not isinstance(name, str) or not name or len(name) > 8192:
+                        return self._json({"error": "Choose a demo from the library."}, 400)
+                    try:
+                        with inspecting(app):
+                            if not any(row["path"] == name for row in self._demo_library()["demos"]):
+                                return self._json({"error": "请从比赛库选择 Demo。 Select a listed demo."}, 400)
+                            if url.path.endswith("/analyze"):
+                                return self._json(utilities.read(Path(name), work_dir(app.prefs),
+                                                                 executes=url.path == "/api/execute/analyze"))
+                            title, items, summary = utilities.selection(Path(name), b,
+                                                                        execute=url.path == "/api/queue/add-execute")
+                            app.queue.add_reel(title, items, summary, reviewed=True)
+                            return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
+                    except ValueError as exc:
+                        return self._json({"error": str(exc)}, 400)
+                    except (OSError, RuntimeError):
+                        return self._json({"error": "无法读取比赛或添加任务。 Cannot read the demo or queue the task."}, 409)
                 if url.path == '/api/preflight':
                     from ..preflight import environment
                     sources = b.get('items') or []

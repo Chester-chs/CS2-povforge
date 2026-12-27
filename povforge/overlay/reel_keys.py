@@ -1,4 +1,4 @@
-"""Attach keyboard layers to the original POV clock before editing a reel."""
+"""Attach keyboard and mouse layers to the original POV clock before editing a reel."""
 from __future__ import annotations
 
 import math
@@ -10,7 +10,7 @@ import pandas as pd
 from .. import demo, hlae
 from ..compose import keyboard_xy
 from ..timeline import Track, frame_to_tick
-from .keyboard import KeyboardRenderer
+from .keyboard import KeyboardRenderer, KeycapsRenderer
 from .render import _Sink
 
 
@@ -30,21 +30,43 @@ class KeyTrack:
     def from_demo(cls, path, player, rate):
         return cls._read(demo._load_keys(demo._parser(Path(path)), player), rate)
 
+    @classmethod
+    def empty(cls, rate):
+        """Use confirmed events alone when an old take has no saved button trace."""
+        return cls(Track(pd.DataFrame(columns=["steamid"])), rate)
+
     def layer(self, cfg, output_path: Path, start_tick: float, frames: int, *, death_tick=None,
-              hidden=()) -> Path:
+              hidden=(), presses=(), mouse=True, freezes=None, mouse_intervals=()) -> Path:
         fps, overlay = cfg.record.fps, cfg.overlay
-        renderer = KeyboardRenderer(scale=overlay.keyboard_scale * cfg.record.height / 1080,
-                                    bindings=overlay.key_bindings)
+        renderer_type = KeyboardRenderer if mouse else KeycapsRenderer
+        renderer = renderer_type(scale=overlay.keyboard_scale * cfg.record.height / 1080,
+                                 bindings=overlay.key_bindings)
         sink = _Sink(output_path, renderer.size, fps, cfg.compose.ffmpeg)
         blank = bytes(renderer.size[0] * renderer.size[1] * 4)
-        try:
+
+        def timeline():
             for i in range(frames):
-                visible_tick = frame_to_tick(i, start_tick, self.rate, fps)
+                if freezes and i in freezes:
+                    yield freezes[i]
+                yield frame_to_tick(i, start_tick, self.rate, fps), 1
+
+        try:
+            for visible_tick, repeats in timeline():
                 tick = visible_tick + overlay.sync_offset_frames * self.rate / fps
                 inactive = (death_tick is not None and visible_tick >= death_tick)
                 if hidden and any(begin <= visible_tick < end for begin, end in hidden):
                     inactive = True
-                sink.write(blank if inactive else renderer.render(self.track.keys(tick)))
+                state = self.track.keys(tick)
+                # Saved keyboard traces stretch taps. During a verified grenade
+                # hold the original mouse edges take priority, including key-up.
+                if mouse and any(a <= tick < b for a, b in mouse_intervals):
+                    state["FIRE"] = state["RIGHTCLICK"] = False
+                for start, end, action in presses:
+                    if start <= tick < end:
+                        state[action] = True
+                frame = blank if inactive else renderer.render(state)
+                for _ in range(repeats):
+                    sink.write(frame)
         finally:
             sink.close()
         return output_path

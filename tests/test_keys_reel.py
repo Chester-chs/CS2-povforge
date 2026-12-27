@@ -65,6 +65,68 @@ def test_hidden_at_death_even_with_negative_input_offset(tmp_path, monkeypatch):
     assert reel_keys.KeyTrack._read(pd.DataFrame(), 64) is None
 
 
+def test_default_reel_layer_accepts_mouse_only_and_hides_it_on_observer_frames(tmp_path, monkeypatch):
+    cfg = Config(output_dir=tmp_path)
+    cfg.record.height, cfg.record.fps = 1080, 64
+    track = reel_keys.KeyTrack._read(pd.DataFrame({
+        "tick": [10, 11, 12, 13, 14, 15, 16],
+        "FIRE": [False, True, False, True, True, False, True],
+        "RIGHTCLICK": [False, False, True, True, True, True, True],
+    }), 64)
+    frames = []
+
+    class Sink:
+        def __init__(self, path, size, fps, ffmpeg):
+            self.write = frames.append
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(reel_keys, "_Sink", Sink)
+    track.layer(cfg, tmp_path / "keys.mov", 10, 7, hidden=[(14, 15)], death_tick=16)
+    kb = reel_keys.KeyboardRenderer()
+    assert frames[:4] == [kb.render({"FIRE": left, "RIGHTCLICK": right})
+                          for left, right in [(False, False), (True, False), (False, True), (True, True)]]
+    assert len(set(frames[:4])) == 4
+    assert not any(frames[4]) and frames[5] == frames[2] and not any(frames[6])
+
+
+@pytest.mark.parametrize("old_format", ["", " keyboard-mouse-v1"])
+def test_match_rebuilds_a_pre_walk_layer_once_without_recording(tmp_path, monkeypatch, old_format):
+    cfg, plan, clip, _ = fixture(tmp_path)
+    cfg.overlay.keyboard = True
+    job = clip.parent
+    (job / "plan.json").write_text(json.dumps(plan.to_dict()))
+    pd.DataFrame(columns=["steamid"]).to_pickle(job / "positions.pkl")
+    saved = pd.DataFrame({"tick": [0, 3, 5, 7], "FIRE": [False, True, False, False],
+                          "WALK": [False, True, True, False]})
+    saved.to_pickle(job / "keys.pkl")
+    overlays = job / "overlays"
+    overlays.mkdir()
+    marker = overlays / "r01.done"
+    marker.write_text(f"3.5+None@{cfg.record.fps}/{cfg.record.height} {cfg.overlay} "
+                      f"{cfg.record.game_hud} False True v5{old_format}")
+    old = overlays / "r01_keyboard.mov"
+    old.write_bytes(b"old six keys only")
+    calls = []
+
+    def render(plan, seg, track, folder, fps, minimap, keyboard, *args, **kwargs):
+        calls.append(kwargs["start_tick"])
+        assert keyboard.render(track.keys(3.5)) != keyboard.render(track.keys(5.5))
+        assert keyboard.render(track.keys(5.5)) != keyboard.render(track.keys(7.5))
+        old.write_bytes(b"with mouse")
+        return {"keyboard": old}
+
+    monkeypatch.setattr(pipeline, "render_segment", render)
+    monkeypatch.setattr(pipeline.hlae, "quality_matches", lambda *a, **kw: False)
+    monkeypatch.setattr(pipeline, "make_recording", lambda *a: pytest.fail("Unexpected recording"))
+    for _ in range(2):
+        layer, = pipeline.make_overlays(cfg, job)
+        assert layer["keyboard"].read_bytes() == b"with mouse"
+    assert calls == [3.5]
+    pd.testing.assert_frame_equal(pd.read_pickle(job / "keys.pkl"), saved)
+
+
 def pixels(path, second):
     data = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(second), "-i", str(path),
                                     "-frames:v", "1", "-vf", "crop=120:64:0:264",

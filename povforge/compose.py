@@ -48,7 +48,7 @@ def _xy(anchor: str, margin: float) -> tuple[str, str]:
 
 
 def keyboard_xy(settings: ComposeSettings, height: int, *, game=None, clip: Path | None = None):
-    """Align the six keys to the active game's left edge, inside any black bars."""
+    """Align the input layer to the active game's left edge, inside any black bars."""
     if settings.keyboard_anchor != "bottom-left":
         return _xy(settings.keyboard_anchor, settings.keyboard_margin * height / 1080)
     if clip is not None:
