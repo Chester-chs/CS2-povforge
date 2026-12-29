@@ -19,6 +19,19 @@
 
 **POVForge** turns CS2 demos into first-person videos. Pick a match, a player and the rounds you want. POVForge plays the demo in CS2, records the player's perspective, cuts the footage and exports an MP4.
 
+> **v1.4.2** fixes duplicate footage when adding rounds to an existing recording. Recording and update installation now take turns. [Full release notes](packaging/RELEASE_NOTES.md)
+
+<details>
+<summary>What else changed in this release?</summary>
+
+- **Recording queue.** Add tasks while paused, then choose **Resume queue** to start. When the app reopens, one damaged task no longer blocks recovery of the others.
+- **Commentary and captions.** Adjusting clip boundaries now preserves more manual edits in overlapping sections. Audio playback and preview follow the selected clip when switching quickly.
+- **Utility lessons.** Repeated throws by one player produce fewer duplicate shots. If the aim point cannot be confirmed, the video keeps playing without a zoom hold.
+- **Video exports.** When two tasks export to the same name, the later export cannot overwrite the first.
+- **AI assistant.** If a queued task changes after confirmation, the assistant stops the action to avoid recording or cancelling the wrong task.
+
+</details>
+
 ## Recording modes
 
 | What do you want to watch? | Start here |
@@ -149,7 +162,7 @@ When upgrading from 1.4.0 or earlier, run the full installer once to replace the
 
 Find demos and highlights, then queue recordings in the built-in chat. Choose DeepSeek, Qwen, Kimi, Zhipu GLM, Doubao, MiniMax, SiliconFlow, OpenAI, Gemini, Claude, OpenRouter or local Ollama. The app encrypts API keys locally and asks before starting a recording in chat. MCP support for Claude Code, Codex, Cursor and Cherry Studio is off by default.
 
-When upgrading, verify the provider and full address before saving your API key again. Questions and tool results sent to that address can include paths, player names, Steam IDs and log excerpts. A local gateway may forward requests to the cloud.
+When upgrading from 1.4.0 or earlier, verify the provider and full address before saving your API key again. Questions and tool results sent to that address can include paths, player names, Steam IDs and log excerpts. A local gateway may forward requests to the cloud.
 
 Voice isolation and caption recognition run locally. The built-in assistant recognizes lyrics locally by default. Online searches and translation are optional. Update checks, tool and model downloads, broadcast links and public player profiles use the network. Diagnostics stay local until you share them. See the [privacy notice](docs/privacy.md).
 
