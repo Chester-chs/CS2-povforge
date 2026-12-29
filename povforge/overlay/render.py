@@ -95,12 +95,14 @@ def render_segment(
             tick = frame_to_tick(i, start, plan.tickrate, fps, offset_frames)
             native = False
             if rounds:
-                while current + 1 < len(rounds) and tick >= rounds[current + 1].start_tick:
+                # Sync offsets shift input samples, never the camera handoff.
+                visible = frame_to_tick(i, start, plan.tickrate, fps)
+                while current + 1 < len(rounds) and visible >= rounds[current + 1].start_tick:
                     current += 1
                 r = rounds[current]
                 start_round = r.start_tick
-                native = ((r.death_tick is not None and tick >= r.death_tick)
-                          or (current == len(rounds) - 1 and tick >= r.end_tick))
+                native = ((r.death_tick is not None and visible >= r.death_tick)
+                          or (current == len(rounds) - 1 and visible >= r.end_tick))
             st = track.hud(tick)
             crosshair.append(not native and st.alive and not st.scoped)
             scope.append(not native and st.alive and st.scoped)

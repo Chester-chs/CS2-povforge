@@ -186,7 +186,7 @@ def _finish(cfg, movie):
     return movie
 
 
-def _reuse_match(cfg, source, view, plan):
+def _reuse_match(cfg, source, view, plan, render):
     full = pipeline.whole_match_job(cfg, source, view.steamid)
     if not full:
         return None
@@ -197,17 +197,24 @@ def _reuse_match(cfg, source, view, plan):
         clip = full / 'clips' / f'clip_{index:03d}.mp4'
         if not clip.is_file():
             continue
-        start = hlae.actual_starts(full).get(hlae.clip_id(seg), seg.start_tick)
+        start = hlae.cached_round_start(full, seg, hlae.actual_starts(full))
+        if start is None:
+            continue
         a = (plan.segments[0].start_tick - start) / plan.tickrate
         length = plan.segments[0].duration_seconds(plan.tickrate)
         try:
             info = probe(clip, cfg.compose.ffmpeg)
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
             continue
         if info.fps <= 0 or a < 0 or a + length > info.frames / info.fps + .5 / info.fps:
             continue
-        # The cropped input lives outside the recording cache; its clock is the exact planned start.
-        out = cfg.video_dir / '.source.mp4'
+        # Keep the normal job layout so the input layer knows where the game
+        # picture starts within any black bars. The crop has its own clock.
+        out = render / 'clips' / 'clip_000.mp4'
+        out.parent.mkdir()
+        quality = full / 'record-quality.json'
+        if quality.is_file():
+            shutil.copy2(quality, render / quality.name)
         subprocess.run([cfg.compose.ffmpeg,'-y','-v','error','-ss',str(a),'-i',str(clip),'-t',str(length),
                         '-map','0:v:0','-map','0:a?',*encode_args(cfg.compose),str(out)],check=True)
         return out
@@ -228,28 +235,24 @@ def run_match(cfg, source, player_query, rounds, placeholder=False):
         raise ValueError('No playable source footage for the selected sample.')
     # A previously requested trial may have a measured tick offset of its own.
     # Only seed a fresh job, whose overlays still use the planned starting tick.
-    cached = None if placeholder or hlae.actual_starts(job) else _reuse_match(cfg, source, view, plan)
-    try:
+    with tempfile.TemporaryDirectory(dir=cfg.video_dir, prefix='compose-') as temporary:
+        render = Path(temporary)
+        cached = None if placeholder or hlae.actual_starts(job) else _reuse_match(cfg, source, view, plan, render)
         clips = [cached] if cached else pipeline.make_recording(cfg, job, placeholder)
         # Composed parts and overlays depend on every current display toggle. Reuse
         # immutable analysis and compatible raw footage, then freshly compose this sample.
-        with tempfile.TemporaryDirectory(dir=cfg.video_dir, prefix='compose-') as temporary:
-            render = Path(temporary)
-            names = ('plan.json', 'positions.pkl', 'keys.pkl', 'hud.pkl', 'utility.pkl', 'kills.json',
-                     'highlights.json', 'victims.json', 'event-index.json', pipeline.FRAG_INDEX_VERSION)
-            if not cached:
-                names += ('recorded.json', 'record-quality.json')
-            for name in names:
-                old = job / name
-                if old.is_file():
-                    try:
-                        os.link(old, render / name)
-                    except OSError:
-                        shutil.copy2(old, render / name)
-            return _finish(cfg, pipeline.make_video(cfg, render, clips))
-    finally:
-        if cached:
-            cached.unlink(missing_ok=True)
+        names = ('plan.json', 'positions.pkl', 'keys.pkl', 'hud.pkl', 'utility.pkl', 'kills.json',
+                 'highlights.json', 'victims.json', 'event-index.json', pipeline.FRAG_INDEX_VERSION)
+        if not cached:
+            names += ('recorded.json', 'record-quality.json')
+        for name in names:
+            old = job / name
+            if old.is_file():
+                try:
+                    os.link(old, render / name)
+                except OSError:
+                    shutil.copy2(old, render / name)
+        return _finish(cfg, pipeline.make_video(cfg, render, clips))
 
 
 def run_reel(cfg, title, items, fx, placeholder=False):

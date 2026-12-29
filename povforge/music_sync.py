@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .media import ffprobe_for
+from .media import LOCAL_INPUT, ffprobe_for
 
 MAX_SECONDS = 3600
 RATE = 8000
@@ -59,12 +59,12 @@ def analyze_samples(samples: np.ndarray, rate: int) -> Track:
 
 
 def analyze(path: Path, ffmpeg: str = "ffmpeg") -> Track:
-    info = subprocess.run([ffprobe_for(ffmpeg), "-v", "error", "-show_entries", "format=duration",
+    info = subprocess.run([ffprobe_for(ffmpeg), "-v", "error", *LOCAL_INPUT, "-show_entries", "format=duration",
                            "-of", "json", str(path)], capture_output=True, check=True, timeout=30)
     duration = float(json.loads(info.stdout).get("format", {}).get("duration", 0))
     if not 0 < duration <= MAX_SECONDS:
         raise ValueError("Automatic music sync supports tracks up to one hour with a known duration.")
-    audio = subprocess.run([ffmpeg, "-v", "error", "-i", str(path), "-t", str(MAX_SECONDS),
+    audio = subprocess.run([ffmpeg, "-v", "error", *LOCAL_INPUT, "-i", str(path), "-t", str(MAX_SECONDS),
                             "-vn", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "pipe:1"],
                            capture_output=True, check=True, timeout=180)
     return analyze_samples(np.frombuffer(audio.stdout, dtype="<f4"), RATE)

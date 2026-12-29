@@ -140,9 +140,12 @@ def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
     clips_from_cache = clips is None
     if clips is None:
         clips = [job / "clips" / f"clip_{i:03d}.mp4" for i in range(len(plan.segments))]
+    starts = actual_starts(job)
     keep, infos = [], []
     for i, seg in enumerate(plan.segments):
         if seg.round_number not in rounds or i >= len(clips) or not clips[i].is_file():
+            continue
+        if clips_from_cache and hlae.cached_round_start(job, seg, starts) is None:
             continue
         try:
             info = probe(clips[i], cfg.compose.ffmpeg)
@@ -164,7 +167,6 @@ def _cut_points(cfg: Config, job: Path, rounds: set[int], plan=None, clips=None,
     kills = [(int(t), bool(hs)) for t, hs in json.loads(kf.read_text())] if legacy and kf.exists() else []
     durations = [v.frames / v.fps if seg.round_number in (weapon_cuts or {}) and getattr(v, 'fps', 0)
                  else v.duration for seg, v in zip(sub.segments, infos)]
-    starts = actual_starts(job)
     found = kill_windows(sub, starts, kills, durations, before, after, float("inf"))
     opening = round_openings(job, plan) if found else None
     out: dict[int, list] = {}
@@ -346,7 +348,10 @@ def run(cfg: Config, title: str, items: list[ReelItem], placeholder: bool = Fals
         rounds = {r for r in rounds if (demo, steamid, r) not in windows}
         if not rounds:
             continue
-        plan, job = pipeline.make_plan(cfg, demo, steamid, rounds, job_suffix="reel", trim_to_kills=room)
+        # Replanning a donor in place would replace clip_000 etc. before
+        # the already selected rounds are rendered.
+        plan, job = pipeline.make_plan(cfg, demo, steamid, rounds, job_suffix="reel", trim_to_kills=room,
+                                       in_use={job for job, _ in contexts.values()})
         clips = pipeline.make_recording(cfg, job, placeholder)
         for r, spans in _cut_points(cfg, job, rounds, plan, clips, pace=pace, **options).items():
             windows[(demo, steamid, r)] = spans
@@ -433,8 +438,9 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
     from .video_index import index_order
 
     def indexed(spans):
-        output = index_order(spans, windows, contexts, in_parts,
-                             demo_sources=demo_sources if filtered else None)
+        # Event reels know the exact POV kills, including when no weapon was
+        # selected. A trailing death hold may also show posthumous damage.
+        output = index_order(spans, windows, contexts, in_parts, demo_sources=demo_sources)
         output.weapon_filtered = filtered
         if cfg.overlay.reel_keyboard:
             from .overlay.reel_keys import sources as key_sources
@@ -552,12 +558,13 @@ def _camera_order(cfg: Config, title: str, items: list[ReelItem], windows: dict,
 @contextmanager
 def _reel_destination(final: Path, work: Path):
     # Stage beside the destination: atomic publication also works across drives.
+    from .fsutil import publish_new
     fd, name = tempfile.mkstemp(dir=final.parent, prefix=".reel-", suffix=".tmp.mp4")
     os.close(fd)
     staged = Path(name)
     try:
         yield staged
-        staged.replace(final)
+        publish_new(staged, final)
         from .video_index import relocate
         relocate(staged, final, work)
     finally:

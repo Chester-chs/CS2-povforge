@@ -24,9 +24,12 @@ _SIZE = re.compile(r'^\s*"setting\.(defaultres|defaultresheight)"\s+"(\d{3,5})"\
 
 def video_file(steam: Path, steamid: str) -> Path | None:
     """The CS2 video settings of one Steam account, whether or not the file exists."""
-    if not re.fullmatch(r"7656119\d{10}", str(steamid)):
+    if not re.fullmatch(r"[0-9]{17}", str(steamid)):
         return None
-    return Path(steam) / "userdata" / str(int(steamid) - STEAM_ID_BASE) / "730" / "local" / "cfg" / "cs2_video.txt"
+    account = int(steamid) - STEAM_ID_BASE
+    if not 0 < account < 2**32:
+        return None
+    return Path(steam) / "userdata" / str(account) / "730" / "local" / "cfg" / "cs2_video.txt"
 
 
 def read_size(path: Path) -> tuple[int, int] | None:

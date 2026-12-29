@@ -83,3 +83,22 @@ def test_status_tracks_recording_even_with_auto_enabled(tray):
     assert status_text(tray.app, True) == "Recording"
     tray.app.job.stage = "compose"
     assert "视频" in status_text(tray.app, False)
+
+
+def test_tray_disposes_remaining_resources_after_a_shell_error(tray):
+    icon, menu, image = Mock(), Mock(), Mock()
+    icon.Dispose.side_effect = RuntimeError('shell closed')
+    tray.icon, tray.menu, tray.image = icon, menu, image
+    tray.dispose()
+    tray.dispose()
+    assert not tray.available and tray.icon is tray.menu is tray.image is None
+    for resource in (icon, menu, image):
+        resource.Dispose.assert_called_once()
+
+
+@pytest.mark.parametrize('output', [None, ''])
+def test_unset_output_never_opens_the_process_working_folder(tray, output, monkeypatch):
+    monkeypatch.setattr(server, 'open_path', lambda *_: pytest.fail('unexpected directory'))
+    tray.app.prefs['output'] = output
+    tray.open_videos()
+    tray.forms.MessageBox.Show.assert_called_once()

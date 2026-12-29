@@ -56,19 +56,25 @@ def add(prefs: dict, body: dict) -> tuple[dict, int]:
     """Download one search result into the output folder and put it on the music list."""
     if prefs.get("music_online") is not True:
         return {"error": "off"}, 403
-    if len(music_entries(prefs.get("music_library"))) >= MUSIC_LIBRARY_MAX:
-        return {"error": "full"}, 409
-    output = prefs.get("output")
-    if not isinstance(output, str) or not output:
-        return {"error": "failed"}, 409
-    try:
-        with _DOWNLOAD:
+    # The previous request may have filled the final slot, or the user may
+    # have turned online music off while this request waited.
+    with _DOWNLOAD:
+        if prefs.get("music_online") is not True:
+            return {"error": "off"}, 403
+        if len(music_entries(prefs.get("music_library"))) >= MUSIC_LIBRARY_MAX:
+            return {"error": "full"}, 409
+        output = prefs.get("output")
+        if not isinstance(output, str) or not output:
+            return {"error": "failed"}, 409
+        try:
             entry = music_finder.fetch(body.get("id"), Path(output) / MUSIC_DIR_NAME)
-    except ValueError:
-        return {"error": "invalid"}, 400
-    except music_finder.Unavailable as e:
-        return {"error": e.code}, 502
-    listed = [m for m in music_entries(prefs.get("music_library")) if m["path"] != entry["path"]]
-    prefs["music_library"] = music_entries(listed + [entry])
-    save_prefs(prefs)
+        except ValueError:
+            return {"error": "invalid"}, 400
+        except music_finder.Unavailable as e:
+            return {"error": e.code}, 502
+        listed = [m for m in music_entries(prefs.get("music_library")) if m["path"] != entry["path"]]
+        if len(listed) >= MUSIC_LIBRARY_MAX:
+            return {"error": "full"}, 409
+        prefs["music_library"] = music_entries(listed + [entry])
+        save_prefs(prefs)
     return {"prefs": prefs, "path": entry["path"]}, 200

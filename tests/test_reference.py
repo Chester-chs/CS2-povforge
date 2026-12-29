@@ -24,7 +24,8 @@ def test_specific_effect_proposal_does_not_apply_unrelated_settings():
     assert r["status"] == "not_detected" and not r["patch"]
 
 
-@pytest.mark.parametrize("start,end", [(4, 3), (-1, 3), (0, 100), (float("nan"), 2), (0, 1e20)])
+@pytest.mark.parametrize("start,end", [(4, 3), (-1, 3), (0, 100), (float("nan"), 2), (0, 1e20),
+                                      (89.76, 90.01), (False, 2), (None, 4)])
 def test_invalid_reference_ranges_are_rejected(start, end):
     from povforge.reference import selected_range
     with pytest.raises(ValueError):

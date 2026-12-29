@@ -31,6 +31,7 @@ from functools import cache
 from pathlib import Path
 
 from . import settings_guard, tools
+from .fsutil import atomic_write_text
 from .maps import parse_keyvalues
 from .model import Plan, Segment
 
@@ -125,7 +126,7 @@ def _demo_prediction(demo: str | Path | None) -> int:
 
 
 def quality_key(settings: RecordSettings, *, placeholder: bool = False, match: Plan | None = None,
-                demo: str | Path | None = None) -> dict:
+                demo: str | Path | None = None, exact: bool = False) -> dict:
     """Picture settings and capture method required to reuse this take."""
     key = {"width": settings.width, "height": settings.height, "fps": settings.fps}
     if placeholder:
@@ -138,6 +139,17 @@ def quality_key(settings: RecordSettings, *, placeholder: bool = False, match: P
             key["demo_predict"] = 0
         if settings.extra_setup:
             key["extra_setup_hash"] = hashlib.sha256(settings.extra_setup.encode()).hexdigest()
+        # The old GUI and CLI used different default encoders but stored the
+        # same receipt. Preserve both for legacy reads. New writes always pin
+        # the exact options, including the encoder, to distinguish later edits.
+        if match is None:
+            defaults = RecordSettings()
+            custom = {name: getattr(settings, name) for name in (
+                "game_hud", "player_hud", "video_options", "spec_mode", "preroll_seconds", "window_mode"
+            ) if getattr(settings, name) != getattr(defaults, name)}
+            gui = {"video_options": "-c:v libx264 -pix_fmt yuv420p -preset veryfast -crf 12"}
+            if exact or (custom and custom != gui):
+                key["capture_hash"] = hashlib.sha256(json.dumps(custom, sort_keys=True).encode()).hexdigest()
     if settings.game_width or settings.look_commands or settings.player_look:
         key["look"] = {"game": list(game_size(settings)), "fit": settings.fit,
                        "commands": list(settings.look_commands), "player_look": settings.player_look}
@@ -156,19 +168,30 @@ def quality_key(settings: RecordSettings, *, placeholder: bool = False, match: P
 
 
 def quality_matches(job: Path, settings: RecordSettings, *, placeholder: bool = False,
-                    match: Plan | None = None, demo: str | Path | None = None) -> bool:
+                    match: Plan | None = None, demo: str | Path | None = None,
+                    isolated_shots: bool = False) -> bool:
     try:
         previous = json.loads((job / "record-quality.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return False
-    return previous == quality_key(settings, placeholder=placeholder, match=match, demo=demo)
+    if not isinstance(previous, dict):
+        return False
+    legacy = "capture_hash" not in previous
+    requested = quality_key(settings, placeholder=placeholder, match=match, demo=demo, exact=not legacy)
+    if legacy and isolated_shots:
+        # The independent shot receipts below already bind every RecordSettings
+        # field, including the 2.75 s seek lead used by the landing camera.
+        requested.pop("capture_hash", None)
+    return previous == requested
 
 
 def prepare_quality_cache(job: Path, settings: RecordSettings, *, placeholder: bool = False,
-                          match: Plan | None = None, demo: str | Path | None = None) -> None:
+                          match: Plan | None = None, demo: str | Path | None = None,
+                          isolated_shots: bool = False) -> None:
     """Keep analysis, but move incompatible takes aside before a new recording."""
     job.mkdir(parents=True, exist_ok=True)
-    if not quality_matches(job, settings, placeholder=placeholder, match=match, demo=demo):
+    if not quality_matches(job, settings, placeholder=placeholder, match=match, demo=demo,
+                           isolated_shots=isolated_shots):
         archive = job / "previous-quality" / str(time.time_ns())
         if job.resolve() not in archive.resolve().parents:
             raise ValueError("Recording archive path escapes the job folder")
@@ -181,9 +204,8 @@ def prepare_quality_cache(job: Path, settings: RecordSettings, *, placeholder: b
                 archive.mkdir(parents=True, exist_ok=True)
                 source.replace(archive / name)
     metadata = job / "record-quality.json"
-    temp = metadata.with_suffix(".tmp")
-    temp.write_text(json.dumps(quality_key(settings, placeholder=placeholder, match=match, demo=demo)), encoding="utf-8")
-    temp.replace(metadata)
+    current = quality_key(settings, placeholder=placeholder, match=match, demo=demo, exact=True)
+    atomic_write_text(metadata, json.dumps(current))
 
 def find_hlae(s: RecordSettings) -> Path:
     candidates = []
@@ -585,6 +607,32 @@ def read_console_log(log: Path) -> dict[str, dict[str, float]]:
     return out
 
 
+def _logged_start(seg: Segment, events: dict) -> float | None:
+    ev = events.get(clip_id(seg), {})
+    start, end = ev.get("START"), ev.get("END")
+    if (_valid_tick(start) and _valid_tick(end)
+            and seg.start_tick - 1 < start < seg.end_tick and end >= seg.end_tick):
+        return start
+    return None
+
+
+def cached_round_start(job: Path, seg: Segment, starts: dict) -> float | None:
+    """A borrowed take needs the same clock for cuts, markers and overlays."""
+    cid = clip_id(seg)
+    start = starts.get(cid)
+    if _valid_tick(start) and seg.start_tick - 1 < start < seg.end_tick:
+        return start
+    receipt = job / "recorded.json"
+    if not receipt.exists():
+        return seg.start_tick  # Older jobs never recorded an offset.
+    start = _logged_start(seg, read_console_log(job / "cs2_console.log"))
+    if start is not None:
+        # Later renderers read the receipt again, independently of the cut.
+        starts[cid] = start
+        atomic_write_text(receipt, json.dumps(starts, indent=2))
+    return start
+
+
 def latest_take(raw_dir: Path, cid: str) -> Path | None:
     takes = sorted((raw_dir / cid).glob("take*"))
     for take in reversed(takes):
@@ -756,7 +804,9 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     if movie is None and (s.player_look or s.looks):
         code = demo_crosshair(plan.demo_path, plan.player.steamid) if s.player_look else ""
         s = for_player(s, plan.player.steamid, code)
-    prepare_quality_cache(job_dir, s, match=plan if plan.continuous_rounds else None, demo=plan.demo_path)
+    isolated = shots_only and not plan.segments and not any((job_dir / "clips").glob("clip_*.mp4"))
+    prepare_quality_cache(job_dir, s, match=plan if plan.continuous_rounds else None,
+                          demo=plan.demo_path, isolated_shots=isolated)
     clips_dir = job_dir / "clips"
     raw_dir = job_dir / "raw"
     clips_dir.mkdir(parents=True, exist_ok=True)
@@ -765,17 +815,25 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     shot_paths = [job_dir / "shots" / f"{item['id']}.mp4" for item in shots]
     starts_file = job_dir / "recorded.json"
     starts = actual_starts(job_dir)
+    if not plan.continuous_rounds and not starts_file.exists():
+        # Adding a round or a camera writes this legacy job's first receipt.
+        # Keep the original clock for each take that is already present.
+        starts.update({clip_id(seg): seg.start_tick for seg, out in zip(plan.segments, clips) if out.is_file()})
     manifest_file = job_dir / "shots" / "manifest.json"
-    manifest = json.loads(manifest_file.read_text(encoding="utf-8")) if manifest_file.exists() else {}
     if shots:
+        manifest = _cache_mapping(manifest_file)
         manifest_file.parent.mkdir(parents=True, exist_ok=True)
         demo = Path(plan.demo_path)
         stat = demo.stat()
         capture_settings = asdict(s)
         capture_settings.pop("continuous_match")  # never changes an isolated camera shot
+        driver = _director_file(shots).read_bytes()
+        if any(item["cam"] == "landing" for item in shots):
+            from .execute_landings import cache_program
+            driver = cache_program(driver)
         identity = {"demo": str(demo.resolve()), "size": stat.st_size, "mtime": stat.st_mtime_ns,
                     "tickrate": plan.tickrate, "settings": capture_settings, "mux_version": _MUX_VERSION,
-                    "director": hashlib.sha256(_director_file(shots).read_bytes()).hexdigest()}
+                    "director": hashlib.sha256(driver).hexdigest()}
         if movie:
             identity["movie"] = {"video": movie.video, "pickups": movie.pickups, "speed": movie.speed,
                                  "refreshTick": movie.refresh_tick}
@@ -788,16 +846,19 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                 capture = {**capture, "spectatorFlashOpacity": VICTIM_FLASH_OPACITY}
             signature = hashlib.sha256(json.dumps([identity, capture], sort_keys=True).encode("utf-8")).hexdigest()
             cached = manifest.get(cid, {})
+            if not isinstance(cached, dict):
+                cached = {}
             # Persist where a dead victim's native POV really stopped. A cached
             # take with an unknown stop could show the next observer instead.
             stop = cached.get("stop")
             needs_stop = movie is not None or "death" in item or item["cam"] == "landing"
             valid_stop = not needs_stop or (isinstance(stop, dict) and
-                        isinstance(stop.get("tick"), (float, int)) and math.isfinite(stop["tick"]) and
+                        _valid_tick(stop.get("tick")) and
                         (stop.get("reason") == "end_tick" or
                          (stop.get("reason") == "after_death" and "death" in item and stop["tick"] >= item["death"])))
-            if (cached.get("signature") != signature or not cached.get("complete")
-                    or not valid_stop or not out.exists() or out.stat().st_size == 0 or cid not in starts):
+            if (cached.get("signature") != signature or cached.get("complete") is not True
+                    or not valid_stop or not out.is_file() or out.stat().st_size == 0
+                    or cid not in starts or not item["start"] - 1 < starts[cid] < item["end"]):
                 out.unlink(missing_ok=True)
                 # IDs are validated; also resolve the final target before recursive removal.
                 raw_shot = (raw_dir / cid).resolve()
@@ -807,7 +868,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                     shutil.rmtree(raw_shot)
                 starts.pop(cid, None)
                 manifest[cid] = {"signature": signature, "complete": False}
-        manifest_file.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        atomic_write_text(manifest_file, json.dumps(manifest, indent=2))
 
     @cache
     def main_deaths() -> dict[str, int]:
@@ -842,9 +903,20 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                 shutil.rmtree(failed_raw)
             starts.pop(cid, None)
         if failed:
-            starts_file.write_text(json.dumps(starts, indent=2), encoding="utf-8")
+            atomic_write_text(starts_file, json.dumps(starts, indent=2))
         for seg, out in ([] if shots_only else zip(plan.segments, clips)):
             cid = clip_id(seg)
+            if (not plan.continuous_rounds and out.is_file() and starts_file.exists()
+                    and not seg.start_tick - 1 < starts.get(cid, -1) < seg.end_tick):
+                # A damaged clock must not shift the round's index, overlays or
+                # captions to the planned seek. Only trust a complete matching log.
+                start = _logged_start(seg, events)
+                if cid not in failed and start is not None:
+                    starts[cid] = start
+                    atomic_write_text(starts_file, json.dumps(starts, indent=2))
+                else:
+                    out.replace(out.with_suffix(f".incomplete-{time.time_ns()}.mp4"))
+                    _log(f"Unverified recording clock for {cid}; preserving the clip and recording it again.")
             if plan.continuous_rounds and out.exists():
                 try:
                     check_match_clip(job_dir, plan, out, ffmpeg, s.fps)
@@ -870,7 +942,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                     if required_end is None or (after_death and start is not None and start > required_end):
                         raise ValueError("no matching player death in the recorded interval")
                     if (not completed or start is None or end is None
-                            or not seg.start_tick <= start < seg.end_tick or end < required_end):
+                            or not seg.start_tick - 1 < start < seg.end_tick or end < required_end):
                         raise ValueError("no complete START/END for the planned interval")
                     video = next(v for v in take.rglob("video.*") if v.stat().st_size > 0)
                     info = probe(video, ffmpeg)
@@ -895,14 +967,14 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
                     out.with_name(out.stem + ".tmp.mp4").unlink(missing_ok=True)
                     shutil.rmtree(bad_raw)
                     starts.pop(cid, None)
-                    starts_file.write_text(json.dumps(starts, indent=2), encoding="utf-8")
+                    atomic_write_text(starts_file, json.dumps(starts, indent=2))
                     _log(f"Discarded incomplete recording {cid}; it will be recorded again ({e}).")
                 else:
                     # Valid footage must survive output errors (disk full, permissions,
                     # encoder failure). Let the caller report them and preserve the take.
                     mux_take(take, out, ffmpeg, s)
                     starts[cid] = start
-                    starts_file.write_text(json.dumps(starts, indent=2), encoding="utf-8")
+                    atomic_write_text(starts_file, json.dumps(starts, indent=2))
                     if plan.continuous_rounds:
                         check_match_clip(job_dir, plan, out, ffmpeg, s.fps)
             if out.exists():
@@ -1000,7 +1072,7 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             for cid, ev in read_console_log(saved_log).items():
                 if "START" in ev:
                     starts[cid] = ev["START"]
-            starts_file.write_text(json.dumps(starts, indent=2), encoding="utf-8")
+            atomic_write_text(starts_file, json.dumps(starts, indent=2))
 
     collect()
     log_text = saved_log.read_text(encoding="utf-8", errors="replace") if saved_log.exists() else ""
@@ -1024,9 +1096,8 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
             else:
                 cuts.pop(cid, None)
     if shots:
-        (job_dir / "shot-cuts.json").write_text(json.dumps(cuts, indent=2), encoding="utf-8")
-    if shots:
-        manifest_file.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        atomic_write_text(job_dir / "shot-cuts.json", json.dumps(cuts, indent=2))
+        atomic_write_text(manifest_file, json.dumps(manifest, indent=2))
     missing = ([] if shots_only else [clip_id(sg) for sg, out in zip(plan.segments, clips) if not out.exists()])
     missing += [item["id"] for item, out in zip(shots, shot_paths) if not out.exists()]
     if missing:
@@ -1035,33 +1106,45 @@ def record(plan: Plan, job_dir: Path, s: RecordSettings, ffmpeg: str = "ffmpeg",
     return result
 
 
+def _cache_mapping(path: Path) -> dict:
+    """An interrupted write cannot verify a take. Leave access errors visible."""
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError, RecursionError):
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+def _valid_tick(value) -> bool:
+    return type(value) in (int, float) and 0 <= value < 2**63
+
+
 def shot_cuts(job_dir: Path) -> dict[str, float]:
     """{shot id: demo tick at which the camera left the dead victim}."""
     def read(path):
         try:
-            obj = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            return _cache_mapping(path)
+        except OSError:
             return {}
-        return obj if isinstance(obj, dict) else {}
 
     cuts = {k: float(v) for k, v in read(job_dir / "shot-cuts.json").items()
-            if isinstance(v, (int, float)) and math.isfinite(v)}
+            if _valid_tick(v)}
     # The manifest accompanies each verified take and wins over stale or missing
     # legacy timing metadata. Reusing a recording must retain its handoff limit.
     for sid, entry in read(job_dir / "shots" / "manifest.json").items():
-        if not isinstance(entry, dict) or not entry.get("complete"):
+        if not isinstance(entry, dict) or entry.get("complete") is not True:
             continue
         stop = entry.get("stop")
         if not isinstance(stop, dict):
             continue
         tick = stop.get("tick")
-        if stop.get("reason") == "after_death" and isinstance(tick, (int, float)) and math.isfinite(tick):
+        if stop.get("reason") == "after_death" and _valid_tick(tick):
             cuts[sid] = float(tick)
-        elif stop.get("reason") == "end_tick":
+        elif stop.get("reason") == "end_tick" and _valid_tick(tick):
             cuts.pop(sid, None)
     return cuts
 
 
 def actual_starts(job_dir: Path) -> dict[str, float]:
-    f = job_dir / "recorded.json"
-    return json.loads(f.read_text()) if f.exists() else {}
+    return {cid: tick for cid, tick in _cache_mapping(job_dir / "recorded.json").items()
+            if _valid_tick(tick)}

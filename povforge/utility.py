@@ -82,9 +82,10 @@ def revision(path: Path) -> str:
 
 
 def events(data):
+    """Only offer throws whose player can be resolved for POV recording."""
     from .utility_events import analyze
-    rows = analyze(data)
-    return [row for row in rows if row["kind"] in KINDS]
+    players = {p.steamid for p in data.players}
+    return [row for row in analyze(data) if row["kind"] in KINDS and row["steamid"] in players]
 
 
 def inspect(path: Path, work: Path, *, executes=False) -> dict:
@@ -225,4 +226,21 @@ def plan_throws(items, sources, bindings=None):
         else:
             windows.append(View(path, sid, r.number, start, end, (tick,), ()))
             cues.append([row])
+    # A → B → A must stay in release order. Split A's overlapping footage
+    # once, after the first throw and before the next setup, even if the
+    # second clip subsequently merged with more throws from A.
+    latest = {}
+    for i, view in enumerate(windows):
+        key = view.steamid, view.round
+        j = latest.get(key)
+        latest[key] = i
+        if j is None or windows[j].end_tick <= view.start_tick:
+            continue
+        previous_tick = windows[j].event_ticks[-1]
+        if previous_tick >= view.event_ticks[0]:
+            raise ValueError("相邻投掷无法分开，请检查所选道具。 Cannot isolate these throws.")
+        cut = max(previous_tick + 1, view.start_tick,
+                  min(windows[j].end_tick, previous_tick + round(.65 * rate), _setup(cues[i][0])))
+        windows[j] = replace(windows[j], end_tick=cut)
+        windows[i] = replace(view, start_tick=cut)
     return windows, dict(zip(windows, cues, strict=True))

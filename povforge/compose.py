@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -111,7 +112,10 @@ def overlay_command(clip: Path, layers: dict[str, Path], out: Path, s: ComposeSe
             x, y = keyboard_xy(s, height, clip=clip)
         else:
             x, y = _xy(anchor, margin)
-        opts = f"x={x}:y={y}:eof_action=pass"
+        # A scope or crosshair is a single PNG. Keep its frame available
+        # for every enabled interval. Animated layers end with their MOV.
+        eof = "repeat" if enable else "pass"
+        opts = f"x={x}:y={y}:eof_action={eof}"
         if enable:
             opts += f":enable='{enable}'"
         parts.append(f"{prev}[{i}:v]overlay={opts}[v{i}]")
@@ -129,6 +133,9 @@ def overlay_command(clip: Path, layers: dict[str, Path], out: Path, s: ComposeSe
 def safe_filename(name: str) -> str:
     """Player names can contain characters Windows doesn't allow in file names."""
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
+    if re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]",
+                    cleaned.partition(".")[0].rstrip(), re.IGNORECASE):
+        return "_" + cleaned
     return cleaned or "player"
 
 
@@ -185,6 +192,11 @@ def free_name(folder: Path, stem: str, ext: str = ".mp4") -> Path:
     return out
 
 
+def _input_stamp(path: Path) -> tuple[int, ...]:
+    st = path.stat()
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+
 def compose(plan: Plan, job_dir: Path, clips: list[Path], layers: list[dict[str, Path]],
             fps: float, s: ComposeSettings, size: tuple[int, int] | None = None,
             intro: Path | None = None, static_images: dict[str, Path] | None = None,
@@ -203,22 +215,23 @@ def compose(plan: Plan, job_dir: Path, clips: list[Path], layers: list[dict[str,
     parts_dir.mkdir(parents=True, exist_ok=True)
     height = size[1] if size else 1080
     parts = []
+    # These small PNGs are redrawn even on retries, so compare their content.
+    images = {name: hashlib.sha256(path.read_bytes()).hexdigest()
+              for name, path in (static_images or {}).items()}
     for i, (clip, lay) in enumerate(zip(clips, layers)):
         out = parts_dir / f"part_{i:03d}.mp4"
-        # Keep raw takes reusable across keycap changes. An overlay can also
-        # be disabled while an earlier composition still exists.
-        key_layer = lay.get("keyboard")
         layout = out.with_suffix(".layers")
-        signature = json.dumps([s.keyboard_anchor, s.keyboard_margin,
-                                key_layer.stat().st_mtime_ns if key_layer else None,
-                                clip.stat().st_mtime_ns])
+        # Raw recordings remain reusable when an overlay is changed or disabled.
+        stamps = {key: _input_stamp(path) for key, path in lay.items() if path.is_file()}
+        signature = json.dumps([s.keyboard_anchor, s.keyboard_margin, s.minimap_anchor, s.minimap_margin,
+                                s.crf, s.preset, stamps, images, _input_stamp(clip)], sort_keys=True)
         compatible = False
         if out.exists() and layout.is_file() and not plan.continuous_rounds:
             try:
                 cached = probe(out, s.ffmpeg)
                 compatible = ((cached.width, cached.height) == size and abs(cached.fps - fps) < 0.01
                               and layout.read_text(encoding="utf-8") == signature)
-            except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+            except (OSError, ValueError, KeyError, IndexError, subprocess.CalledProcessError):
                 pass
         if not compatible:
             print(f"Composing {i + 1}/{len(clips)}", flush=True)
@@ -243,7 +256,7 @@ def compose(plan: Plan, job_dir: Path, clips: list[Path], layers: list[dict[str,
     intro_title = "片头" if s.chapter_lang == "zh" else "Intro"
     chapter_rows = chapters(plan, durations, intro_len, titles, intro_title, actual_start=actual_start)
     _, meta = write_chapter_files(plan, chapter_rows, job_dir)
-    final = job_dir / f"{safe_filename(plan.player.name)}_{plan.map_name}_POV.mp4"
+    final = job_dir / f"{safe_filename(plan.player.name)}_{safe_filename(plan.map_name)}_POV.mp4"
     print("Joining parts ...", flush=True)
     subprocess.run([s.ffmpeg, "-y", "-loglevel", "error",
                     "-f", "concat", "-safe", "0", "-i", str(listing),

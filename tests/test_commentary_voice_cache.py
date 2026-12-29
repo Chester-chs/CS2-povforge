@@ -101,6 +101,35 @@ def test_sample_rounding_and_a_failed_timestamp_update_do_not_force_reisolation(
     assert dest.read_bytes() == source.read_bytes()
 
 
+def test_same_length_pcm_damage_is_not_played_or_mixed(tmp_path):
+    folder, source, dest = tmp_path / "voices", tmp_path / "voice.wav", tmp_path / "copy.wav"
+    wav(source)
+    voices.store(folder, NAME, source, .2, .18)
+    file = voices.path(folder, NAME)
+    file.write_bytes(file.read_bytes()[:44] + bytes(6400))
+    dest.write_bytes(b"previous output")
+    assert voices.find(folder, NAME) is None
+    assert voices.fetch(folder, NAME, dest) is None
+    assert dest.read_bytes() == b"previous output"
+    voices.store(folder, NAME, source, .2, .18)
+    assert voices.fetch(folder, NAME, dest) == (.2, .18)
+    assert dest.read_bytes() == source.read_bytes()
+
+
+def test_a_copy_changed_after_inspection_never_replaces_an_existing_output(tmp_path, monkeypatch):
+    folder, source, dest = tmp_path / "voices", tmp_path / "voice.wav", tmp_path / "copy.wav"
+    wav(source)
+    voices.store(folder, NAME, source, .2, .18)
+    dest.write_bytes(b"previous output")
+
+    def changed(src, staged):
+        staged.write_bytes(src.read_bytes()[:44] + bytes(6400))
+
+    monkeypatch.setattr(voices.shutil, "copyfile", changed)
+    assert voices.fetch(folder, NAME, dest) is None
+    assert dest.read_bytes() == b"previous output"
+
+
 @pytest.mark.parametrize("suffix", [".wav", ".json"])
 def test_a_reparse_point_on_either_file_protects_the_pair(tmp_path, monkeypatch, suffix):
     folder = tmp_path / "voices"

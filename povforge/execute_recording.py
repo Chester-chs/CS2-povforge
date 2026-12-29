@@ -171,11 +171,12 @@ def run_execute(cfg, title, items, placeholder=False):
             reel._log(f"保留短暂瞄点 / Lineup capture {capture.record.fps} FPS → {cfg.record.fps} FPS")
         key = items[0].revision[:24]
         takes = _record(capture, data, shots, deaths, work, key, placeholder)
+        # Separate POV captures must all refer to the reviewed match, even
+        # when the user skipped the optional landing camera.
+        utility.verify_source(items[0])
         options = {}
         if plan.get("landings"):
             from .execute_landings import capture_landings
-            # A second recording session must not mix two versions of a match.
-            utility.verify_source(items[0])
             options["landings"] = capture_landings(cfg, data, plan, throws, work, key, placeholder)
             utility.verify_source(items[0])
         made = work / "execute.mp4"

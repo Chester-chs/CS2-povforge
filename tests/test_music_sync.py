@@ -61,6 +61,32 @@ def test_sync_setting_survives_normalization_and_is_optional():
     assert effects.is_plain({"music_sync": True})
 
 
+def test_selected_audio_is_read_as_local_media_in_sync_and_mix(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from povforge import media, music_sync
+    from povforge.compose import ComposeSettings
+
+    song = tmp_path / "track.mp3"
+    song.touch()
+    commands = []
+
+    def capture(command, **kwargs):
+        commands.append(command)
+        return SimpleNamespace(stdout=b'{"format":{"duration":1}}' if "ffprobe" in command[0] else b"")
+
+    monkeypatch.setattr(music_sync.subprocess, "run", capture)
+    monkeypatch.setattr(effects, "_run", capture)
+    music_sync.analyze(song)
+    game = SimpleNamespace(wav=tmp_path / "game.wav", seconds=1)
+    effects.mix_sound([game], [], effects.normalize({"music": str(song)}), 1,
+                      tmp_path / "mixed.m4a", ComposeSettings())
+    assert len(commands) == 3
+    for cmd in commands:
+        selected = cmd[:cmd.index(str(song))]
+        i = selected.index(media.LOCAL_INPUT[0])
+        assert tuple(selected[i:i + len(media.LOCAL_INPUT)]) == media.LOCAL_INPUT
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg required")
 def test_sync_build_uses_full_song_and_emits_measured_report(tmp_path):
     import wave

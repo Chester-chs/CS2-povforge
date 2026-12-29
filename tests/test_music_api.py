@@ -105,6 +105,24 @@ def test_nothing_is_searched_or_downloaded_while_the_switch_is_off(prefs, monkey
     assert music.search({**prefs, "music_online": 1}, {"query": "fast"})[1] == 403
 
 
+@pytest.mark.parametrize("change", ["full", "off"])
+def test_a_waiting_addition_rechecks_the_music_list_and_online_switch(prefs, monkeypatch, change):
+    from contextlib import contextmanager
+    prefs["music_online"] = True
+
+    @contextmanager
+    def turn():
+        if change == "off":
+            prefs["music_online"] = False
+        else:
+            prefs["music_library"] = [{"path": f"music-{i}.mp3"} for i in range(saved_prefs.MUSIC_LIBRARY_MAX)]
+        yield
+
+    monkeypatch.setattr(music, "_DOWNLOAD", turn())
+    monkeypatch.setattr(music_finder, "fetch", lambda *a: pytest.fail("no longer allowed"))
+    assert music.add(prefs, {"id": ID}) == ({"error": change}, 403 if change == "off" else 409)
+
+
 def test_search_passes_the_answer_on_and_names_what_went_wrong(prefs, monkeypatch):
     prefs["music_online"] = True
     asked = []

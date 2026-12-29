@@ -10,7 +10,7 @@ import json
 import uuid
 
 from . import providers
-from .engine import TIMEOUT, Call, ProviderError, Reply, broken, explain
+from .engine import READ_ONLY, TIMEOUT, Call, ProviderError, Reply, broken, explain
 
 MODELS_MAX = 500
 
@@ -169,6 +169,14 @@ class OpenAIChat:
         stop = {"length": "length", "content_filter": "filtered"}.get(finish or "", "end")
         if stop == "filtered" or (built and stop != "end"):
             return Reply(content, built, stop)          # not kept: the next request goes without it
+        # A clean EOF may still cut off a tool round. Reject unsafe batches before
+        # saving them, so the next request never has unanswered calls in its history.
+        if not finish and any(call.name not in READ_ONLY for call in built):
+            raise ProviderError("模型回复提前结束，未执行本次工具调用。",
+                                "The reply ended early. No tools from this reply ran.")
+        if len({call.id for call in built}) != len(built):
+            raise ProviderError("模型回复中的工具调用编号重复，未执行本次工具调用。",
+                                "The reply repeated a tool call ID. No tools from this reply ran.")
         message: dict = {"role": "assistant", "content": content if (content or not built) else None}
         if built:
             message["tool_calls"] = echoed

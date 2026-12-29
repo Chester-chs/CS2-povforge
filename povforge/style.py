@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .media import ffprobe_for
+from .media import LOCAL_INPUT, ffprobe_for
 
 TW, TH = 64, 36                 # analysis frame size
 MAX_SECONDS = 15 * 60
@@ -38,13 +38,15 @@ NEW_SCENE = 35                  # _scene_diff above this: a different picture, n
 # --- reading -------------------------------------------------------------------------
 
 def video_info(path: Path, ffmpeg: str) -> dict:
-    out = subprocess.run([ffprobe_for(ffmpeg), "-v", "error", "-show_entries",
-                          "stream=codec_type,avg_frame_rate,r_frame_rate,width,height:format=duration",
-                          "-of", "json", str(path)], capture_output=True, text=True)
+    out = subprocess.run([ffprobe_for(ffmpeg), "-v", "error", *LOCAL_INPUT, "-show_entries",
+                          "stream=codec_type,avg_frame_rate,r_frame_rate,width,height:"
+                          "stream_disposition=attached_pic:stream_side_data=rotation:format=duration",
+                          "-of", "json", str(path)], capture_output=True, text=True, timeout=60)
     if out.returncode != 0:
         raise ValueError(f"Not a video PovForge can read: {Path(path).name}")
     d = json.loads(out.stdout or "{}")
-    v = next((s for s in d.get("streams", []) if s.get("codec_type") == "video"), None)
+    v = next((s for s in d.get("streams", []) if s.get("codec_type") == "video"
+              and not s.get("disposition", {}).get("attached_pic")), None)
     if v is None:
         raise ValueError(f"{Path(path).name} has no picture.")
 
@@ -52,7 +54,11 @@ def video_info(path: Path, ffmpeg: str) -> dict:
         n, _, m = (r or "0/1").partition("/")
         return float(n) / float(m or 1) if float(m or 1) else 0.0
     fps = rate(v.get("avg_frame_rate")) or rate(v.get("r_frame_rate")) or 30.0
-    return {"fps": fps, "width": int(v.get("width") or 0), "height": int(v.get("height") or 0),
+    width, height = int(v.get("width") or 0), int(v.get("height") or 0)
+    rotation = next((s["rotation"] for s in v.get("side_data_list", []) if "rotation" in s), 0)
+    if abs(float(rotation)) % 180 == 90:
+        width, height = height, width
+    return {"fps": fps, "width": width, "height": height,
             "duration": float(d.get("format", {}).get("duration") or 0),
             "audio": any(s.get("codec_type") == "audio" for s in d.get("streams", []))}
 
@@ -93,8 +99,9 @@ def colour_stats(clips: list[tuple[Path, float, float]], ffmpeg: str) -> dict | 
     """Average colour of some video parts ((file, start, seconds)), a few frames a second."""
     rows = []
     for path, start, secs in clips:
-        cmd = [ffmpeg, "-v", "error", "-ss", f"{max(0.0, start):.3f}", "-t", f"{secs:.3f}", "-i", str(path),
-               "-an", "-vf", f"fps=4,scale={TW}:{TH}:flags=area,format=rgb24", "-f", "rawvideo", "-"]
+        cmd = [ffmpeg, "-nostdin", "-v", "error", *LOCAL_INPUT, "-ss", f"{max(0.0, start):.3f}",
+               "-t", f"{secs:.3f}", "-i", str(path), "-map", "0:V:0", "-an",
+               "-vf", f"fps=4,scale={TW}:{TH}:flags=area,format=rgb24", "-f", "rawvideo", "-"]
         for a in _frames(cmd):
             c = _colour(*_yuv(a))
             rows.append(np.stack([c[k] for k in ("sat", "luma", "spread", "u", "v")], 1))
@@ -175,7 +182,8 @@ def read_features(path: Path, ffmpeg: str, info: dict | None = None, max_seconds
     info = info or video_info(path, ffmpeg)
     fps = info["fps"]
     lag = max(2, int(round(fps / 15)))          # zooms are measured over ~1/15 s
-    cmd = [ffmpeg, "-v", "error", "-t", str(max_seconds), "-i", str(path), "-an", "-sn",
+    cmd = [ffmpeg, "-nostdin", "-v", "error", *LOCAL_INPUT, "-t", str(max_seconds),
+           "-i", str(path), "-map", "0:V:0", "-an", "-sn",
            "-vf", f"scale={TW}:{TH}:flags=area,format=rgb24", "-f", "rawvideo", "-"]
     names = ("luma", "sat", "spread", "u", "v", "top", "bottom", "diff", "still", "moved", "dx", "dy",
              "zoom", "zoom_gain", "small")
@@ -232,8 +240,9 @@ def read_features(path: Path, ffmpeg: str, info: dict | None = None, max_seconds
 
 def read_audio(path: Path, ffmpeg: str, rate: int = 11025, max_seconds: float = MAX_SECONDS) -> np.ndarray | None:
     flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
-    r = subprocess.run([ffmpeg, "-v", "error", "-t", str(max_seconds), "-i", str(path), "-vn", "-ac", "1",
-                        "-ar", str(rate), "-f", "s16le", "-"], capture_output=True, creationflags=flags)
+    r = subprocess.run([ffmpeg, "-nostdin", "-v", "error", *LOCAL_INPUT, "-t", str(max_seconds),
+                        "-i", str(path), "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+                       capture_output=True, creationflags=flags, timeout=600)
     if r.returncode != 0 or len(r.stdout) < rate * 2:
         return None
     return np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768
@@ -795,24 +804,22 @@ def fetch(url: str, folder: Path, ffmpeg: str = "ffmpeg", progress=None) -> tupl
     flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True, encoding="utf-8", errors="replace", creationflags=flags)
-    title, file, last = "", "", []
+    title, file = "", ""
     for line in p.stdout:
         line = line.rstrip()
         if line.startswith("title:"):
             title = line[6:]
         elif line.startswith("file:"):
             file = line[5:]
-        elif line:
-            last = (last + [line])[-4:]
-            if progress and "[download]" in line and "%" in line:
-                try:
-                    progress("Downloading the video", float(line.split("%")[0].split()[-1]) / 100)
-                except ValueError:
-                    pass
+        elif progress and "[download]" in line and "%" in line:
+            try:
+                progress("Downloading the video", float(line.split("%")[0].split()[-1]) / 100)
+            except (ValueError, IndexError):
+                pass
     code = p.wait()
-    if code != 0 or not file or not Path(file).is_file():
-        why = next((l for l in reversed(last) if "ERROR" in l), last[-1] if last else f"exit code {code}")
+    if (code != 0 or not file or Path(file).stem != "ref" or Path(file).parent.resolve() != folder.resolve()
+            or Path(file).is_symlink() or not Path(file).is_file()):
+        # Downloader diagnostics can contain signed URLs and local file names.
         raise RuntimeError("Reference download failed before effect analysis. The site may require browser "
-                           "access or the downloader may not support this link. Import a local video instead. "
-                           + why.replace('ERROR:', '').strip())
+                           "access or the downloader may not support this link. Import a local video instead.")
     return Path(file), title

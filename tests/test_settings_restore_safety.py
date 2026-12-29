@@ -26,6 +26,18 @@ def conflicts():
     return list(guard.conflict_dir().glob("*.bak"))
 
 
+def test_unreadable_nested_manifest_cannot_claim_a_recording_or_modify_settings(folders):
+    steam, csgo = folders
+    guard.backup(steam, csgo)
+    path = next(steam.rglob("cs2_video.txt"))
+    before = path.read_bytes()
+    (guard.guard_dir() / "manifest.json").write_text("[" * 4000 + "]" * 4000)
+    assert not guard.owned_by(os.getpid())
+    with pytest.raises(RuntimeError, match="can't be read"):
+        guard.restore()
+    assert guard.pending() and path.read_bytes() == before
+
+
 def test_keep_new_files_and_deduplicate_only_identical_conflicts(folders):
     steam, csgo = folders
     settings = {p: p.read_bytes() for p in steam.rglob("cs2_video.txt")}

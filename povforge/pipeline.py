@@ -165,6 +165,7 @@ def demo_stem(path: str | Path) -> str:
 def _source_record(cfg: Config, source: Path, player_query: str, rounds, suffix: str, trim) -> dict:
     st = source.stat()
     return {"demo": str(source.resolve()), "mtime": st.st_mtime, "size": st.st_size, "player": player_query,
+            "revision": [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns],
             "rounds": sorted(rounds) if rounds else None, "suffix": suffix,
             "trim": list(trim) if trim else None, "plan_options": asdict(cfg.plan), "v": PLAN_VERSION}
 
@@ -174,23 +175,36 @@ def job_roots(cfg: Config) -> list[Path]:
     return [work_root(cfg), cfg.output_dir]
 
 
+def _bind_legacy_source(path: Path, saved: dict, revision: list[int]) -> None:
+    """After the first legacy hit, distinguish replacements even if size and time are preserved."""
+    if "revision" not in saved:
+        try:
+            _write_json(path, {**saved, "revision": revision})
+        except OSError:
+            pass  # A read-only cache can still supply its original takes.
+
+
 def saved_plan(cfg: Config, record: dict) -> Path | None:
     """A job whose plan was made from exactly this demo, player and choice of rounds."""
     root = work_root(cfg)
     if not root.is_dir():
         return None
+    legacy = {k: v for k, v in record.items() if k != "revision"}
     for f in root.glob("*/source.json"):
         try:
-            if json.loads(f.read_text(encoding="utf-8")) == record:
+            saved = json.loads(f.read_text(encoding="utf-8"))
+            if saved in (record, legacy):
                 job = f.parent
                 if all((job / n).exists() for n in ("plan.json", "kills.json", "positions.pkl", "keys.pkl")):
+                    if "revision" in record:
+                        _bind_legacy_source(f, saved, record["revision"])
                     return job
         except Exception:
             continue
     return None
 
 
-def _cache_job(cfg: Config, demo: Path, player, suffix: str, record: dict) -> Path:
+def _cache_job(cfg: Config, demo: Path, player, suffix: str, record: dict, *, in_use=()) -> Path:
     """A familiar folder name is reusable only for the same recording source.
 
     Round selection can renumber matching clips. A different match, player,
@@ -203,13 +217,22 @@ def _cache_job(cfg: Config, demo: Path, player, suffix: str, record: dict) -> Pa
     try:
         previous = json.loads((job / "source.json").read_text(encoding="utf-8"))
         previous = {k: v for k, v in previous.items() if k not in ("rounds", "player")}
-        if previous == identity and load_plan(job).player.steamid == player.steamid:
+        legacy = {k: v for k, v in identity.items() if k != "revision"}
+        if (job not in in_use and previous in (identity, legacy)
+                and load_plan(job).player.steamid == player.steamid):
             return job
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     identity["steamid"] = player.steamid
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:16]
-    return job_dir_for(cfg, demo, f"{player.name}__{digest}", suffix)
+    candidate = job_dir_for(cfg, demo, f"{player.name}__{digest}", suffix)
+    if candidate in in_use:
+        # A reel can have pending cuts in both the original job and a later
+        # batch. Renumbering either one would silently change its clip paths.
+        identity["rounds"] = record["rounds"]
+        digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:16]
+        candidate = job_dir_for(cfg, demo, f"{player.name}__{digest}", suffix)
+    return candidate
 
 
 def _refresh_archive_path(cfg: Config, job: Path, plan: Plan, source: Path) -> None:
@@ -240,13 +263,17 @@ def recording_jobs(cfg: Config, demo: str | Path, steamid: str, suffix: str):
             if plan.continuous_rounds or plan.player.steamid != steamid:
                 continue
             source_file = f.parent / "source.json"
+            record = None
             if source_file.exists():
                 try:
                     record = json.loads(source_file.read_text(encoding="utf-8"))
                     stat = source.stat()
-                    matches = ((record.get("suffix") or "") == suffix and Path(record["demo"]).resolve() == source
+                    revision = [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]
+                    matches = (isinstance(record, dict) and (record.get("suffix") or "") == suffix
+                               and Path(record["demo"]).resolve() == source
+                               and record.get("revision", revision) == revision
                                and record["size"] == stat.st_size and record["mtime"] == stat.st_mtime)
-                except (OSError, ValueError, KeyError, TypeError):
+                except (OSError, ValueError, KeyError, TypeError, RecursionError):
                     matches = False
             else:
                 # Older plans have no fingerprint: never match by filename alone.
@@ -257,6 +284,8 @@ def recording_jobs(cfg: Config, demo: str | Path, steamid: str, suffix: str):
                     code = hlae.demo_crosshair(plan.demo_path, steamid) if cfg.record.player_look else ""
                     settings = hlae.for_player(cfg.record, steamid, code)
                 if hlae.quality_matches(f.parent, settings, demo=plan.demo_path):
+                    if record is not None:
+                        _bind_legacy_source(source_file, record, revision)
                     yield f.parent
 
 
@@ -285,13 +314,14 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
               trim_to_kills: tuple[float, float] | None = None, *,
               event_ticks: list[int] | None = None, capture_bounds: tuple[int, int] | None = None,
               cover: dict[int, tuple[int, int]] | None = None,
-              fixed_rounds: set[int] | None = None) -> tuple[Plan, Path]:
+              fixed_rounds: set[int] | None = None, in_use=()) -> tuple[Plan, Path]:
     """Work out the clips to record. ``job_suffix`` keeps a separate job folder
     (the highlight reel uses its own); ``trim_to_kills`` = (seconds before the
     first kill, seconds after the last) records only that part of each round.
     ``cover`` = round -> (first tick, last tick) that round's clip must contain where
     the demo has it: a cut that reaches further than ``trim_to_kills`` allows.
-    For ``fixed_rounds``, record only the requested window plus seek padding."""
+    For ``fixed_rounds``, record only the requested window plus seek padding.
+    Do not renumber jobs ``in_use`` by the current edit while adding missing rounds."""
     if fixed_rounds and (not cover or not trim_to_kills or not fixed_rounds <= cover.keys()):
         raise ValueError("A fixed round needs two capture bounds.")
     source = Path(demo_path)
@@ -326,7 +356,7 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     _log(f"Reading {demo_path.name} ...")
     demo = load_demo(demo_path)
     player = find_player(demo.players, player_query)
-    job = _cache_job(cfg, demo_path, player, job_suffix, record)
+    job = _cache_job(cfg, demo_path, player, job_suffix, record, in_use=in_use)
     job.mkdir(parents=True, exist_ok=True)
 
     _log(f"Parsing positions and inputs for {player.name} ...")
@@ -443,7 +473,7 @@ def trim_segments(segments: list[Segment], kill_ticks: list[int], tickrate: floa
 def renumber_clips(job: Path, old: list[Segment], new: list[Segment]) -> None:
     """The clip list changed (other rounds chosen). Clips are numbered by
     position, so move every recorded clip whose round is still wanted, unchanged,
-    to its new number; drop the rest. Composed parts are made again (overlays
+    to its new number; set the others aside. Composed parts are made again (overlays
     are kept: they're named by round)."""
     clips = job / "clips"
     keep = {}
@@ -453,8 +483,13 @@ def renumber_clips(job: Path, old: list[Segment], new: list[Segment]) -> None:
             tmp = clips / f"keep_{seg.round_number:03d}_{i:03d}.mp4"
             f.replace(tmp)
             keep[seg] = tmp
+    # A shorter selection must not delete earlier takes, including clips set
+    # aside after an interrupted capture. Keep them outside the active slots.
+    previous = None
     for f in clips.glob("clip_*.mp4"):
-        f.unlink()
+        if previous is None:
+            previous = Path(tempfile.mkdtemp(prefix="previous-rounds-", dir=job))
+        f.rename(previous / f.name)
     for i, seg in enumerate(new):
         if seg in keep:
             keep.pop(seg).replace(clips / f"clip_{i:03d}.mp4")
@@ -601,23 +636,25 @@ def make_overlays(cfg: Config, job: Path, clips: list[Path] | None = None) -> li
             frames = probe(clips[i], cfg.compose.ffmpeg).frames
         done = out_dir / f"{cid}.done"
         stem = out_dir / cid
-        stamp = (f"{start}+{frames}@{cfg.record.fps}/{cfg.record.height} {cfg.overlay} "
-                 f"{cfg.record.game_hud} {placeholder} {keyboard is not None} v5")
+        stamp = (f"{start}+{frames}@{cfg.record.fps}/{cfg.record.width}x{cfg.record.height} {cfg.overlay} "
+                 f"{cfg.record.game_hud} {placeholder} {keyboard is not None} v6")
         if keyboard is not None:
             # Rebuild layers that predate the walk key. The recorded POV is still valid.
             stamp += " keyboard-mouse-v2"
-        if (done.exists() and done.read_text() == stamp
-                and (keyboard is None or Path(f"{stem}_keyboard.mov").is_file())):
-            renderers = {"minimap": minimap, "keyboard": keyboard, "hud": hud}
-            layers = {k: Path(f"{stem}_{k}.mov") for k, renderer in renderers.items()
-                      if renderer is not None and Path(f"{stem}_{k}.mov").exists()}
+        renderers = {"minimap": minimap, "keyboard": keyboard, "hud": hud}
+        layers = {k: Path(f"{stem}_{k}.mov") for k, renderer in renderers.items() if renderer is not None}
+        if cfg.record.game_hud == "killfeed" and (cfg.overlay.crosshair or cfg.overlay.scope):
             layers["static"] = Path(f"{stem}_static.json")
-        else:
+        if not (done.exists() and done.read_text() == stamp and all(p.is_file() for p in layers.values())):
             _log(f"Overlays {i + 1}/{len(plan.segments)} (round {seg.round_number})")
+            # A failed rewrite must not leave the previous settings marked complete.
+            done.unlink(missing_ok=True)
             layers = render_segment(plan, seg, track, out_dir, cfg.record.fps, minimap, keyboard,
                                     cfg.overlay.sync_offset_frames, cfg.compose.ffmpeg,
                                     start_tick=start, frames=frames, hud=hud, kills=kills)
             done.write_text(stamp)
+        else:
+            layers["static"] = Path(f"{stem}_static.json")
         results.append(layers)
     return results
 

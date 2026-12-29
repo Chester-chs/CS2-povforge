@@ -1,6 +1,7 @@
 """Keep playable tournament demos by archive revision, shared by all library roots."""
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import json
 import os
@@ -9,9 +10,11 @@ import tempfile
 import threading
 from collections import defaultdict
 from functools import lru_cache
+from itertools import count
 from pathlib import Path
 from typing import Iterable
 
+from .fsutil import publish_new
 from .match_archives import extract_match_archive
 from .selfupdate import file_hash
 
@@ -64,6 +67,23 @@ def _members(directory: Path) -> list[Path] | None:
         return None
 
 
+def _repair_member(staged: Path, directory: Path, name: str) -> Path:
+    """Restore a missing member in place without overwriting other footage."""
+    original = directory / name
+    for n in count():
+        target = original if not n else directory / f"{original.parent.name}-{n}" / original.name
+        if not target.resolve().is_relative_to(directory):
+            raise ValueError("Invalid match archive cache path")
+        if target.exists() or target.is_symlink():
+            # Preserve an unchanged map's timestamp and any job based on it.
+            if target.is_file() and filecmp.cmp(staged, target, shallow=False):
+                return target
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        publish_new(staged, target)
+        return target
+
+
 def _unpack(source: Path, signature: tuple[int, ...], directory: Path) -> list[Path]:
     directory.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".unpacking-", dir=directory.parent) as temp:
@@ -86,14 +106,11 @@ def _unpack(source: Path, signature: tuple[int, ...], directory: Path) -> list[P
             existing = _members(directory)
             if existing is not None:
                 return existing  # Another PovForge instance published the same revision.
-            # Repair missing files at their original paths so saved jobs keep working.
-            for name, _, _ in records:
-                target = directory / name
-                if not target.resolve().is_relative_to(directory):
-                    raise ValueError("Invalid match archive cache path")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(stage / name, target)
-            _atomic_text(directory / "members.json", manifest)
+            for row in records:
+                target = _repair_member(stage / row[0], directory, row[0])
+                row[0] = target.relative_to(directory).as_posix()
+                row[2] = target.stat().st_mtime_ns
+            _atomic_text(directory / "members.json", json.dumps(records, ensure_ascii=False))
         return [directory / name for name, _, _ in records]
 
 

@@ -1,4 +1,5 @@
 """Landing cameras must not change player POVs or trust input from the page."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -222,6 +223,19 @@ def test_no_game_for_disabled_or_quick_and_cache_is_partitioned(tmp_path, monkey
     assert loc != landing.capture_root(cfg, "a"*24, 120)
     cfg.record.height = 720
     assert loc != landing.capture_root(cfg, "a"*24, 64)
+
+
+@pytest.mark.parametrize("newline,old_digest", [
+    (b"\n", "482876e72964fc2f6598282223fc336d487f95d5960a6ca3008b3c3ec008cc98"),
+    (b"\r\n", "5691338746529b882e52e5c35ea86684b0dc357a0acfa31fe77382d28a14bd33"),
+])
+def test_only_the_exact_timeout_patch_preserves_verified_camera_cache(newline, old_digest):
+    original = Path(landing.__file__).with_name("landing_director.js").read_bytes()
+    script = original.replace(b"\r\n", b"\n").replace(b"\n", newline)
+    assert hashlib.sha256(landing.cache_program(script)).hexdigest() == old_digest
+    for change in (b"recording clock stalled", b"spec_mode 4"):
+        modified = script.replace(change, b"changed")
+        assert modified != script and landing.cache_program(modified) == modified
 
 
 def test_cache_uses_the_actual_demo_clock_and_requires_verified_end(tmp_path, monkeypatch):

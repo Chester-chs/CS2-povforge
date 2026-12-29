@@ -58,6 +58,27 @@ def test_not_installed_until_every_file_is_checked():
     assert not lyric_asr.ready()
 
 
+def test_a_same_size_change_or_a_corrupt_marker_fails_component_verification(tmp_path):
+    model = tmp_path / "sample"
+    model.write_bytes(b"good")
+    digest = lyric_asr._sha256(model)
+    marker = tmp_path / "sample.ok"
+    marker.write_text(f"{digest} 4", encoding="utf-8")
+    assert lyric_asr._verified(model, digest)
+    other = tmp_path / "replacement"
+    other.write_bytes(b"oops")
+    other.replace(model)
+    assert not lyric_asr._verified(model, digest)
+    marker.write_bytes(b"\xff\xfe")
+    assert not lyric_asr._verified(model, digest)
+
+
+def test_bad_recognizer_offsets_cannot_spoil_an_otherwise_usable_result():
+    rows = [{"offsets": {"from": bad, "to": 1000}, "text": "broken"}
+            for bad in (float("nan"), -float("inf"), 10**400)]
+    assert lyric_asr.to_lrc(rows + [seg(1, 2, "test")]) == "[00:01.00]test\n[00:02.00]"
+
+
 def test_a_download_with_the_wrong_checksum_is_refused(monkeypatch):
     monkeypatch.setattr(lyric_asr.sys, "platform", "win32")
     monkeypatch.setattr(tools, "_download", lambda url, dest, what, progress: Path(dest).write_bytes(b"not it"))

@@ -44,7 +44,7 @@ def _valid_ends(final, spoken) -> bool:
             and math.isfinite(final) and math.isfinite(spoken) and final > 0 and 0 <= spoken <= final + 1e-6)
 
 
-def _ends(file: Path) -> tuple[float, float] | None:
+def _ends(file: Path) -> tuple[float, float, str | None] | None:
     try:
         _check_cache_path(file, existing=True)
         with file.open("rb") as stream:
@@ -55,16 +55,20 @@ def _ends(file: Path) -> tuple[float, float] | None:
         final, spoken = row["final"], row["spoken_end"]
         if not _valid_ends(final, spoken):
             return None
-        return float(final), float(spoken)
+        # Older caches have only times. New entries also bind the WAV bytes to
+        # those times, so swapping two equally long cuts is a cache miss.
+        if "sha256" in row and not isinstance(row["sha256"], str):
+            return None
+        return float(final), float(spoken), row.get("sha256")
     except (*_CACHE_ERRORS, TypeError, KeyError):
         return None
 
 
-def _playable(file: Path, final: float | None = None) -> bool:
+def _playable(file: Path, final: float | None = None, sha256: str | None = None) -> bool:
     from .voice import RATE
     try:
         _check_cache_path(file, existing=True)
-        with wave.open(str(file), "rb") as stream:
+        with file.open("rb") as raw, wave.open(raw, "rb") as stream:
             frames = stream.getnframes()
             # Pause trimming can floor a fractional sample. A different duration cannot describe this cut.
             if ((stream.getframerate(), stream.getsampwidth(), stream.getnchannels()) != (RATE, 2, 1)
@@ -72,7 +76,12 @@ def _playable(file: Path, final: float | None = None) -> bool:
                 return False
             # getnframes() trusts the header even if the PCM payload was truncated or is missing entirely.
             stream.setpos(frames - 1)
-            return len(stream.readframes(1)) == 2
+            if len(stream.readframes(1)) != 2:
+                return False
+            if sha256 is None:
+                return True
+            raw.seek(0)
+            return hashlib.file_digest(raw, "sha256").hexdigest() == sha256
     except _CACHE_ERRORS:
         return False
 
@@ -81,9 +90,9 @@ def find(folder: Path, name: str) -> tuple[Path, float, float] | None:
     """The stored cut, where its picture ends and where its speech ends."""
     file = path(folder, name)
     ends = _ends(file.with_suffix(".json"))
-    if ends is None or not _playable(file, ends[0]):
+    if ends is None or not _playable(file, ends[0], ends[2]):
         return None
-    return file, *ends
+    return file, ends[0], ends[1]
 
 
 @contextmanager
@@ -129,21 +138,25 @@ def trim_start(source: Path, output: Path, seconds: float) -> bool:
 
 def fetch(folder: Path, name: str, output: Path) -> tuple[float, float] | None:
     """Copy a stored cut to ``output``. A later edit of that copy never reaches the cache."""
-    found = find(folder, name)
-    if found is None:
+    file = path(folder, name)
+    ends = _ends(file.with_suffix(".json"))
+    if ends is None or not _playable(file, ends[0]):
         return None
     try:
-        with _copy_target(found[0], output) as staged:
-            shutil.copyfile(found[0], staged)
+        with _copy_target(file, output) as staged:
+            shutil.copyfile(file, staged)
+            # A cache entry can be replaced between inspecting and copying it.
+            if not _playable(staged, ends[0], ends[2]):
+                raise ValueError("The cached voice changed during the copy.")
     except _CACHE_ERRORS:
         return None
     try:
-        _check_cache_path(found[0], existing=True)
-        if found[0].lstat().st_nlink == 1:
-            os.utime(found[0])            # recently used cuts are pruned last
+        _check_cache_path(file, existing=True)
+        if file.lstat().st_nlink == 1:
+            os.utime(file)                # recently used cuts are pruned last
     except _CACHE_ERRORS:
         pass                              # a failed timestamp update does not spoil a successful copy
-    return found[1], found[2]
+    return ends[0], ends[1]
 
 
 def store(folder: Path, name: str, voice: Path, final: float, spoken_end: float) -> None:
@@ -161,8 +174,10 @@ def store(folder: Path, name: str, voice: Path, final: float, spoken_end: float)
             shutil.copyfile(voice, staged)
             if not _playable(staged, final):
                 return
+            with staged.open("rb") as stream:
+                sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
             note = Path(tmp) / "voice.json"
-            note.write_text(json.dumps({"final": final, "spoken_end": spoken_end}, allow_nan=False),
+            note.write_text(json.dumps({"final": final, "spoken_end": spoken_end, "sha256": sha256}, allow_nan=False),
                             encoding="utf-8")
             # The times last: a reader that finds them also finds their samples.
             _check_cache_path(file)
@@ -183,7 +198,11 @@ def prune(folder: Path, keep=frozenset()) -> None:
         for file in folder.glob("*.wav"):
             try:
                 # A matching suffix alone is never proof of ownership. Require a complete keyed pair.
-                if path(folder, file.stem).name != file.name or not find(folder, file.stem):
+                if path(folder, file.stem).name != file.name:
+                    continue
+                # Only playback and export need to hash a cut, not a sweep of the entire cache.
+                ends = _ends(file.with_suffix(".json"))
+                if ends is None or not _playable(file, ends[0]):
                     continue
                 info = file.lstat()
                 files.append((info.st_mtime, info.st_size, file))

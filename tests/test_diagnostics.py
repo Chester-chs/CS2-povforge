@@ -1,6 +1,19 @@
 import json
 
 
+def test_diagnostics_hide_embedded_identifiers_and_structured_credentials():
+    from povforge import diagnostics
+    report = diagnostics.build('test', {}, {}, {'lines':[
+        'Incomplete clip exec_76561198000000000_200_250',
+        '{"access_token": "synthetic-placeholder"}',
+        'Cookie: session=synthetic-cookie',
+        'Reel source 1/2: private-match.dem.zst',
+    ]})
+    text = json.dumps(report)
+    for value in ('76561198000000000', 'synthetic-placeholder', 'synthetic-cookie', 'private-match'):
+        assert value not in text
+
+
 def test_report_redacts_secrets_paths_ids_and_names(tmp_path):
     from povforge import diagnostics
     raw={'state':'error','kind':'reel','stage':'record','player':'PrivatePlayer',
@@ -38,3 +51,14 @@ def test_everyone_in_the_video_is_hidden_and_the_real_size_is_kept(capsys):
            r'Saved C:\Users\Kim\Videos\a.mp4']
     text=json.dumps(diagnostics.build('test',{},{},{'player':'C','players':awkward[:2],'lines':lines}),ensure_ascii=False)
     assert not [part for part in ('Fox','Gus','Team','Hal','Ivy','Kim') if part in text] and 'de_mirage' in text
+
+
+def test_demo_read_and_reuse_lines_hide_filenames_without_removing_clip_counts():
+    from povforge import diagnostics
+    lines = ["Reading Private player 01.dem.gz ...", "Using the earlier reading of Team (2).dem (12 clips)",
+             "Reading Private player 02.dem.zst ...", "Reading demo scoreboard ..."]
+    report = diagnostics.build("test", {}, {}, {"lines": lines})
+    assert report["job"]["recent_log"] == [
+        "Reading [demo] ...", "Using the earlier reading of [demo] (12 clips)",
+        "Reading [demo] ...", "Reading demo scoreboard ...",
+    ]

@@ -18,14 +18,14 @@ import sys
 import threading
 import time
 import webbrowser
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .. import __version__, cut_rules, fsutil
 from ..key_bindings import keyboard_options, normalize_bindings
-from .demos import (DEMO_SUFFIXES, MATCH_PACK_SUFFIXES, _inspection_file, _inspection_key, _known_demos,
+from .demos import (DEMO_SUFFIXES, MATCH_PACK_SUFFIXES, _demo_revision, _inspection_file, _inspection_key, _known_demos,
                     _remember_demo, demo_source, is_demo, scan_demos)
 from .prefs import (AGENT_SWITCHES, FRAME_RATES, MUSIC_SWITCHES, SIDEBAR_MODES, WORK_DIR_NAME, app_dir, load_prefs,
                     music_entries, prefs_notice, record_fps, save_prefs, sidebar_order, update_appearance)
@@ -487,8 +487,9 @@ def player_look(prefs: dict, steamid: str, name: str, *, refresh: bool = False, 
     with _looks_lock:
         cached = _read_looks().get(sid)
     if isinstance(cached, dict) and cached.get("url") == url and not refresh:
-        age = time.time() - float(cached.get("fetched", 0))
-        if age < (LOOK_DAYS * 86400 if cached.get("state") == "found" else LOOK_ERROR_HOURS * 3600):
+        stamp = cached.get("fetched")
+        age = time.time() - stamp if type(stamp) in (int, float) and 0 <= stamp < 2**63 else -1
+        if 0 <= age < (LOOK_DAYS * 86400 if cached.get("state") == "found" else LOOK_ERROR_HOURS * 3600):
             return {**cached, **base}
     if not known_url and not refresh:
         # Only the explicit lookup button may send a nickname from a private demo.
@@ -605,7 +606,12 @@ def clean_work(prefs: dict) -> int:
 
 # --- reading a demo (finding them is in demos.py) -----------------------------------
 
-_inspect_cache: dict[str, dict] = {}
+_inspect_cache: dict[tuple[str, tuple[int, ...]], dict] = {}
+
+
+def _check_demo_revision(src: Path, revision: list[int]) -> None:
+    if _demo_revision(src) != revision:
+        raise RuntimeError("读取期间 Demo 已更换，请重新打开。 The demo changed while it was being read. Please open it again.")
 
 
 def inspect_demo(path: str, work_dir: Path) -> dict:
@@ -614,7 +620,8 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     from ..intro import pretty_map
 
     src = Path(path)
-    key = f"{src.resolve()}|{src.stat().st_mtime}"
+    revision = _demo_revision(src)
+    key = (_inspection_key(src), tuple(revision))
     if key in _inspect_cache:
         return _inspect_cache[key]
     dem = unpack_demo(src, work_dir / "demos")
@@ -698,9 +705,10 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
             "date": time.strftime("%Y-%m-%d %H:%M", time.localtime(src.stat().st_mtime)), "teams": out_teams}
     from ..recording_details import build
     info['recording_details'] = build(d)
+    _check_demo_revision(src, revision)
     _inspect_cache[key] = info
     score = f"{out_teams[0]['score']}:{out_teams[1]['score']}" if len(out_teams) >= 2 and out_teams[1]["score"] is not None else ""
-    _remember_demo(str(src), info["map_pretty"], score)
+    _remember_demo(str(src), info["map_pretty"], score, revision=revision)
     return info
 
 
@@ -783,24 +791,39 @@ def inspect_isolated(path: str, work_dir: Path, details: bool = False, *, coop: 
 def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool = False) -> dict:
     from ..recording_details import VERSION as details_version
     src = Path(path)
-    key = _inspection_key(src)
+    revision = _demo_revision(src)
+    disk_key = _inspection_key(src)
+    key = (disk_key, tuple(revision))
     def usable(info):
-        return ((not details or info.get('recording_details', {}).get('version') == details_version)
+        data, rate = info.get('recording_details'), info.get('tickrate')
+        return ((not details or isinstance(data, dict) and data.get('version') == details_version)
                 and (not coop or info.get('coop_version') == 2 and isinstance(info.get('coop_rounds'), list)
-                     and info.get('tickrate', 0) > 0))
+                     and type(rate) in (int, float) and 0 < rate < float('inf')))
     if key in _inspect_cache and usable(_inspect_cache[key]):
         return _inspect_cache[key]
-    saved = _inspection_file(key)
+    saved = _inspection_file(disk_key)
     if saved.exists():                        # read before, even in an earlier session
         try:
             info = json.loads(saved.read_text(encoding="utf-8"))
             if not isinstance(info, dict):
                 raise ValueError("Invalid demo cache")
-            if usable(info):
-                _inspect_cache[key] = info
-                return info
-        except Exception:
-            pass
+        except (ValueError, OSError, RecursionError):
+            info = None
+        # Bind a legacy summary on first reuse. The filename alone cannot
+        # distinguish a new file that preserves the old size and timestamp.
+        if info is not None and "_source_revision" not in info and usable(info):
+            known = _known_demos().get(str(src), {})
+            if known.get("revision", revision) == revision:
+                _check_demo_revision(src, revision)
+                info["_source_revision"] = revision
+                try:
+                    fsutil.atomic_write_text(saved, json.dumps(info, ensure_ascii=False))
+                except (OSError, UnicodeError):
+                    info = None
+        if info is not None and info.pop("_source_revision", None) == revision and usable(info):
+            _check_demo_revision(src, revision)
+            _inspect_cache[key] = info
+            return info
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     r = subprocess.run(cli_command("inspect", str(src), "--json", "--work", str(work_dir)),
@@ -816,11 +839,10 @@ def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool 
             raise RuntimeError("Demo 解析器未返回结果。 The demo reader returned no result.")
         raise RuntimeError(f"Reading the demo failed (exit code {r.returncode}).")
     info = json.loads(out[-1])
-    if _inspection_key(src) != key:
-        raise RuntimeError("The demo changed while it was being read. Please open it again.")
+    _check_demo_revision(src, revision)
     _inspect_cache[key] = info
     try:
-        fsutil.atomic_write_text(saved, json.dumps(info, ensure_ascii=False))
+        fsutil.atomic_write_text(saved, json.dumps({**info, "_source_revision": revision}, ensure_ascii=False))
     except OSError:
         pass  # Saving an optional cache must not prevent opening the demo.
     return info
@@ -1000,9 +1022,14 @@ def _reel_commentary(source: str, item: dict) -> str:
 def _reel_rows(items: list, commentary: str, *, reviewed=False) -> list[dict]:
     """Reel rows as a task stores them. Admission and the caption review must read a selection alike."""
     from ..reel import ReelItem
+    if not isinstance(items, list) or len(items) > 10000:
+        raise ValueError("Invalid reel selection.")
     reel = []
     for source in items:
-        fields = {"demo": str(source["demo"]), "steamid": str(source["steamid"]), "round": int(source["round"]),
+        if (not isinstance(source, dict) or type(source.get("round")) is not int
+                or not isinstance(source.get("demo"), str) or not isinstance(source.get("steamid"), str)):
+            raise ValueError("Invalid reel selection.")
+        fields = {"demo": source["demo"], "steamid": source["steamid"], "round": source["round"],
                   "mode": str(source.get("mode", "kills")), "opponent": str(source.get("opponent", "")),
                   "weapons": source.get("weapons", []), "traits": source.get("traits", [])}
         if "keep_outro" in source and source["keep_outro"] is not False:
@@ -1062,12 +1089,19 @@ def _confirmed_captions(value, task: dict) -> dict:
     return {"sha256": frozen.sha256, "captions": sum(len(s.captions) for s in frozen.segments)}
 
 
+def recording_start(owner):
+    """All GUI, assistant and automatic starts use the application's update lock."""
+    updater = getattr(owner, "updater", None)
+    return updater.recording_start() if updater is not None else nullcontext(True)
+
+
 class Job:
     """One `povforge run` child process and what it has reported so far."""
 
     STAGES = ["read", "record", "overlays", "intro", "compose", "extras", "cut", "done"]
 
-    def __init__(self):
+    def __init__(self, *, updater=None):
+        self.updater = updater
         self.lock = threading.Lock()
         self.on_finish = None        # called (outside the lock) when the child process ends
         self.reset()
@@ -1121,27 +1155,38 @@ class Job:
                     "player": self.player, "demo": self.demo, "item": self.item, "kind": self.kind,
                     "trial": self.trial, "sample": self.sample, "continuous_match": self.continuous_match,
                     "source": list(self.source), "frame": list(self.frame) if self.frame else None,
+                    "started": self.started,
                     "elapsed": time.time() - self.started if self.started else 0}
 
     def start(self, item: dict, prefs: dict) -> None:
         """Start a queue item: a whole-match recording or a highlight reel."""
         from ..recordings import continuous_task
         kind = item.get("kind", "match")
-        with self.lock:
+        with recording_start(self) as allowed, self.lock:
+            if not allowed:
+                raise RuntimeError("正在安装更新，请稍后录制。 An update is being installed.")
             if self.busy:
                 raise RuntimeError("A recording is already running.")
+            planned = sorted(item.get("rounds") or [])
+            continuous = continuous_task(item)
             self.reset()
             self.state, self.stage, self.started = "running", "read", time.time()
-            self.player, self.demo, self.item, self.kind = item["name"], item.get("path", ""), item.get("id", 0), kind
+            self.player, self.demo, self.item, self.kind = item.get("name", ""), item.get("path", ""), item.get("id", 0), kind
             self.trial = item.get("trial") is True
-            self.continuous_match = continuous_task(item)
-            self.planned = sorted(item.get("rounds") or [])
+            self.continuous_match = continuous
+            self.planned = planned
         try:
             self._launch(item, prefs, kind)
         except Exception as e:
             with self.lock:
-                self.state, self.error = "error", str(e)
-            raise
+                if not self.cancelling or self.proc is not None:
+                    self.state, self.error = "error", str(e)
+                    raise
+                # Cancellation won the race before Popen. There is no reader
+                # thread to notify the queue when preparation has unwound.
+                self.cancelling, self._finish_notified = False, True
+            if self.on_finish:
+                self.on_finish()
 
     def _launch(self, item: dict, prefs: dict, kind: str) -> None:
         source = item.get("commentary", "")
@@ -1151,6 +1196,8 @@ class Job:
         # damaged or made for another selection stops here and asks for a new confirmation.
         confirmed = _confirmed_captions(item["commentary_captions"], item) if "commentary_captions" in item else None
         checks = recording_storage(prefs, item)
+        if self.cancelling:
+            raise RuntimeError("Cancelled during recording preparation.")
         if any(row['state'] == 'error' for row in checks):
             raise RuntimeError('Output/work folder is not writable, is not a directory, or has less than 512 MB free. Check Recording & saving.')
         videos = videos_folder(prefs, item)
@@ -1193,18 +1240,47 @@ class Job:
             args.append("--placeholder")
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
-        self.proc = subprocess.Popen(cli_command(*args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     text=True, encoding="utf-8", errors="replace", env=env,
-                                     creationflags=flags)
-        threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+        command = cli_command(*args)
+        with self.lock:
+            # A concurrent cancel must either prevent spawning or see the child.
+            if self.cancelling:
+                raise RuntimeError("Cancelled during recording preparation.")
+            proc = self.proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                                text=True, encoding="utf-8", errors="replace", env=env,
+                                                creationflags=flags)
+        try:
+            threading.Thread(target=self._read, args=(proc,), daemon=True).start()
+        except (RuntimeError, OSError) as exc:
+            # The child already exists. Reap it here if no reader took ownership.
+            self._read(proc, failure=exc)
 
-    def _read(self, proc=None) -> None:
+    def _read(self, proc=None, *, failure=None) -> None:
         proc = self.proc if proc is None else proc
         assert proc and proc.stdout
-        for raw in proc.stdout:
-            line = raw.rstrip()
-            if line:
-                self._take(line, proc)
+        if failure is None:
+            try:
+                for raw in proc.stdout:
+                    line = raw.rstrip()
+                    if line:
+                        self._take(line, proc)
+            except (OSError, ValueError, RecursionError, OverflowError) as exc:
+                failure = exc
+        if failure is not None:
+            with self.lock:
+                if self.proc is not proc or self._finish_notified:
+                    return
+                cleanup = self.state == "running" and not self.cancelling
+                if cleanup:
+                    self.cancelling = True
+                    self.state, self.result = "error", ""
+                    self.error = f"无法读取录制进度 / Recording monitor failed ({type(failure).__name__})."
+            if cleanup:
+                try:
+                    if proc.poll() is None:
+                        self._cancel_process(proc)
+                finally:
+                    with self.lock:
+                        self.cancelling = False
         code = proc.wait()
         with self.lock:
             if self.proc is not proc:
@@ -1282,19 +1358,24 @@ class Job:
             elif line.startswith("Error: "):
                 self.error = line[7:].strip()
 
-    def cancel(self) -> None:
+    def cancel(self, *, expected: tuple | None = None) -> bool:
         with self.lock:
-            if self.state != "running" or not self.proc or self.cancelling:
-                return
+            if expected is not None and expected != (self.item, self.state, self.started, (self.title or self.player or "")[:80]):
+                return False
+            if self.state != "running" or self.cancelling:
+                return False
             proc = self.proc
             self.cancelling = True
             self.state = "cancelled"
+            if proc is None:
+                return True  # start() finishes the cancellation without touching CS2
         try:
             self._cancel_process(proc)
         finally:
             with self.lock:
                 self.cancelling = False
             self._notify_finished(proc)
+        return True
 
     def _cancel_process(self, proc) -> None:
         from .. import hlae, settings_guard
@@ -1355,10 +1436,9 @@ class Queue:
         self.lock = threading.Lock()
         self.store = store
         self.checker = checker
-        self.items, self.save_error = queue_store.load(store)
+        self.items, self.save_error, self.next_id = queue_store.load_with_next_id(store)
         # An unreadable snapshot stays where it is until something has to be saved.
         self.unreadable = bool(self.save_error) and store is not None and Path(store).exists()
-        self.next_id = max((i['id'] for i in self.items), default=0) + 1
         self.recovered = any(i['state']=='queued' for i in self.items)
         self.paused = self.recovered
         job.on_finish = self._finished
@@ -1386,10 +1466,10 @@ class Queue:
                     "recovered": self.recovered, "save_error": self.save_error}
 
     def add(self, path: str, steamid: str, name: str, rounds: list[int], map_pretty: str, *, trial=False,
-            hold=False, continuous_match=True) -> dict:
+            hold=False, continuous_match=True, require_saved=False) -> dict:
         return self._add({"kind": "match", "continuous_match": not rounds and continuous_match is True,
                           "path": path, "steamid": steamid, "name": name, "rounds": rounds,
-                          "map": map_pretty, "trial": trial is True}, hold=hold)
+                          "map": map_pretty, "trial": trial is True}, hold=hold, require_saved=require_saved)
 
     def add_matches(self, matches: list[dict], batch_id: str) -> None:
         if not isinstance(batch_id, str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", batch_id):
@@ -1421,11 +1501,14 @@ class Queue:
 
     def add_reel(self, title: str, items: list[dict], summary: str = "", fx: dict | None = None, *, trial=False,
                  hold=False, reviewed=False, commentary: str = "", commentary_subtitles: str = "auto",
-                 commentary_style: dict | None = None, commentary_captions: dict | None = None) -> dict:
+                 commentary_style: dict | None = None, commentary_captions: dict | None = None,
+                 require_saved=False) -> dict:
         """A highlight reel: items are {demo, steamid, round} in the order they appear;
         ``fx`` the effects chosen for it (see effects.py). ``commentary_captions`` names the
         captions the user proofread for exactly this selection: {"sha256": ...}."""
         from .. import effects
+        if not isinstance(title, str) or not isinstance(summary, str):
+            raise ValueError("Invalid reel title or summary.")
         reel = _reel_rows(items, commentary, reviewed=reviewed and not trial and not commentary)
         sources = {row["demo"] for row in reel}
         if len(sources) > MATCH_SELECTION_LIMIT:
@@ -1457,8 +1540,8 @@ class Queue:
         if reel[0]["mode"] in ("utility", "execute"):
             task["utility_language"] = "en" if self.prefs.get("lang") == "en" else "zh"
             switch = reel[0]["mode"] + "_keyboard"
-            return self._add(task, hold=hold, saved_settings={switch: True, **self.prefs})
-        return self._add(task, hold=hold)
+            return self._add(task, hold=hold, saved_settings={switch: True, **self.prefs}, require_saved=require_saved)
+        return self._add(task, hold=hold, require_saved=require_saved)
 
     def record_trial_selection(self, item_id: int) -> dict:
         """Queue the original selection and the exact options used for its trial."""
@@ -1472,15 +1555,18 @@ class Queue:
             saved = deepcopy(source.get("settings") or {})
         return self._add(fields, saved_settings=saved)
 
-    def _add(self, fields: dict, *, saved_settings=None, hold=False) -> dict:
-        return self._add_many([fields], saved_settings=saved_settings, hold=hold)[0]
+    def _add(self, fields: dict, *, saved_settings=None, hold=False, require_saved=False) -> dict:
+        return self._add_many([fields], saved_settings=saved_settings, hold=hold, require_saved=require_saved)[0]
 
-    def _add_many(self, rows: list[dict], *, batch_id=None, saved_settings=None, hold=False) -> list[dict]:
+    def _add_many(self, rows: list[dict], *, batch_id=None, saved_settings=None, hold=False,
+                  require_saved=False) -> list[dict]:
         """``hold``: work an AI assistant added waits for an explicit start when nothing is
         recording, so the game is never launched by adding alone; behind a running
         recording it takes its turn as usual."""
-        from ..queue_store import MAX_ITEMS, settings
+        from ..queue_store import MAX_ITEMS, settings, validate_selection
         with self.lock:
+            for row in rows:
+                validate_selection(row)
             if batch_id:
                 previous = [i for i in self.items if i.get("batch_id") == batch_id]
                 if previous:
@@ -1489,8 +1575,8 @@ class Queue:
                     if changed:
                         raise ValueError("This batch ID already belongs to another selection.")
                     return previous
-                if len(self.items) + len(rows) > MAX_ITEMS:
-                    raise ValueError("The recording queue is full.")
+            if len(self.items) + len(rows) > MAX_ITEMS:
+                raise ValueError("录制队列已满，请先清理已完成任务。 The recording queue is full.")
             options = settings(self.prefs if saved_settings is None else saved_settings)
             items = [{"id": self.next_id + n, **fields, "state": "queued", "result": "", "highlights": "",
                       "cover": "", "description": "", "title": "", "error": "", "settings": options}
@@ -1502,10 +1588,10 @@ class Queue:
                 if not (getattr(self.job, "busy", self.job.state == "running")
                         or any(i["state"] == "running" for i in self.items)):
                     self.paused = True
-            elif not self.recovered:
-                self.paused = False
+            # Adding another task (including a newly downloaded replay) is
+            # never a request to resume a manually paused or held queue.
             self._save()
-            if batch_id and self.save_error:
+            if (batch_id or require_saved) and self.save_error:
                 del self.items[-len(items):]
                 self.next_id -= len(items)
                 self.paused = was_paused
@@ -1513,15 +1599,29 @@ class Queue:
         self._start_next()
         return items
 
-    def _start_next(self) -> None:
+    def _start_next(self, *, resume=False, expected: tuple | None = None) -> bool:
+        # This includes the interval between selecting the next item, saving
+        # the running state and entering Job.start, before job.busy is true.
+        with recording_start(self.job) as allowed:
+            return self._dispatch(allowed, resume, expected)
+
+    def _dispatch(self, allowed: bool, resume: bool, expected: tuple | None) -> bool:
         with self.lock:
+            if expected is not None and expected != tuple(i["id"] for i in self.items if i["state"] == "queued"):
+                return False
+            if not allowed:
+                self.paused = True
+                return False
+            if resume:
+                self.paused = self.recovered = False
+                self._save()
             if (self.paused or (self.checker is not None and self.checker.busy)
                     or getattr(self.job, "busy", self.job.state == "running")
                     or any(i["state"] == "running" for i in self.items)):
-                return
+                return resume
             item = next((i for i in self.items if i["state"] == "queued"), None)
             if item is None:
-                return
+                return False
             item["state"] = "running"
             from ..recordings import signature
             from ..queue_store import settings
@@ -1551,6 +1651,8 @@ class Queue:
                 item["state"], item["error"] = "error", str(e)
                 self.paused = True
                 self._save()
+            return False
+        return True
 
     def _finished(self) -> None:
         snap = self.job.snapshot()
@@ -1593,28 +1695,33 @@ class Queue:
             self.paused = True
             self._save()
 
-    def resume(self) -> None:
-        with self.lock:
-            self.paused = False
-            self.recovered = False
-            self._save()
-        self._start_next()
+    def resume(self, *, expected: tuple | None = None) -> bool:
+        return self._start_next(resume=True, expected=expected)
 
     def retry(self, item_id: int) -> None:
         with self.lock:
             for i in self.items:
                 if i["id"] == item_id and i["state"] in ("error", "cancelled"):
                     i["state"], i["error"] = "queued", ""
-            self.paused = False
-            self.recovered = False
+                    break
+            else:
+                return  # A stale retry must not start unrelated or recovered work.
+            if not any(other is not i and other["state"] == "queued" for other in self.items):
+                self.paused = self.recovered = False
             self._save()
         self._start_next()
 
-    def remove(self, item_id: int) -> None:
+    def remove(self, item_id: int, *, expected: tuple | None = None) -> bool:
         with self.lock:
-            self.items = [i for i in self.items if i["id"] != item_id or i["state"] == "running"]
+            item = next((i for i in self.items if i["id"] == item_id), None)
+            if item is None or item["state"] == "running":
+                return False
+            if expected is not None and expected != (item_id, item["state"], str(item.get("name") or "")[:80]):
+                return False
+            self.items.remove(item)
             self._save()
             self._sweep_captions()
+            return True
 
     def clear_finished(self) -> None:
         with self.lock:
@@ -1797,14 +1904,14 @@ class App:
             except Exception as e:
                 print(f"Sorting the videos by player failed: {e}", flush=True)
             save_prefs(self.prefs)
-        self.job = Job()
+        self.updater = Updater(__version__, busy=self._update_waits_for, quit_app=lambda: self.quit())
+        self.job = Job(updater=self.updater)
         from ..video_quality import Manager
         self.checker = Manager(app_dir(), on_idle=lambda: self.queue._start_next())
         self.queue = Queue(self.job, self.prefs, store=app_dir() / 'queue.json', checker=self.checker)
         self.setup = Setup()
         self.update: dict | None = None
         self.quit = lambda: None            # set by main() once the server exists
-        self.updater = Updater(__version__, busy=self._update_waits_for, quit_app=lambda: self.quit())
         from ..agent.bridge import Bridge
         self.agent = Bridge(self.prefs, app_dir(), command=cli_command)     # AI assistants (MCP), off by default
         from ..assistant.engine import Assistant
@@ -1841,14 +1948,18 @@ class App:
         self.update = st["info"] if st["state"] == "available" else None
 
     def _update_waits_for(self) -> str:
-        """What an update has to wait for, said in its sheet: "recording", "checking" (a
-        finished video) or "reading" (a demo, also one the page has just asked about), or ""."""
+        """Name the work an update would interrupt, without checking the updater itself."""
         if self.job.busy:
             return "recording"
         if getattr(self, 'checker', None) is not None and self.checker.busy:
             return "checking"
         if getattr(self, 'inspecting', 0) > 0:
             return "reading"
+        if getattr(getattr(self, "setup", None), "installing", ""):
+            return "setup"
+        from ..lyric_video import JOBS
+        if JOBS.busy():
+            return "lyrics"
         return ""
 
     def busy(self) -> bool:
@@ -1873,6 +1984,82 @@ class App:
                 return ""
             return "window closed" if now - self.last_seen > 10 else ""
         return "no window for 3 minutes" if now - self.last_seen > 180 else ""
+
+
+def _preference_changes(b: dict) -> dict:
+    """Validate the entire request before any of it becomes visible to the app."""
+    if not isinstance(b, dict):
+        raise ValueError("Invalid preferences.")
+    changes = keyboard_options(b)
+    if "close_to_tray" in b and type(b["close_to_tray"]) is not bool:
+        raise ValueError("Invalid close-to-tray setting.")
+    if "mode_order" in b:
+        modes = b["mode_order"]
+        if modes != [] and (not isinstance(modes, list) or len(modes) != len(SIDEBAR_MODES)
+                            or not all(key in modes for key in SIDEBAR_MODES)):
+            raise ValueError("Invalid sidebar order.")
+        changes["mode_order"] = sidebar_order(modes)
+    if "demo_order" in b:
+        order = b["demo_order"]
+        if not isinstance(order, list) or not all(isinstance(path, str) and path for path in order):
+            raise ValueError("Invalid match order.")
+        changes["demo_order"] = list(dict.fromkeys(order))
+    for key in (*MUSIC_SWITCHES, *AGENT_SWITCHES, "intro", "upload", "by_player", "player_look",
+                "close_to_tray", "check_video", "commentary_review"):
+        if type(b.get(key)) is bool:
+            changes[key] = b[key]
+    if b.get("lang") in ("", "en", "zh"):
+        changes["lang"] = b["lang"]
+    if isinstance(b.get("music_library"), list):
+        changes["music_library"] = music_entries(b["music_library"])
+    if type(b.get("agent_http_port")) is int and 1024 <= b["agent_http_port"] <= 65535:
+        changes["agent_http_port"] = b["agent_http_port"]
+    if b.get("own_fit") in ("stretch", "pad"):
+        changes["own_fit"] = b["own_fit"]
+    if b.get("notes_seen") is True:
+        changes["notes_seen"] = True
+    changes["record_res"] = "1080"
+    if type(b.get("record_fps")) is int and b["record_fps"] in FRAME_RATES:
+        changes["record_fps"] = b["record_fps"]
+    update_appearance(changes, b)
+    if "reel_fx" in b or "fx_presets" in b:
+        from .. import effects
+        if "reel_fx" in b:
+            changes["reel_fx"] = effects.normalize(b["reel_fx"])
+        if isinstance(b.get("fx_presets"), list):
+            changes["fx_presets"] = [{"name": str(x.get("name") or "")[:40],
+                                      "fx": effects.normalize(x.get("fx")),
+                                      "source": str(x.get("source") or "")[:200]}
+                                     for x in b["fx_presets"][:30]
+                                     if isinstance(x, dict) and str(x.get("name") or "").strip()]
+    return changes
+
+
+def _save_controls(app, changes: dict) -> dict:
+    from .prefs import _PREFS_WRITE_LOCK
+    agent = getattr(app, "agent", None)
+    with _PREFS_WRITE_LOCK:
+        agent_changed = any(k in changes and app.prefs.get(k) != changes[k]
+                            for k in (*AGENT_SWITCHES, "agent_http_port"))
+        pending = {**app.prefs, **changes}
+        pending.pop("upload_4k", None)
+        try:
+            save_prefs(pending)
+        except OSError:
+            # Never enable access on a failed write. Explicit revocations stay
+            # effective for this session even if they cannot be saved to disk.
+            disabled = {k: False for k in AGENT_SWITCHES if changes.get(k) is False}
+            if disabled:
+                app.prefs.update(disabled)
+                if agent is not None:
+                    agent.sync()
+            raise
+        app.prefs.update(changes)
+        app.prefs.pop("upload_4k", None)
+        response = dict(app.prefs)
+    if agent_changed and agent is not None:
+        agent.sync()
+    return response
 
 
 def make_handler(app: App):
@@ -2015,8 +2202,9 @@ def make_handler(app: App):
 
         def _same_origin(self) -> bool:
             origin = self.headers.get("Origin")
+            token = self.headers.get("X-Povforge-Token", "")
             return (self._valid_host() and (origin is None or origin == f"http://{self.headers.get('Host')}")
-                    and secrets.compare_digest(self.headers.get("X-Povforge-Token", ""), self.csrf_token))
+                    and token.isascii() and secrets.compare_digest(token, self.csrf_token))
 
         def do_GET(self) -> None:
             if not self._valid_host():
@@ -2139,7 +2327,7 @@ def make_handler(app: App):
             raw = self.rfile.read(size) if size else b""
             auth = self.headers.get("Authorization", "")
             if not (bridge is not None and bridge.enabled() and self._valid_host() and self.headers.get("Origin") is None
-                    and auth.startswith("Bearer ") and secrets.compare_digest(auth[7:].strip(), bridge.token)):
+                    and auth.isascii() and auth.startswith("Bearer ") and secrets.compare_digest(auth[7:].strip(), bridge.token)):
                 return self._json({"error": "PovForge 没有允许 AI 助手控制，或令牌不对。请在设置里打开「允许 AI 助手控制」。"
                                             " / AI assistants are not allowed, or the token is wrong: turn on"
                                             " \"Allow AI assistants\" in PovForge's settings."}, 403)
@@ -2147,7 +2335,7 @@ def make_handler(app: App):
             name = urlparse(self.path).path[len("/agent/v1/"):]
             try:
                 body = json.loads(raw or b"{}")
-            except ValueError:
+            except (ValueError, RecursionError):
                 return self._json({"error": "The request body is not JSON."}, 400)
             try:
                 return self._json(service.call(app, name, body, library=self._demo_library))
@@ -2156,10 +2344,10 @@ def make_handler(app: App):
             except KeyError:
                 return self._json({"error": f"Unknown agent call: {name}"}, 404)
             except (ValueError, OSError) as e:
-                return self._json({"error": str(e)}, 400)
+                return self._json({"error": f"请求未完成 / Request failed ({type(e).__name__})."}, 400)
             except Exception as e:      # an answer, not a dropped connection the assistant would retry
-                print(f"Agent call {name} failed: {e!r}", flush=True)
-                return self._json({"error": f"PovForge 出错了 / PovForge failed: {e}"}, 500)
+                print(f"Agent request failed: {type(e).__name__}", flush=True)
+                return self._json({"error": "PovForge 出错了 / PovForge failed."}, 500)
 
         def _assistant(self, path: str, b) -> None:
             """/api/assistant/...: the chat inside PovForge (povforge.assistant). An API key comes in
@@ -2283,31 +2471,42 @@ def make_handler(app: App):
                             return self._json({'error':'The sample is unavailable.'},400)
                         item = {**source, 'trial':False}
                         preflight_prefs = {**app.prefs, **source.get('settings', {})}
-                    status = dict(app.setup.status())
-                    # These conditions belong to the app's current recording;
-                    # queued work begins after its normal cleanup finishes.
-                    if getattr(getattr(app, 'job', None), 'busy', False):
-                        status.update(cs2_running=False, settings_pending=False)
-                    checks = recording_storage(preflight_prefs, item) + environment(status)
+                    with recording_start(app) as allowed:
+                        if not allowed:
+                            return self._json({"error": "正在安装更新。 An update is being installed."}, 409)
+                        status = dict(app.setup.status())
+                        # These conditions belong to the app's current recording;
+                        # queued work begins after its normal cleanup finishes.
+                        if getattr(getattr(app, 'job', None), 'busy', False):
+                            status.update(cs2_running=False, settings_pending=False)
+                        checks = recording_storage(preflight_prefs, item) + environment(status)
                     return self._json({'checks':checks,'ok':not any(r['state']=='error' for r in checks)})
                 if url.path.startswith('/api/profiles/'):
                     from .. import record_profiles
-                    import copy
-                    updated = copy.deepcopy(app.prefs)
+                    from .prefs import _PREFS_WRITE_LOCK
+                    if url.path not in ("/api/profiles/save", "/api/profiles/apply", "/api/profiles/remove"):
+                        return self._json({'error':'Unknown profile action.'}, 404)
+                    if not isinstance(b, dict):
+                        return self._json({'error':'Invalid profile request.'}, 400)
                     try:
                         selected = None
-                        if url.path == '/api/profiles/save':
-                            record_profiles.save(updated,b.get('name'),b.get('mode'),b.get('weapons',[]),
-                                                 b.get('traits',[]))
-                        elif url.path == '/api/profiles/apply':
-                            selected = record_profiles.apply(updated,b.get('name'))
-                        elif url.path == '/api/profiles/remove':
-                            record_profiles.remove(updated,b.get('name'))
-                        else:
-                            return self._json({'error':'Unknown profile action.'},404)
+                        # Only publish fields owned by the profile. A second
+                        # window may have revoked access while this was open.
+                        with _PREFS_WRITE_LOCK:
+                            draft = dict(app.prefs)
+                            if url.path == '/api/profiles/apply':
+                                selected = record_profiles.apply(draft, b.get('name'))
+                                changes = selected["options"]
+                            else:
+                                if url.path == '/api/profiles/save':
+                                    record_profiles.save(draft, b.get('name'), b.get('mode'),
+                                                         b.get('weapons', []), b.get('traits', []))
+                                else:
+                                    record_profiles.remove(draft, b.get('name'))
+                                changes = {"record_profiles": draft["record_profiles"]}
+                            updated = _save_controls(app, changes)
                     except (ValueError, TypeError) as e:
                         return self._json({'error':str(e)},400)
-                    save_prefs(updated);app.prefs.update(updated)
                     return self._json({'prefs':updated,'profile':selected} if selected else updated)
                 if url.path == '/api/diagnostics/export':
                     from .. import diagnostics
@@ -2535,91 +2734,11 @@ def make_handler(app: App):
                     save_prefs(app.prefs)
                     return self._json(app.prefs)
                 if url.path == "/api/prefs":
-                    if not isinstance(b, dict):
-                        return self._json({"error": "Invalid preferences."}, 400)
                     try:
-                        keys = keyboard_options(b)
-                    except ValueError as e:
-                        return self._json({"error": str(e)}, 400)
-                    if "close_to_tray" in b and type(b["close_to_tray"]) is not bool:
-                        return self._json({"error": "Invalid close-to-tray setting."}, 400)
-                    if "mode_order" in b:
-                        modes = b["mode_order"]
-                        if modes != [] and (not isinstance(modes, list) or len(modes) != len(SIDEBAR_MODES)
-                                            or not all(key in modes for key in SIDEBAR_MODES)):
-                            return self._json({"error": "Invalid sidebar order."}, 400)
-                    if "demo_order" in b:
-                        order = b["demo_order"]
-                        if not isinstance(order, list) or not all(isinstance(path, str) and path for path in order):
-                            return self._json({"error": "Invalid match order."}, 400)
-                        app.prefs["demo_order"] = list(dict.fromkeys(order))
-                    for k in ("intro", "lang", "upload"):
-                        if k in b:
-                            app.prefs[k] = b[k]
-                    if isinstance(b.get("music_library"), list):
-                        app.prefs["music_library"] = music_entries(b["music_library"])
-                    for k in MUSIC_SWITCHES:
-                        if type(b.get(k)) is bool:
-                            app.prefs[k] = b[k]
-                    agent_changed = False
-                    for k in AGENT_SWITCHES:
-                        if type(b.get(k)) is bool:
-                            agent_changed |= app.prefs.get(k) != b[k]
-                            app.prefs[k] = b[k]
-                    if type(b.get("agent_http_port")) is int and 1024 <= b["agent_http_port"] <= 65535:
-                        agent_changed |= app.prefs.get("agent_http_port") != b["agent_http_port"]
-                        app.prefs["agent_http_port"] = b["agent_http_port"]
-                    if "by_player" in b:
-                        app.prefs["by_player"] = bool(b["by_player"])
-                    if type(b.get("player_look")) is bool:
-                        app.prefs["player_look"] = b["player_look"]
-                    if b.get("own_fit") in ("stretch", "pad"):
-                        app.prefs["own_fit"] = b["own_fit"]
-                    if b.get("notes_seen") is True:       # can be acknowledged, not un-read
-                        app.prefs["notes_seen"] = True
-                    if type(b.get('check_video')) is bool:
-                        app.prefs['check_video'] = b['check_video']
-                    if type(b.get("commentary_review")) is bool:
-                        app.prefs["commentary_review"] = b["commentary_review"]
-                    app.prefs["record_res"] = "1080"
-                    if type(b.get("record_fps")) is int and b["record_fps"] in FRAME_RATES:
-                        app.prefs["record_fps"] = b["record_fps"]
-                    app.prefs.pop("upload_4k", None)
-                    update_appearance(app.prefs, b)
-                    if "reel_fx" in b:
-                        from .. import effects
-                        app.prefs["reel_fx"] = effects.normalize(b["reel_fx"])
-                    if isinstance(b.get("fx_presets"), list):
-                        from .. import effects
-                        app.prefs["fx_presets"] = [{"name": str(x.get("name") or "")[:40],
-                                                    "fx": effects.normalize(x.get("fx")),
-                                                    "source": str(x.get("source") or "")[:200]}
-                                                   for x in b["fx_presets"][:30]
-                                                   if isinstance(x, dict) and str(x.get("name") or "").strip()]
-                    if "mode_order" in b:
-                        previous_modes = app.prefs.get("mode_order", [])
-                        app.prefs["mode_order"] = sidebar_order(modes)
-                    if "close_to_tray" in b:
-                        previous_tray = app.prefs.get("close_to_tray", True)
-                        app.prefs["close_to_tray"] = b["close_to_tray"]
-                    previous_keys = {key: app.prefs.get(key) for key in keys}
-                    app.prefs.update(keys)
-                    try:
-                        save_prefs(app.prefs)
-                    except OSError:
-                        for key, previous in previous_keys.items():
-                            if previous is None:
-                                app.prefs.pop(key, None)
-                            else:
-                                app.prefs[key] = previous
-                        if "mode_order" in b:
-                            app.prefs["mode_order"] = previous_modes
-                        if "close_to_tray" in b:
-                            app.prefs["close_to_tray"] = previous_tray
-                        raise
-                    if agent_changed and getattr(app, "agent", None) is not None:
-                        app.agent.sync()
-                    return self._json(app.prefs)
+                        changes = _preference_changes(b)
+                    except (TypeError, ValueError) as exc:
+                        return self._json({"error": str(exc)}, 400)
+                    return self._json(_save_controls(app, changes))
                 if url.path == "/api/assistant" or url.path.startswith("/api/assistant/"):
                     return self._assistant(url.path, b)
                 if url.path in ("/api/agent", "/api/agent/renew"):
@@ -2640,15 +2759,21 @@ def make_handler(app: App):
                         return self._json({"error": str(e)}, 400)
                     return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
                 if url.path in ("/api/run", "/api/queue/add"):
-                    app.queue.add(b["path"], b["steamid"], b.get("name", ""),
-                                  [int(r) for r in b.get("rounds") or []], b.get("map", ""),
-                                  trial=b.get('trial') is True, continuous_match=b.get("continuous_match", True) is True)
+                    if (not isinstance(b, dict) or type(b.get("trial", False)) is not bool or
+                            type(b.get("continuous_match", True)) is not bool):
+                        return self._json({"error": "Invalid recording selection."}, 400)
+                    try:
+                        app.queue.add(b.get("path"), b.get("steamid"), b.get("name", ""),
+                                      b.get("rounds", []), b.get("map", ""),
+                                      trial=b.get("trial", False), continuous_match=b.get("continuous_match", True))
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
                     return self._json({**app.job.snapshot(), "queue": app.queue.snapshot()})
                 if url.path == "/api/queue/add-reel":
                     if not isinstance(b, dict) or not isinstance(b.get("commentary", ""), str):
                         return self._json({"error": "Invalid reel or commentary source."}, 400)
                     source = b.get("commentary", "").strip()
-                    if source and type(b.get("trial", False)) is not bool:
+                    if type(b.get("trial", False)) is not bool:
                         return self._json({"error": "Invalid trial flag."}, 400)
                     if source and not source.lower().startswith("https://") and source not in commentary_files:
                         return self._json({"error": "请用文件选择框选择赛事录像。 "

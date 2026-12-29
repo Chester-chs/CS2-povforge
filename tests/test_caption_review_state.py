@@ -213,6 +213,100 @@ assert.equal(app.captionOf(1).text,'zzz');
 """)
 
 
+def test_find_and_continuous_playback_preview_the_active_line():
+    exercise(r"""
+const review=open(), seg=app.captionSeg(), previews=[];
+seg.captions.push({id:2,start:1,end:2,text:'second'});
+app.captionQueuePreview=()=>previews.push(app.captionOf(review.active).text);
+app.captionShowMatch({id:2,key:seg.key,at:0},false);
+assert.deepEqual(previews,['second']);
+app.post=async()=>({src:'/api/commentary/media/first',duration:3,peaks:[]});
+await app.captionAttachAudio();
+Object.assign(review,{playing:true,follow:true});
+audio.currentTime=.2;
+app.captionProgressed(audio);
+assert.deepEqual(previews,['second','old']);
+app.captionProgressed(audio);
+assert.equal(previews.length,2);
+""")
+
+
+@pytest.mark.parametrize("first_reply", ["old", "new"])
+@pytest.mark.parametrize("same", [True, False])
+def test_a_closed_review_cannot_cancel_the_same_job_on_reopening(first_reply, same):
+    exercise(f"const firstReply='{first_reply}', same={'true' if same else 'false'};" + r"""
+const first=deferred(), second=deferred(), status=deferred(), cancelled=[];
+let call=0;
+request=async()=>{
+  const started=call++ ? second : first;
+  return {ok:true,json:()=>started.promise};
+};
+app.post=async(url,body)=>url.endsWith('/cancel')?cancelled.push(body.job):status.promise;
+Object.assign(open(),{body:{items:[1]},draft:null});
+const before=app.captionPrepare();
+app.captionCancelPrepare();
+const reopened=open();
+Object.assign(reopened,{body:{items:same?[1]:[2]},draft:null});
+const after=app.captionPrepare();
+if(firstReply==='new') {
+  second.resolve({job:same?'one':'two'});
+  await new Promise(done=>setImmediate(done));
+}
+first.resolve({job:'one'});
+await before;
+assert.deepEqual(cancelled,same?[]:['one']);
+second.resolve({job:same?'one':'two'});
+status.resolve({state:'done',draft:draft('ready')});
+await after;
+assert.equal(reopened.phase,'editing');
+assert.equal(app.captionOf(1).text,'ready');
+""")
+
+
+@pytest.mark.parametrize("waiting_for", ["grant", "play"])
+def test_pausing_cancels_playback_even_when_the_player_has_not_started(waiting_for):
+    exercise(f"const waitingFor = '{waiting_for}';" + r"""
+const review=open(), grant=deferred(), play=deferred(), begun=deferred();
+let calls=0;
+app.post=()=>grant.promise;
+app.captionWatch=()=>{};
+audio.play=()=>{calls++; begun.resolve(); return play.promise};
+const started=app.captionPlay(app.captionOf(1));
+if (waitingFor==='grant') app.captionPause();
+grant.resolve({src:'/api/commentary/media/first',duration:3,peaks:[]});
+if (waitingFor==='play') { await begun.promise; app.captionPause(); }
+play.resolve();
+await started;
+assert.equal(calls,waitingFor==='play'?1:0);
+assert.equal(review.playing,false);
+assert.equal(review.single,null);
+""")
+
+
+@pytest.mark.parametrize("question", ["redo", "restore", "confirm"])
+def test_a_pending_confirmation_cannot_overwrite_or_submit_later_edits(question):
+    exercise(f"const question = '{question}';" + r"""
+const review=open();
+let calls=0;
+app.captionAgain=()=>calls++;
+app.captionRequest=()=>null;
+edit('corrected');
+if (question==='redo') app.captionRedoAsk();
+if (question==='restore') app.captionRestoreAsk();
+if (question==='confirm') { app.captionAdd(); await app.captionConfirm(); }
+assert.equal(review.ask.type,question);
+edit('later edit');
+assert.equal(review.ask,null);
+// A queued click on the old confirmation must be harmless.
+if (question==='redo') app.captionRedoNow();
+if (question==='restore') app.captionRestore(true);
+if (question==='confirm') await app.captionConfirm(true);
+assert.equal(review.ask,null);
+assert.equal(calls,0);
+assert.equal(app.captionOf(1).text,'later edit');
+""")
+
+
 @pytest.mark.parametrize("change", ["reopen", "reload", "refresh"])
 def test_a_late_audio_reply_cannot_replace_a_new_grant_with_the_same_piece_key(change):
     exercise(f"const change = '{change}';" + r"""

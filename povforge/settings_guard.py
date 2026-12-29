@@ -226,9 +226,9 @@ def owned_by(pid: int) -> bool:
     if type(pid) is not int or pid <= 0:
         return False
     try:
-        data = json.loads(_manifest().read_text(encoding="utf-8"))
+        data = _read_manifest()
         return type(data.get("owner_pid")) is int and data["owner_pid"] == pid
-    except (OSError, ValueError, TypeError, AttributeError):
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
         return False
 
 
@@ -310,7 +310,7 @@ def _read_manifest() -> dict:
             and re.fullmatch(r"[a-f0-9]{64}", str(s[1])) for s in swaps.values()
         ):
             raise ValueError("invalid interrupted settings replacement")
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         raise RuntimeError(
             f"The list of your backed-up CS2 settings can't be read ({_manifest()}: {e}). "
             f"No game file was changed and nothing was deleted; the copies are still in {guard_dir() / 'files'}. "

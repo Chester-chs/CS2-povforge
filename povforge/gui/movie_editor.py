@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 import io
 import math
-import os
 from pathlib import Path
 import secrets
 import tempfile
@@ -16,6 +15,7 @@ from PIL import Image, ImageOps
 
 from .. import recordings, video_index
 from ..compose import free_name, safe_filename
+from ..fsutil import publish_new
 
 
 IMAGE_LIMIT = 24 * 1024 * 1024
@@ -24,7 +24,7 @@ AUDIO_TYPES = {'.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.mp4',
 
 
 def number(value, name, low, high):
-    if type(value) not in (float, int) or not math.isfinite(value) or not low <= value <= high:
+    if type(value) not in (float, int) or not low <= value <= high:
         raise ValueError(f'{name} must be between {low:g} and {high:g}.')
     return float(value)
 
@@ -202,15 +202,17 @@ class MovieEditor:
         with self.lock:
             self._expire()
             if sid is None:
-                return any(not s.closed for s in self.sessions.values())
+                return bool(self.sessions)  # A closing render still owns its scratch files.
             return sid in self.sessions and not self.sessions[sid].closed
 
     def audio_path(self, sid, key) -> Path:
         """The file of a song in an open edit, for the lyrics sheet's recognition."""
         with self.lock:
+            self._expire()
             session = self.sessions.get(sid)
             if session is None or session.closed:
                 raise ValueError('The edit is closed.')
+            session.last_used = time.monotonic()
             return Path(self._asset(session, key, 'audio'))
 
     @staticmethod
@@ -298,8 +300,7 @@ class MovieEditor:
             movie_edit.render(source, target, s.scratch, s.ffmpeg, **sound, preview_at=at)
             return
         fps = s.info['fps']
-        shift_frames = sum(round(number(c['delta'], 'Cut adjustment', -1e7, 1e7) * fps) for c in changes)
-        frames = round(s.info['duration'] * fps) + shift_frames
+        frames = cut_review.edited_frames(source, s.work, s.ffmpeg, changes)
         intro = movie_edit.intro_length(sound['intro_seconds'], fps)
         first = max(0, math.floor((at - 2 - intro) * fps))
         last = min(frames, math.ceil((at + 2 - intro) * fps))
@@ -359,10 +360,7 @@ class MovieEditor:
                 while True:
                     dest = free_name(s.video.path.parent, stem)
                     try:
-                        if os.name == 'nt':
-                            staged.rename(dest)
-                        else:
-                            os.link(staged, dest)
+                        publish_new(staged, dest)
                         break
                     except FileExistsError:
                         continue

@@ -332,6 +332,41 @@ def test_missing_view_angles_keep_the_throw_input_but_no_verified_aim(monkeypatc
     assert utility_motion.enrich(data, [_throw()])[0]["motion"]["aim_verified"]
 
 
+@pytest.mark.parametrize("field,lag", [(CMD, 0), ("buttons", 1)])
+def test_parser_supporting_only_one_button_mask_still_reports_a_throw(monkeypatch, field, lag):
+    def parse(fields, *, players, ticks=range(1100, 1201)):
+        if fields != [field]:
+            raise ValueError("unsupported view or button fields")
+        return pd.DataFrame([{"tick": t, "steamid": sid,
+                              field: (B["RIGHTCLICK"] if sid == 11 else B["FORWARD"]) if t < 1193 + lag else 0}
+                             for sid in players for t in ticks])
+
+    data, _ = _match(monkeypatch, _sample)
+    monkeypatch.setattr(demo, "_parser", lambda path: SimpleNamespace(parse_ticks=parse))
+    motion = utility_motion.enrich(data, [_throw()])[0]["motion"]
+    assert motion["known"] and motion["mouse"] == "right"
+    assert motion["release_tick"] == 1193 and not motion["aim_verified"]
+    # Both the ordinary POV and the split-screen entry need the same fallback.
+    keys = demo._load_keys(demo._parser(data.path), "11")
+    assert keys["RIGHTCLICK"].any() and keys.attrs["source"] == field
+    tracks = demo.load_key_window(data.path, ["11", "22"], 1100, 1200)
+    assert tracks["11"]["RIGHTCLICK"].any() and not tracks["11"]["FORWARD"].any()
+    assert tracks["22"]["FORWARD"].any() and not tracks["22"]["RIGHTCLICK"].any()
+
+
+@pytest.mark.parametrize("missing", [None, pd.DataFrame({CMD: [0]})])
+def test_incomplete_button_table_falls_back_to_server_input(monkeypatch, missing):
+    def parse(fields, **kwargs):
+        if fields == ["buttons"]:
+            return pd.DataFrame([{"tick": 1100, "steamid": 11, "buttons": B["FORWARD"]}])
+        return missing
+
+    parser = SimpleNamespace(parse_ticks=parse)
+    monkeypatch.setattr(demo, "_parser", lambda path: parser)
+    assert demo._load_keys(parser, "11").attrs["source"] == "buttons"
+    assert demo.load_key_window("game.dem", ["11"], 1100, 1200)["11"].attrs["source"] == "buttons"
+
+
 def test_avoid_freezing_before_final_adjustment_and_handle_yaw_wrap(monkeypatch):
     def sample(t, sid):
         r = _sample(t, sid, move=1179, jump=1191)

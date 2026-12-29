@@ -3,7 +3,7 @@ function movieEditorState() {
   return {
     editor: null, editBusy: '', editError: '', editResult: null, editTab: 'cuts',
     editIndex: 0, editSequence: false, editPreview: '', editRequest: 0,
-    editWindow: null, editDrag: false, editTimer: null,
+    editWindow: null, editDrag: false, editTimer: null, editPlaybackRequest: 0,
 
     editText(zh, en) { return this.lang === 'zh' ? zh : en; },
     editClock(value) {
@@ -39,6 +39,7 @@ function movieEditorState() {
     },
     closeEditor() {
       ++this.editRequest;
+      ++this.editPlaybackRequest;
       clearTimeout(this.editTimer);
       this.$refs?.editVideo?.pause();
       if (this.editor) this.post('/api/editor/close', {session:this.editor.id}).catch(() => {});
@@ -47,12 +48,14 @@ function movieEditorState() {
     },
     async editAction(busy, action) {
       if (!this.editor || this.editBusy) return;
-      const generation = this.editRequest;
+      const generation = this.editRequest, playback = this.editPlaybackRequest;
+      const current = () => generation === this.editRequest &&
+        (busy !== 'preview' || playback === this.editPlaybackRequest);
       this.editBusy = busy; this.editError = '';
       try {
         const data = await action();
-        if (generation === this.editRequest) return data;
-      } catch (e) { if (generation === this.editRequest) this.editError = e.message; }
+        if (current()) return data;
+      } catch (e) { if (current()) this.editError = e.message; }
       finally { if (generation === this.editRequest) this.editBusy = ''; }
     },
     editChanges() {
@@ -70,13 +73,18 @@ function movieEditorState() {
     },
     editTotal() {
       const e = this.editor;
-      return e ? e.duration + e.cuts.reduce((s, c) => s + c.delta, 0) + (e.image ? Number(e.intro) || 0 : 0) : 0;
+      if (!e) return 0;
+      const fps = Math.min(240, e.fps);
+      const intro = e.image && e.intro > 0 ? Math.max(1, Math.round(e.intro * fps)) / fps : 0;
+      return e.duration + e.cuts.reduce((s, c) => s + c.delta, 0) + intro;
     },
     editChanged() {
       const e = this.editor;
       return e && (e.tracks.length || e.image || e.game || e.gameVolume !== 1 || this.editChanges().length);
     },
     stopReview() {
+      ++this.editPlaybackRequest;
+      clearTimeout(this.editTimer);
       this.editSequence = false; this.editWindow = null;
       this.$refs.editVideo?.pause();
     },
@@ -116,8 +124,10 @@ function movieEditorState() {
         this.editPlayWindow('', Math.max(0, cut.at - 2), Math.min(this.editor.duration, cut.at + 2), chain);
         return;
       }
+      const playback = this.editPlaybackRequest;
       const result = await this.editAction('preview', () => this.post('/api/editor/render',
         {session:this.editor.id, action:'cut-preview', options:{adjustments:changes, at:cut.at}}));
+      if (playback !== this.editPlaybackRequest) return;
       if (result) this.editPlayWindow(result.src, 0, null, chain);
       else this.editSequence = false;
     },
@@ -130,10 +140,12 @@ function movieEditorState() {
       const cut = this.editor.cuts[this.editIndex];
       if (!cut) return;
       this.stopReview(); this.editResult = null;
-      const value = step === 0 ? 0 : cut.delta + step;
       const fps = this.editor.fps;
-      cut.delta = Math.round(Math.min(cut.max_delta, Math.max(this.editCutMin(), value))*fps) / fps;
-      clearTimeout(this.editTimer);
+      // Round the magnitude once. Positive and negative quarter-second
+      // steps must cancel even when the step is a half frame at 30 FPS.
+      const frames = step === 0 ? 0 : Math.round(cut.delta * fps) +
+        Math.sign(step) * Math.max(1, Math.round(Math.abs(step) * fps));
+      cut.delta = Math.min(Math.round(cut.max_delta * fps), Math.max(Math.round(this.editCutMin() * fps), frames)) / fps;
       this.editTimer = setTimeout(() => this.auditionCut(this.editIndex), 150);
     },
     editCutMin() {

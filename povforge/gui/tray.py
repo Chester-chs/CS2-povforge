@@ -107,7 +107,10 @@ class Tray:
     def open_videos(self, *_):
         from .server import open_path
         try:
-            directory = Path(self.app.prefs["output"]).resolve()
+            output = self.app.prefs.get("output")
+            if not isinstance(output, (str, Path)) or not str(output).strip():
+                raise ValueError("No video folder configured.")
+            directory = Path(output).resolve()
             directory.mkdir(parents=True, exist_ok=True)
             open_path(str(directory))
         except (OSError, ValueError, RuntimeError):
@@ -130,7 +133,13 @@ class Tray:
 
     def dispose(self, *_):
         self.available = False
-        for resource in (self.icon, self.menu, self.image):
-            if resource is not None:
-                resource.Dispose()
+        resources = self.icon, self.menu, self.image
         self.icon = self.menu = self.image = None
+        for resource in resources:
+            if resource is not None:
+                try:
+                    resource.Dispose()
+                except Exception:
+                    # The shell can already be gone during logoff. A failed
+                    # cleanup must not trigger the browser startup fallback.
+                    continue

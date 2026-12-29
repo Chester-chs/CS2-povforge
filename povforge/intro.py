@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from .compose import AUDIO_RATE, ComposeSettings, encode_args
 from .demo import TeamStats
+from .media import LOCAL_INPUT
 from .overlay import font, shadow_text
 
 WHITE = (245, 246, 248, 255)
@@ -145,14 +147,20 @@ def make_intro(info: IntroInfo, out: Path, size: tuple[int, int], fps: float, se
     bg = None
     if screenshot is not None:
         card = out.with_name("intro.png")
-        render_screenshot_card(info, size, Image.open(screenshot)).convert("RGB").save(card)
+        with Image.open(screenshot) as shot:
+            render_screenshot_card(info, size, shot).convert("RGB").save(card)
         return _encode_card(card, out, fps, seconds, s)
     if background_clip is not None and background_clip.exists():
-        frame = out.with_name("intro_bg.png")
-        subprocess.run([s.ffmpeg, "-y", "-loglevel", "error", "-ss", "3", "-i", str(background_clip),
-                        "-frames:v", "1", str(frame)], check=False)
-        if frame.exists():
-            bg = Image.open(frame)
+        # A short or unreadable clip may yield no frame, even with a zero exit code.
+        # A frame kept beside a previous export must never become this match's backdrop.
+        with tempfile.TemporaryDirectory(prefix="povforge-intro-") as tmp:
+            frame = Path(tmp) / "bg.png"
+            result = subprocess.run([s.ffmpeg, "-nostdin", "-n", "-loglevel", "error", *LOCAL_INPUT,
+                                     "-ss", "3", "-i", str(background_clip), "-map", "0:V:0",
+                                     "-frames:v", "1", str(frame)], check=False)
+            if result.returncode == 0 and frame.is_file():
+                with Image.open(frame) as image:
+                    bg = image.copy()
     card = out.with_name("intro.png")
     render_card(info, size, bg).convert("RGB").save(card)
     return _encode_card(card, out, fps, seconds, s)

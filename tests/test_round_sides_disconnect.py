@@ -34,3 +34,13 @@ def test_missing_numbers_are_zero_not_errors():
     assert demo._int(math.nan) == 0 and demo._int(None) == 0 and demo._int(3.0) == 3
     assert demo._flag(math.nan) is False and demo._flag(True) is True
     assert demo._float(math.nan) == 0.0 and demo._float(2.5) == 2.5
+
+
+def test_nullable_player_ids_and_invalid_numeric_fields():
+    for missing in (pd.NA, pd.NaT, math.nan, math.inf, -math.inf):
+        assert demo._sid(missing) is None
+        assert demo._int(missing) == 0
+        assert demo._float(missing) == 0.
+    assert demo._sid("76561198000000001") == "76561198000000001"
+    assert demo._sid(123.0) == "123"
+    assert demo.kill_traits({"distance": float("inf")}) == ()

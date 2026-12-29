@@ -18,7 +18,7 @@ document.addEventListener("alpine:init", () => {
     ...(typeof utilityState === 'function' ? utilityState() : {}),
     ...(typeof executeState === 'function' ? executeState() : {}),
     utilityOpen: false, executeOpen: false,
-    videosOpen: false, libraryVideos: [], videosBusy: false, videosError: '', videoQuery: '', videoMode: 'all',
+    videosOpen: false, libraryVideos: [], videosRequest: 0, videosBusy: false, videosError: '', videoQuery: '', videoMode: 'all',
     videoFreeBytes: null, videoFolder: '', videoFoldersOpen: false,
     playingVideo: null, playerSrc: '', playerEvents: [], playerCurrent: 0, playerDuration: 0,
     playerError: '', playerBusy: false, playerRequest: 0, playerSeek: 0, playerEventKind: 'all',
@@ -63,6 +63,7 @@ document.addEventListener("alpine:init", () => {
     assistantText: "", assistantKeyDraft: "", assistantBusy: false, assistantFetched: {}, assistantChanging: false,
     displayRequest: 0, scopedDisplays: false, assistantRevision: 0,
     assistantTest: { state: "", text: "" }, assistantPolling: false,
+    musicRequest: 0,
     musicSearch: { query: "", asked: "", length: "", page: 1, pages: 1, wide: false, results: [], state: "idle", error: "" },
     // Openverse is mostly described in English and matches every word, so the
     // ready-made searches are short English ones.
@@ -555,7 +556,7 @@ document.addEventListener("alpine:init", () => {
       catch (e) { this.agentInfo = null; }
     },
     async setAgentSwitch(key, on) {
-      try { this.prefs = await this.post("/api/prefs", { [key]: on === true }); }
+      try { await this.savePrefs({ [key]: on === true }); }
       catch (e) { this.toast(e.message); }
       await this.loadAgent();
       if (key === "agent_http" && on) setTimeout(() => this.loadAgent(), 2000);   // the address server takes a moment
@@ -563,7 +564,7 @@ document.addEventListener("alpine:init", () => {
     async setAgentPort(value) {
       const port = Number(value);
       if (!Number.isInteger(port) || port < 1024 || port > 65535) { this.toast(this.t("agentPortBad")); return; }
-      try { this.prefs = await this.post("/api/prefs", { agent_http_port: port }); }
+      try { await this.savePrefs({ agent_http_port: port }); }
       catch (e) { this.toast(e.message); }
       await this.loadAgent();
       setTimeout(() => this.loadAgent(), 2000);
@@ -750,11 +751,18 @@ document.addEventListener("alpine:init", () => {
     async resetAssistant() {
       try { this.takeChat(await this.post("/api/assistant/reset", {})); } catch (e) { this.toast(e.message); }
     },
+    resetOnlineMusic() {
+      ++this.musicRequest;
+      if (this.musicPreviewing) this.stopMusicPreview();
+      Object.assign(this.musicSearch, { results: [], state: "idle", error: "", asked: "", page: 1, pages: 1, wide: false });
+    },
     async setMusicSwitch(key, on) {
-      try { this.prefs = await this.post("/api/prefs", { [key]: on === true }); }
+      // Retire the old search even if saving fails or a second click supersedes this save.
+      if (key === "music_online" && !on) this.resetOnlineMusic();
+      try { await this.savePrefs({ [key]: on === true }); }
       catch (e) { this.toast(this.musicError(e)); }
       if (!this.prefs.music_recommend) this.musicScores = {};
-      if (!this.prefs.music_online) { this.stopMusicPreview(); Object.assign(this.musicSearch, { results: [], state: "idle", error: "", asked: "", page: 1, pages: 1, wide: false }); }
+      if (!this.prefs.music_online && this.musicSearch.state !== "idle") this.resetOnlineMusic();
     },
     musicError(e) {
       const key = "musicErr_" + (e?.message || ""), text = this.t(key);
@@ -906,14 +914,19 @@ document.addEventListener("alpine:init", () => {
     async searchMusic(page = 1) {
       const s = this.musicSearch, query = s.query.trim();
       if (!query || s.state === "working" || !this.prefs.music_online) return;
+      const request = ++this.musicRequest;
       this.stopMusicPreview();
       Object.assign(s, { state: "working", error: "" });
       try {
         // Nothing filed as music for these words: the first page then searched all audio, and the next pages do too.
         const r = await this.post("/api/music/search", { query, length: s.length, page, wide: page > 1 && s.wide && s.asked === query });
+        if (request !== this.musicRequest || !this.prefs.music_online) return;
         Object.assign(s, { results: r.results, page: r.page, pages: r.pages, wide: r.wide === true, state: "done", asked: query });
       } catch (e) {
-        Object.assign(s, { results: [], state: "error", error: e.message, asked: query });
+        if (request === this.musicRequest && this.prefs.music_online)
+          Object.assign(s, { results: [], state: "error", error: e.message, asked: query });
+      } finally {
+        if (request === this.musicRequest && !this.prefs.music_online) this.resetOnlineMusic();
       }
     },
     get musicSearchNote() {
@@ -2047,8 +2060,16 @@ document.addEventListener("alpine:init", () => {
     reelSeconds(items) { return this.reelEstimate.seconds == null ? '—' : Math.round(this.reelEstimate.seconds); },
     // Finished videos are separate from Demo selection and the transient queue.
     async loadVideos() {
-      try { const data = await this.get('/api/library'); this.libraryVideos = data.items || []; this.videoFreeBytes = data.free_bytes; }
-      catch (e) { this.videosError = e.message; }
+      const request = ++this.videosRequest;
+      try {
+        const data = await this.get('/api/library');
+        if (request !== this.videosRequest) return;
+        if (data.error) throw new Error(data.error);
+        this.libraryVideos = data.items || [];
+        this.videoFreeBytes = data.free_bytes;
+        this.videosError = '';
+      } catch (e) { if (request === this.videosRequest) this.videosError = e.message; }
+      finally { if (request === this.videosRequest) this.videosBusy = false; }
     },
     async openVideos(folder = null) {
       this.page = '';
@@ -2056,7 +2077,7 @@ document.addEventListener("alpine:init", () => {
       if (folder !== null) this.videoFolder = folder;
       this.videoFoldersOpen = true;
       this.videosBusy = true; this.videosError = ''; this.scrollContentTop();
-      try { await this.loadVideos(); } finally { this.videosBusy = false; }
+      await this.loadVideos();
     },
     modeName(mode) {
       if (mode === 'utility') return this.t('modeUtility');
@@ -2960,8 +2981,11 @@ document.addEventListener("alpine:init", () => {
       const prefsVersion = this.prefsSaving ? null : this.prefsSaves;
       const s = await this.get("/api/state");
       if (s.error) throw new Error(s.error);
-      if (prefsVersion === this.prefsSaves && !this.prefsSaving)
+      if (prefsVersion === this.prefsSaves && !this.prefsSaving) {
         this.prefs = Object.assign(s.prefs, this.appearanceDraft);
+        if (!this.prefs.music_online && (this.musicSearch.state !== "idle" || this.musicPreviewing))
+          this.resetOnlineMusic();
+      }
       this.version = s.version; this.setup = s.setup; this.job = s.job;
       this.trayAvailable = s.tray_available === true;
       if (s.match_selection_limit) this.matchSelectionLimit = s.match_selection_limit;
@@ -3084,9 +3108,10 @@ document.addEventListener("alpine:init", () => {
     async queueMatchBatch() {
       if (!this.batchReady) return;
       this.batchSubmitting = true;
-      const draft = this.matchBatch;
-      const matches = draft.sources.map(s => ({path:s.path, steamid:s.steamid,
-        name:this.playerIn(s.info, s.steamid).name, map:s.info.map_pretty || "", continuous_match: !draft.skipWaiting}));
+      const draft = this.matchBatch, request = this.inspectRequest;
+      const selection = () => draft.sources.map(s => ({path:s.path, steamid:s.steamid,
+        name:this.playerIn(s.info, s.steamid)?.name, map:s.info.map_pretty || "", continuous_match: !draft.skipWaiting}));
+      const matches = selection();
       try {
         const signature = JSON.stringify(matches);
         if (draft.signature !== signature) {
@@ -3095,8 +3120,11 @@ document.addEventListener("alpine:init", () => {
         }
         const players = new Map(matches.map(m => [m.steamid, {kind:'match', steamid:m.steamid, name:m.name}]));
         if (!await this.checkRecording([...players.values()])) return;
+        if (request !== this.inspectRequest || draft !== this.matchBatch ||
+            draft.sources.some(s => s.loading || s.error) || signature !== JSON.stringify(selection())) return;
         const j = await this.post("/api/queue/add-matches", {matches, batch_id:draft.batchId});
-        this.queue = j.queue; this.job = j; this.matchBatch = null;
+        this.queue = j.queue; this.job = j;
+        if (this.matchBatch === draft) this.matchBatch = null;
         this.toast(this.t('batchQueued', {n:matches.length}));
       } catch (e) { this.toast(e.message); }
       finally { this.batchSubmitting = false; }
@@ -3111,8 +3139,12 @@ document.addEventListener("alpine:init", () => {
     // values back. Only the newest answer replaces what the page shows, with sliders
     // being dragged kept on top. The match order, the music, the reel style and the
     // saved styles have their own requests, so a save never sends an older copy of them.
-    savePrefs() {
-      const {demo_order, mode_order, music_library, reel_fx, fx_presets, ...settings} = this.prefs;
+    savePrefs(patch = null) {
+      // Permission and network switches are written only by their own controls.
+      // A preflight or appearance change must not re-enable them from a stale tab.
+      const {demo_order, mode_order, music_library, reel_fx, fx_presets,
+             agent_access, agent_http, agent_http_port, music_online, music_recommend, ...general} = this.prefs;
+      const settings = patch || general;
       const n = ++this.prefsSaves;
       this.prefsSaving++;
       const saved = this.prefsWrite.catch(() => {}).then(() => this.post("/api/prefs", settings));
@@ -3157,14 +3189,20 @@ document.addEventListener("alpine:init", () => {
     async start(watch, trial=false) {
       const all = !this.customRounds;
       const wasRunning = this.job.state === "running";
+      const request = this.inspectRequest, demo = this.demo, player = this.player;
+      const current = () => request === this.inspectRequest && demo === this.demo && player === this.player &&
+        all === !this.customRounds && body.continuous_match === this.continuousSelection &&
+        (all || JSON.stringify(body.rounds) === JSON.stringify(this.chosenRounds.slice().sort((a, b) => a - b)));
       const body = { path: this.demo.path, steamid: this.player.steamid, name: this.player.name,
                      rounds: all ? [] : this.chosenRounds.slice().sort((a, b) => a - b), map: this.demo.map_pretty,
                      continuous_match: this.continuousSelection };
       if (trial) body.trial = true;
-      if(!await this.checkRecording({kind:'match',...body}))return;
-      const j = await this.post("/api/queue/add", body);
+      if (!await this.checkRecording({kind:'match',...body}) || !current()) return;
+      let j;
+      try { j = await this.post("/api/queue/add", body); }
+      catch (e) { this.toast(e.message); return; }
       this.queue = j.queue; this.job = j;
-      if (watch && !wasRunning && !j.queue?.paused) { this.viewId = null; this.showRun = true; }
+      if (watch && !wasRunning && !j.queue?.paused && current()) { this.viewId = null; this.showRun = true; }
       else this.toast(this.t("queuedNote", { name: body.name }));
     },
     async retry() {

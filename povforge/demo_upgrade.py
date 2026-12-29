@@ -26,6 +26,7 @@ import threading
 from pathlib import Path
 
 from . import tools
+from .fsutil import atomic_write_text
 
 SOURCE_URL = "https://github.com/ChetdeJong/cs2-demo-upgrade"
 KNOWN_TAG = "v1.0.2"
@@ -96,21 +97,33 @@ def state(path: str | Path) -> str:
 
 def _signature(path: Path) -> dict:
     stat = path.stat()
-    return {"path": str(path.resolve()), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+    return {"path": str(path.resolve()), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
+            "file_id": [stat.st_dev, stat.st_ino]}
 
 
-def _copy_path(source: Path) -> Path:
-    key = hashlib.sha256(json.dumps(_signature(source), sort_keys=True).encode()).hexdigest()[:24]
+def _copy_path(source: Path, signature: dict) -> Path:
+    key = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()[:24]
     return cache_dir() / key / source.name
 
 
-def _matches(out: Path, source: dict) -> bool:
+def matches_demo_copy(out: Path, source: dict) -> bool:
+    """Check a conversion or extraction without changing its path or timestamps."""
     try:
-        saved = json.loads(out.with_name(out.name + ".source.json").read_text(encoding="utf-8"))
+        receipt = out.with_name(out.name + ".source.json")
+        saved = json.loads(receipt.read_text(encoding="utf-8"))
         stat = out.stat()
-        return (saved["source"] == source and stat.st_size > 0
-                and saved["output"] == [stat.st_size, stat.st_mtime_ns])
-    except (OSError, ValueError, KeyError, TypeError):
+        if not stat.st_size or saved["output"] != [stat.st_size, stat.st_mtime_ns]:
+            return False
+        if saved["source"] == source:
+            return True
+        legacy = {key: value for key, value in source.items() if key != "file_id"}
+        if saved["source"] != legacy or receipt.is_symlink():
+            return False
+        # Only the first lookup may rely on the old size and timestamp.
+        # Pin the current file identity before returning the existing copy.
+        atomic_write_text(receipt, json.dumps({**saved, "source": source}))
+        return True
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return False
 
 
@@ -118,8 +131,14 @@ def converted_copy(path: str | Path) -> Path | None:
     """The finished conversion of exactly this file (same size and time), if any."""
     path = Path(path)
     try:
-        out = _copy_path(path)
-        return out if _matches(out, _signature(path)) else None
+        current = _signature(path)
+        # Existing converted demos use the old path/size/time identity.
+        legacy = {k: v for k, v in current.items() if k != "file_id"}
+        for signature in (current, legacy):
+            out = _copy_path(path, signature)
+            if matches_demo_copy(out, current):
+                return out
+        return None
     except OSError:
         return None
 
@@ -233,7 +252,7 @@ def _upgrade(path: Path, progress: tools.Progress | None) -> Path:
         check_playable(path)                      # raises the "too old" explanation
     exe = upgrader_exe() if upgrader_exe().is_file() else install_upgrader(progress)
     source = _signature(path)
-    out = _copy_path(path)
+    out = _copy_path(path, source)
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent.parent) as temp:
         staged = Path(temp) / path.name

@@ -60,7 +60,7 @@ def test_corrupt_cache_recovers_without_leaving_partial_file(tmp_path, monkeypat
     saved.write_text('{broken')
     server._inspect_cache.clear()
     assert server.inspect_isolated(str(src), tmp_path) == result
-    assert json.loads(saved.read_text()) == result
+    assert json.loads(saved.read_text()) == {**result, "_source_revision": server._demo_revision(src)}
     assert not list(saved.parent.glob('*.tmp'))
 
 

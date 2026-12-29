@@ -30,6 +30,26 @@ def test_no_webview_runtime_keeps_browser_fallback(monkeypatch):
     assert native.create('http://127.0.0.1:8765/') is None
 
 
+@pytest.mark.parametrize('url', ['http://:ignored@127.0.0.1:8765/', 'http://@127.0.0.1:8765/'])
+def test_even_empty_userinfo_is_not_the_native_root(monkeypatch, url):
+    native = module()
+    monkeypatch.setattr(native, 'runtime_available', lambda: False)
+    with pytest.raises(ValueError):
+        native.create(url)
+
+
+@pytest.mark.parametrize('release,version', [('unknown', '120.0'), (394802, None), (394802, 120)])
+def test_broken_runtime_metadata_falls_back_to_browser(monkeypatch, release, version):
+    from contextlib import nullcontext
+    native = module()
+    monkeypatch.setattr(native.sys, 'platform', 'win32')
+    fake = SimpleNamespace(HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2,
+                           OpenKey=lambda *args: nullcontext(None),
+                           QueryValueEx=lambda key, name: (release if name == 'Release' else version, 1))
+    monkeypatch.setitem(sys.modules, 'winreg', fake)
+    assert not native.runtime_available()
+
+
 def test_caption_messages_are_scoped_to_the_active_app_document():
     from povforge.gui.desktop_frame import DesktopFrame
     url = 'http://127.0.0.1:8765/'
@@ -95,6 +115,30 @@ def test_closing_native_window_stops_counting_as_a_live_browser(monkeypatch):
     assert host.pid > 0 and host.poll() is None
     host.close()
     assert host.poll() == 0
+
+
+def test_fullscreen_removes_the_native_maximize_hit_zone_and_hover_state():
+    from ctypes import wintypes, memmove, sizeof
+    from unittest.mock import Mock
+    from povforge.gui import desktop_frame as frame
+    host = frame.DesktopFrame(None, 'http://127.0.0.1:8765/')
+    host.hwnd, host.max_hit, host.active = 1, 2, True
+    host.core, host.user, host.com, host.view = Mock(), Mock(), Mock(), Mock()
+    host.view.ZoomFactor = 1
+    host.user.GetDpiForWindow.return_value = 96
+    host.user.IsZoomed.return_value = False
+    host.core.ContainsFullScreenElement = False
+    host.com.DefSubclassProc.return_value = 1
+    bounds = wintypes.RECT(0, 0, 46, 38)
+    host.user.GetWindowRect.side_effect = lambda _, out: memmove(out, bytes(bounds), sizeof(bounds))
+    host._position_max_hit()
+    point = 23 | (12 << 16)
+    assert host._wndproc(1, frame.WM_NCHITTEST, 0, point, 1, 0) == 9
+    host.hover = True
+    host.core.ContainsFullScreenElement = True
+    host._position_max_hit()
+    assert host._wndproc(1, frame.WM_NCHITTEST, 0, point, 1, 0) == 1
+    assert not host.hover
 
 
 @pytest.mark.parametrize('user_closed', [False, True])

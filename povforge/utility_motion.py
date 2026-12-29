@@ -343,7 +343,8 @@ def enrich(data: demo.DemoData, rows: list[dict]) -> list[dict]:
     # Some older parser versions reject the entire request for an
     # unsupported grenade field. Still use the original button edges.
     common = ["X", "Y", "Z", "yaw", "pitch", "is_alive"]
-    for fields in ([*_FIELDS, _STRENGTH], _FIELDS, [*common, _CMD, _CHANGED, "buttons"], [*common, "buttons"]):
+    for fields in ([*_FIELDS, _STRENGTH], _FIELDS, [*common, _CMD, _CHANGED, "buttons"],
+                   [*common, "buttons"], [_CMD, _CHANGED], [_CMD], ["buttons"]):
         try:
             raw = parser.parse_ticks(fields, **selection)
             break

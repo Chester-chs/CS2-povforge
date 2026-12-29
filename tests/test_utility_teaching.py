@@ -117,6 +117,25 @@ def test_preview_switching_does_not_drop_instructions(tmp_path, monkeypatch, ord
     assert [r["throw_id"] for r in library.selection(path, selection)[1]] == ["one", "two"]
 
 
+def test_revision_rechecked_after_waiting_for_an_inspection(tmp_path):
+    path = tmp_path / "game.dem"
+    path.touch()
+    library = utility_library.Library()
+    info = sample(path)
+    library.results[(info["revision"], False)] = info
+
+    class BusyInspection:
+        def __enter__(self):
+            path.write_bytes(b"updated while awaiting inspection")
+
+        def __exit__(self, *args):
+            pass
+
+    library.lock = BusyInspection()
+    with pytest.raises(ValueError, match="Review this demo"):
+        library.selection(path, dict(ids=["one"], revision=info["revision"]))
+
+
 @pytest.mark.parametrize('enabled', [True, False, None])
 def test_queue_uses_utility_keys_and_language_independently(tmp_path, monkeypatch, enabled):
     monkeypatch.setenv("POVFORGE_STATE", str(tmp_path / "prefs"))
@@ -150,6 +169,14 @@ def test_reject_inseparable_late_lineup():
     cue = dict(tick=150, motion=dict(start_tick=80, aim_tick=140, release_tick=142, known=True))
     with pytest.raises(ValueError, match="lineup"):
         utility_video.plan_cues([cue], 143.1, 64, 60, 100)
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_unverified_lineup_keeps_the_live_throw_without_a_guessed_hold(known):
+    motion = dict(utility_motion._fallback(320, 0, 64), known=known)
+    row = dict(tick=320, motion=motion)
+    cue, = utility_video.plan_cues([row], 0, 64, 30, 180)
+    assert cue.row is row and cue.source_aim is None
 
 
 @pytest.mark.parametrize("fps,aligned", [(24, 100), (30, 101), (60, 111)])

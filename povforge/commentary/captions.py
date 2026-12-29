@@ -107,7 +107,7 @@ def lines(segments, duration, players=(), *, delay=0.):
     for start, end, text in sorted(rows):
         if result:
             start = max(start, result[-1].end)
-        if end - start < .05:
+        if end - start < .05 - 1e-9:
             continue
         chunks = list(_split(text))
         total = sum(map(_units, chunks))

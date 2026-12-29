@@ -112,6 +112,14 @@ def test_each_account_has_its_own_resolution(pc):
     assert own_video.video_file(pc, '../../evil') is None
 
 
+def test_video_file_matches_the_full_active_account_range(tmp_path):
+    for account in (1, 2**31, 2**32 - 1):
+        path = own_video.video_file(tmp_path, str(own_video.STEAM_ID_BASE + account))
+        assert path is not None and path.parents[3].name == str(account)
+    for account in (-1, 0, 2**32):
+        assert own_video.video_file(tmp_path, str(own_video.STEAM_ID_BASE + account)) is None
+
+
 def test_the_size_is_the_players_even_while_a_recording_has_their_files(pc):
     settings_guard.backup(pc, None)
     live = write_video(pc, ME, 1920, 1080)          # what CS2 saves when a recording closes it

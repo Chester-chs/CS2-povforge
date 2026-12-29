@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import secrets
 from pathlib import Path
 
@@ -19,7 +18,7 @@ def _read_json(path,default):
     try:
         if Path(path).stat().st_size>MAX_BYTES: return default
         return json.loads(Path(path).read_text(encoding='utf-8'))
-    except (OSError,ValueError):
+    except (OSError,ValueError,RecursionError):
         return default
 
 
@@ -28,7 +27,7 @@ def clean(rows):
     for e in rows[:10000] if isinstance(rows,list) else []:
         if not isinstance(e,dict) or e.get('kind') not in ('round','kill','death','replay'): continue
         at=e.get('at')
-        if type(at) not in (int,float) or not math.isfinite(at) or not 0<=at<=1e7: continue
+        if type(at) not in (int,float) or not 0<=at<=1e7: continue
         row={'at':float(at),'kind':e['kind']}
         if type(e.get('round')) is int and 0<=e['round']<=1000: row['round']=e['round']
         for key in ('player','victim','weapon','map','source'):
@@ -48,7 +47,7 @@ def _store(path, data):
         temp.write_text(body, encoding='utf-8')
         temp.replace(path)
         return True
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):
         return False
     finally:
         try: temp.unlink(missing_ok=True)
@@ -59,17 +58,20 @@ def write(video, events, *, cuts=None):
     """Stage an index with its working video until the final MP4 is published."""
     try:
         st = Path(video).stat()
+        key = file_key(video, st)
     except OSError:
         return False
-    data = {'version': 1, 'size': st.st_size, 'mtime_ns': st.st_mtime_ns, 'events': clean(events)}
+    data = {'version': 1, 'size': st.st_size, 'mtime_ns': st.st_mtime_ns, 'key': key, 'events': clean(events)}
     if cuts is not None:
         data['cuts'] = cuts
     return _store(sidecar(video), data)
 
 
-def _matches(data, st):
+def _matches(data, st, key):
+    # Older sidecars stored only size and time. New ones use the same
+    # path-independent fingerprint as archived indexes.
     return (isinstance(data, dict) and data.get('version') == 1 and data.get('size') == st.st_size
-            and data.get('mtime_ns') == st.st_mtime_ns)
+            and data.get('mtime_ns') == st.st_mtime_ns and data.get('key', key) == key)
 
 
 def file_key(video, st):
@@ -87,15 +89,22 @@ def relocate(old, new, work=None, *, copied=False):
     """Archive a staged or legacy sidecar, removing it only after the index is stored."""
     source = sidecar(old)
     data = _read_json(source, None)
+    if not isinstance(data, dict):
+        return False
     try:
         st = Path(new).stat()
-        if not _matches(data, st):
+        key = file_key(new, st)
+        if not _matches(data, st, key):
             # A successful cross-volume copy may round the timestamp on the new filesystem.
-            if not copied or not _matches(data, Path(old).stat()) or data['size'] != st.st_size:
+            if not copied or data.get('size') != st.st_size:
                 return False
-            data = {**data, 'mtime_ns': st.st_mtime_ns}
+            original = Path(old).stat()
+            old_key = file_key(old, original)
+            if not _matches(data, original, old_key) or file_key(new, original) != old_key:
+                return False
+        data = {**data, 'mtime_ns': st.st_mtime_ns, 'key': key}
         work = Path(work) if work is not None else Path(new).parent / '工作文件'
-        target = work / INDEX_DIR / file_key(new, st)
+        target = work / INDEX_DIR / key
         if not _store(target, data):
             return False
         source.unlink(missing_ok=True)
@@ -113,23 +122,21 @@ def read_data(video, work=None):
     try:
         st = video.stat()
         working = work is not None and video.resolve().is_relative_to(Path(work).resolve())
-        if working:
-            staged = _read_json(sidecar(video), None)
-            if _matches(staged, st):
-                return staged
-        name = None
+        staged = _read_json(sidecar(video), None)
+        name = file_key(video, st) if isinstance(staged, dict) else None
+        if working and _matches(staged, st, name):
+            return staged
         for root in dict.fromkeys(roots):
             directory = root / INDEX_DIR
             if directory.is_dir():
                 name = name or file_key(video, st)
                 data = _read_json(directory / name, None)
-                if _matches(data, st):
+                if _matches(data, st, name):
                     return data
-        data = _read_json(sidecar(video), None)
-        if _matches(data, st):
+        if _matches(staged, st, name):
             if work is not None and not working:
                 relocate(video, video, work)
-            return data
+            return staged
     except OSError:
         pass
     return {}

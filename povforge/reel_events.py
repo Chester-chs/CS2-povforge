@@ -9,7 +9,7 @@ import shutil
 
 from . import cut_rules, pipeline, effects
 from .demo import load_demo, unpack_demo, round_sides, event_round_end
-from .hlae import actual_starts, clip_id
+from .hlae import actual_starts, cached_round_start, clip_id
 from .media import frame_window, probe
 
 
@@ -328,7 +328,12 @@ def run_events(cfg, title, items, placeholder=False, fx=None, *, trial_views=Non
             for i, seg in enumerate(plan.segments):
                 if seg.round_number not in remaining or i >= len(clips) or not clips[i].exists():
                     continue
-                actual = starts.get(clip_id(seg), float(seg.start_tick))
+                if cached_events or whole_match:
+                    actual = cached_round_start(job, seg, starts)
+                    if actual is None:
+                        continue
+                else:
+                    actual = starts.get(clip_id(seg), float(seg.start_tick))
                 try:
                     info = probe(clips[i], cfg.compose.ffmpeg)
                 except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError):

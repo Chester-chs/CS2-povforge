@@ -114,7 +114,7 @@ def look(parsed: dict, url: str = "") -> dict:
     from .movie_profile import VIDEO_FIELDS
     out["capture_fields"] = {k: str(f[k])[:48] for k in VIDEO_FIELDS if k in f}
     m = re.fullmatch(r"\s*(\d{3,4})\s*[x×]\s*(\d{3,4})\s*", f.get("resolution", ""))
-    if m:
+    if m and 320 <= int(m[1]) <= 7680 and 240 <= int(m[2]) <= 4320:
         w, h = int(m.group(1)), int(m.group(2))
         out["resolution"] = f"{w}x{h}"
         if 1.0 <= w / h < 1.7:            # 4:3, 5:4, 16:10: not the 16:9 of the video

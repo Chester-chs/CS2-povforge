@@ -116,6 +116,17 @@ def test_stationary_team_remote_kill_dead_players_and_opponents_are_not_a_push(m
     assert _find(data, rows) == []
 
 
+def test_absent_roster_members_cannot_be_offered_for_capture(monkeypatch):
+    # A disconnected player's telemetry can survive even when no selectable
+    # observer target remains in the demo's roster.
+    rows = [_throw(115, "1", "smoke"), _throw(121, "2", "flash"), _throw(125, "42", "he")]
+    data = _data(monkeypatch, _track("41", 130) + _track("3", 135))
+    plan, = _find(data, rows)
+    assert plan["candidate_ids"] == plan["throw_ids"] == ["1-115", "2-121"]
+    assert [p["steamid"] for p in plan["players"]] == ["3"]
+    assert all(p["steamid"] == "3" for v in plan["_review"]["options"].values() for p in v["players"])
+
+
 def test_followup_throws_do_not_erase_an_earlier_flash_or_the_entry(monkeypatch):
     rows = [_throw(130, "1", "smoke"), _throw(150, "1", "flash"),
             _throw(172, "2", "fire"), _throw(201, "2", "smoke"),

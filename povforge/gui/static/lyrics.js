@@ -52,7 +52,10 @@ function lyricsState() {
         d.asrDownload = 0;
         while (!d.stop && this.lyricDraft === d) {
           await new Promise(resolve => setTimeout(resolve, 1000));
+          if (d.stop || this.lyricDraft !== d) return;
           const job = await this.get('/api/lyrics/job?id=' + started.job);
+          // A result belongs to the sheet that requested it, even if the same song was reopened.
+          if (d.stop || this.lyricDraft !== d) return;
           d.asr = job;
           if (job.state === 'error') { d.error = job.error; break; }
           if (job.state === 'done') { d.busy = ''; await this.chooseLyrics(job.result.lrc); return; }
@@ -64,7 +67,7 @@ function lyricsState() {
       const d = this.lyricDraft, file = input.files[0];
       input.value = '';
       if (!d || !file || d.busy) return;
-      d.busy = 'file'; d.error = '';
+      d.busy = 'file'; d.error = ''; d.stop = false;
       try {
         if (file.size > 512 * 1024) throw Error(this.t('lyricsLarge'));
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -73,7 +76,7 @@ function lyricsState() {
         let text;
         try { text = new TextDecoder(bom, {fatal:true}).decode(bytes); }
         catch (_) { text = new TextDecoder('gb18030', {fatal:true}).decode(bytes); }
-        if (d.stop) return;
+        if (d.stop || this.lyricDraft !== d) return;
         d.busy = '';
         await this.chooseLyrics(text);
       } catch (e) { d.error = e.message; }
@@ -92,6 +95,7 @@ function lyricsState() {
         do {
           const result = await this.post('/api/lyrics/' + (action === 'translate' ? 'translate' : 'prepare'),
             {text:d.text});
+          if (this.lyricDraft !== d) return;
           d.info = result; d.text = result.text; d.error = result.error;
         } while (action === 'translate' && !d.stop && !d.error && d.info.missing);
         if (action === 'save' && !d.stop) {

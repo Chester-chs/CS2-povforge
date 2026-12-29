@@ -1,5 +1,6 @@
 """Bounded, atomic task snapshots. Reading never starts a task."""
 import json
+from collections import Counter
 from pathlib import Path
 
 from .key_bindings import keyboard_options
@@ -16,50 +17,94 @@ def settings(prefs):
     return json.loads(json.dumps(options, allow_nan=False))
 
 
-def load(path):
+def _check_text(row, keys):
+    for key in keys:
+        value = row.get(key, '')
+        if not isinstance(value, str) or len(value) > 8192 or '\0' in value:
+            raise ValueError('Invalid task text.')
+        value.encode('utf-8')  # JSON escapes can represent a lone surrogate that cannot be saved.
+
+
+def _valid_round(value):
+    return type(value) is int and 1 <= value <= 1000
+
+
+def validate_selection(row: dict) -> None:
+    """Apply the same rules before allocating an ID and when recovering a saved task."""
+    if not isinstance(row, dict) or row.get('kind') not in ('match', 'reel'):
+        raise ValueError('Invalid task type.')
+    for flag in ('trial', 'continuous_match'):
+        if flag in row and type(row[flag]) is not bool:
+            raise ValueError('Invalid recording flag.')
+    _check_text(row, ('name', 'path', 'steamid', 'map', 'result', 'error'))
+    if not isinstance(row.get('rounds'), list) or not all(map(_valid_round, row['rounds'])):
+        raise ValueError('Invalid rounds.')
+    if row['kind'] == 'match':
+        if not row.get('path', '').strip() or not row.get('steamid', '').strip():
+            raise ValueError('Missing Demo or player.')
+        return
+
+    from .model import ReelItem
+    clips = row.get('reel')
+    if not isinstance(clips, list) or not 1 <= len(clips) <= 10000:
+        raise ValueError('Invalid reel.')
+    for clip in clips:
+        if not isinstance(clip, dict) or not _valid_round(clip.get('round')):
+            raise ValueError('Invalid reel round.')
+        _check_text(clip, ('demo', 'steamid', 'name', 'teammate', 'teammate_name', 'opponent'))
+        if not clip.get('demo', '').strip() or not clip.get('steamid', '').strip():
+            raise ValueError('Missing Demo or player.')
+        try:
+            ReelItem(**{k: v for k, v in clip.items() if k not in ('name', 'teammate_name')})
+        except (TypeError, KeyError, AttributeError, OverflowError) as exc:
+            raise ValueError('Invalid reel selection.') from exc
+
+
+def load_with_next_id(path):
+    """Recover independent rows. Keep ambiguous IDs out of circulation and preserve the original."""
     if not path or not Path(path).exists():
-        return [], ''
+        return [], '', 1
     try:
         if Path(path).stat().st_size > MAX_BYTES:
             raise ValueError('Task snapshot is too large.')
-        data=json.loads(Path(path).read_text(encoding='utf-8'))
-        if data.get('version') != 1 or not isinstance(data.get('items'),list) or len(data['items'])>MAX_ITEMS:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+        if (not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] != 1
+                or not isinstance(data.get('items'), list) or len(data['items']) > MAX_ITEMS):
             raise ValueError('Unsupported task snapshot.')
-        from .model import ReelItem
-        ids=set(); items=[]
-        for item in data['items']:
-            if not isinstance(item,dict) or type(item.get('id')) is not int or item['id']<1 or item['id'] in ids:
-                raise ValueError('Invalid task identity.')
-            ids.add(item['id'])
-            if item.get('kind') not in ('match','reel') or item.get('state') not in ('queued','running','done','error','cancelled'):
-                raise ValueError('Invalid task type or state.')
-            if 'trial' in item and type(item['trial']) is not bool:
-                raise ValueError('Invalid trial flag.')
-            if 'continuous_match' in item and type(item['continuous_match']) is not bool:
-                raise ValueError('Invalid match capture flag.')
-            for key in ('name','path','steamid','map','result','error'):
-                if not isinstance(item.get(key,''),str) or len(item.get(key,''))>8192:
-                    raise ValueError('Invalid task text.')
-            if not isinstance(item.get('rounds'),list) or any(type(r) is not int or not 1<=r<=1000 for r in item['rounds']):
-                raise ValueError('Invalid rounds.')
-            if item['kind']=='match' and (not item.get('path') or not item.get('steamid')):
-                raise ValueError('Missing Demo or player.')
-            if item['kind']=='reel':
-                rows=item.get('reel')
-                if not isinstance(rows,list) or not rows or len(rows)>10000:
-                    raise ValueError('Invalid reel.')
-                for row in rows:
-                    ReelItem(**{k:v for k,v in row.items() if k not in ('name', 'teammate_name')})
-            if not isinstance(item.get('settings',{}),dict):
+    except (OSError, ValueError, RecursionError):
+        return [], 'Saved tasks could not be read. The original snapshot was kept.', 1
+
+    # IDs travel through JavaScript numbers. Never restore ambiguous identities.
+    ids = Counter(item['id'] for item in data['items'] if isinstance(item, dict)
+                  and type(item.get('id')) is int and 1 <= item['id'] < 2**53)
+    items = []
+    for item in data['items']:
+        if not isinstance(item, dict) or type(item.get('id')) is not int or ids[item['id']] != 1:
+            continue
+        try:
+            if item.get('state') not in ('queued', 'running', 'done', 'error', 'cancelled'):
+                raise ValueError('Invalid task state.')
+            validate_selection(item)
+            if not isinstance(item.get('settings', {}), dict):
                 raise ValueError('Invalid recording settings.')
-            item['settings']=settings(item.get('settings',{}))
-            if item['state']=='running':
-                item['state']='queued'
-                item['error']=''
-            items.append(item)
-        return items,''
-    except (OSError,ValueError,TypeError,KeyError,AttributeError):
-        return [],'Saved tasks could not be read. The original snapshot was kept.'
+            item['settings'] = settings(item.get('settings', {}))
+            item.setdefault('name', '')
+            # Extra fields from older versions also have to survive the next UTF-8 save.
+            json.dumps(item, ensure_ascii=False, allow_nan=False).encode('utf-8')
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+            continue
+        if item['state'] == 'running':
+            item['state'] = 'queued'
+            item['error'] = ''
+        items.append(item)
+    skipped = len(data['items']) - len(items)
+    warning = f'Skipped {skipped} invalid saved tasks. The original snapshot was kept.' if skipped else ''
+    return items, warning, max(ids, default=0) + 1
+
+
+def load(path):
+    items, warning, _ = load_with_next_id(path)
+    return items, warning
 
 
 def save(path,items):
@@ -72,5 +117,5 @@ def save(path,items):
             raise ValueError('Task snapshot is too large.')
         atomic_write_text(path,body,sync=True)
         return ''
-    except (OSError,ValueError,TypeError):
+    except (OSError,ValueError,TypeError,RecursionError,OverflowError):
         return 'Tasks could not be saved. Keep the app open and check free disk space.'

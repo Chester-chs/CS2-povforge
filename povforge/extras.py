@@ -143,7 +143,7 @@ def make_highlight_video(cfg: Config, job: Path, plan: Plan, parts: list[Path],
     listing = pieces_dir / "list.txt"
     listing.write_text("".join(concat_line(p) for p in ([intro] if intro else []) + pieces),
                        encoding="utf-8")
-    final = job / f"{safe_filename(plan.player.name)}_{plan.map_name}_highlights.mp4"
+    final = job / f"{safe_filename(plan.player.name)}_{safe_filename(plan.map_name)}_highlights.mp4"
     subprocess.run([s.ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
                     "-c", "copy", "-movflags", "+faststart", str(final)], check=True)
     return final

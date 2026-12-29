@@ -48,6 +48,26 @@ def test_extract_does_not_merge_distinct_members_on_windows(tmp_path):
     assert (target / "keep").read_bytes() == b"prior"
 
 
+def test_install_directory_collision_leaves_personal_file_in_place(tmp_path):
+    prior = tmp_path / "tool"
+    prior.write_bytes(b"personal file")
+    archive = tmp_path / "tool.zip"
+    with zipfile.ZipFile(archive, "w") as f:
+        f.writestr("file.txt", "fixture")
+    with pytest.raises(RuntimeError):
+        tools._extract(archive, prior, strip_top=False)
+    assert prior.read_bytes() == b"personal file"
+
+
+def test_device_names_are_rejected_before_component_extraction(tmp_path, monkeypatch):
+    archive = tmp_path / "tool.zip"
+    with zipfile.ZipFile(archive, "w") as f:
+        f.writestr("folder/NUL.txt", "fixture")
+    monkeypatch.setattr(zipfile.ZipFile, "extractall", lambda *_: pytest.fail("unexpected extraction"))
+    with pytest.raises(RuntimeError, match="Unsafe"):
+        tools._extract(archive, tmp_path / "tool", strip_top=False)
+
+
 def test_downloaded_ffmpeg_is_used_when_none_on_path(tmp_path, monkeypatch):
     monkeypatch.setenv("POVFORGE_STATE", str(tmp_path))
     monkeypatch.setattr(tools.shutil, "which", lambda name: None)

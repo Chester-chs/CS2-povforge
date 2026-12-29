@@ -3,12 +3,54 @@ background job and puts the recognised lines in the editor. The API is the works
 with the recognition answers stood in for; nothing is recognised or downloaded."""
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from povforge import cdp
 from test_workspace_browser import workspace_site  # noqa: F401
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node required")
+def test_closed_song_cannot_put_a_late_recognition_into_another_lyrics_sheet():
+    source = Path(__file__).resolve().parents[1] / "povforge/gui/static/lyrics.js"
+    script = r"""
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const state=vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8')+'\nlyricsState', {
+  setTimeout:fn=>fn(), TextDecoder
+});
+(async()=>{
+  let finish;
+  const app=state(), prepared=[];
+  app.$nextTick=()=>{};
+  app.fx={music:'first.wav'};
+  app.post=async(url,body)=>{
+    if(url.endsWith('/recognize')) return {job:1};
+    prepared.push(body.text);
+    return {text:body.text,missing:0};
+  };
+  app.get=()=>new Promise(resolve=>{finish=resolve;});
+  app.openLyrics();
+  const pending=app.recognizeLyrics();
+  await new Promise(done=>setImmediate(done));
+  app.closeLyrics();
+  app.fx.music='second.wav';
+  app.openLyrics();
+  app.lyricDraft.text='new draft';
+  finish({state:'done',result:{lrc:'old draft'}});
+  await pending;
+  assert.equal(app.lyricDraft.text,'new draft');
+  assert.deepEqual(prepared,[]);
+  // Stopping translation does not cancel the next, unrelated file import.
+  app.lyricDraft.stop=true;
+  await app.importLyrics({files:[{size:4,arrayBuffer:async()=>Buffer.from('test')}]});
+  assert.equal(app.lyricDraft.text,'test');
+  assert.deepEqual(prepared,['test']);
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    subprocess.run(["node", "-e", script, str(source)], check=True, timeout=15)
 
 SUNG = "[00:00.50]Hello darkness, my old friend\n[00:02.00]I've come to talk with you again\n[00:03.50]"
 

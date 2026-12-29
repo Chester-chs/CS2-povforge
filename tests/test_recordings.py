@@ -1,4 +1,5 @@
 import json
+import os
 import pytest
 
 
@@ -29,6 +30,30 @@ def test_catalog_survives_restart_dedupes_and_marks_missing(tmp_path, monkeypatc
     assert recordings.list_videos(store, prefs)['items'][0]['missing'] is True
 
 
+@pytest.mark.parametrize("edit", [True, False])
+def test_replaced_video_does_not_keep_the_previous_match_profile(tmp_path, monkeypatch, edit):
+    from povforge import recordings
+    monkeypatch.setattr(recordings, "read_duration", lambda p: 123)
+    movie = tmp_path / "movie.mp4"
+    movie.write_bytes(b"old")
+    store = tmp_path / "state"
+    if edit:
+        recordings.remember_edit(store, movie, {"players": ["Alice"], "maps": ["Dust2"], "mode": "match"}, store)
+    else:
+        recordings.remember(store, {"result": str(movie), "name": "Alice", "map": "Dust2"}, {}, 42)
+    before, = recordings.list_videos(store, {})["items"]
+    assert before["players"] == ["Alice"] and before["duration"] == 123
+    other = tmp_path / "other.mp4"
+    other.write_bytes(b"new")
+    os.utime(other, ns=(movie.stat().st_atime_ns, movie.stat().st_mtime_ns))
+    other.replace(movie)
+    row, = recordings.list_videos(store, {})["items"]
+    assert row["name"] == "movie" and row["mode"] == "unknown"
+    assert row["players"] == row["maps"] == []
+    assert row["duration"] is None and row["elapsed"] is None
+    assert "profile" not in row and "index_work" not in row
+
+
 def test_catalog_discovers_old_outputs_without_traversing_work_or_links(tmp_path):
     from povforge import recordings
     root = tmp_path / 'videos'; root.mkdir()
@@ -51,6 +76,18 @@ def test_failed_recording_never_enters_catalog(tmp_path):
     from povforge import recordings
     recordings.remember(tmp_path, {'result': ''}, {}, 0)
     assert not (tmp_path / 'recordings.json').exists()
+
+
+def test_catalog_ignores_in_progress_recordings_and_staging_folders(tmp_path):
+    from povforge import recordings
+    root = tmp_path / 'movies'
+    root.mkdir()
+    for name in ('.execute-tmp', '.utility-tmp', '.cut-export-tmp', '.povforge-edit-tmp'):
+        (root / name).mkdir()
+        (root / name / 'temporary.mp4').write_bytes(b'pending')
+    (root / '.reel-1234.tmp.mp4').write_bytes(b'partial')
+    (root / 'complete.mp4').write_bytes(b'ready')
+    assert [v['name'] for v in recordings.list_videos(tmp_path, {'output':str(root)})['items']] == ['complete']
 
 
 def test_malformed_catalog_rows_cannot_break_library(tmp_path):

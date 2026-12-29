@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import threading
 
@@ -29,8 +30,13 @@ def test_cached_reports_expire_when_video_changes(tmp_path):
     report={'state':'warning','issues':[{'kind':'black','at':1,'end':4}],'sampled':True}
     quality.save(tmp_path,video,report)
     assert quality.read(tmp_path,video)['issues'][0]['at']==1
+    legacy = quality._load(tmp_path)
+    row = legacy[quality._key(video)]
+    del row['device'], row['inode']
+    assert quality.read(tmp_path, video, data=legacy) == report
     video.write_bytes(b'changed')
     assert quality.read(tmp_path,video) is None
+    assert quality.read(tmp_path, video, data=legacy) is None
 
 
 def test_manager_serializes_checks_and_notifies_queue(tmp_path,monkeypatch):
@@ -50,6 +56,84 @@ def test_manager_serializes_checks_and_notifies_queue(tmp_path,monkeypatch):
         assert not manager.busy and quality.read(tmp_path,video)['state']=='ok'
     finally:
         release.set();manager.close()
+
+
+def test_deeply_nested_quality_cache_is_ignored_and_can_be_rebuilt(tmp_path):
+    from povforge import video_quality as quality
+    movie = tmp_path / "movie.mp4"
+    movie.write_bytes(b"movie")
+    (tmp_path / "quality.json").write_text("[" * 4000 + "]" * 4000)
+    assert quality._load(tmp_path) == {}
+    assert quality.read(tmp_path, movie) is None
+    quality.save(tmp_path, movie, {"state": "ok"})
+    assert quality.read(tmp_path, movie) == {"state": "ok"}
+
+
+def test_failed_report_does_not_block_next_movie_or_duplicate_idle_callback(tmp_path, monkeypatch):
+    from povforge import video_quality as quality
+    a, b = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    for movie in (a, b):
+        movie.write_bytes(b"movie")
+    idle = []
+    manager = quality.Manager(tmp_path, on_idle=lambda: idle.append(manager.busy))
+    manager.pending.extend([quality._key(a), quality._key(b)])
+    manager.worker = threading.current_thread()
+    save = quality.save
+
+    def fail_once(root, path, report, **kwargs):
+        if path == quality._key(a):
+            raise RecursionError("bad first report")
+        save(root, path, report, **kwargs)
+
+    monkeypatch.setattr(quality, "check", lambda *a, **kw: {"state": "ok"})
+    monkeypatch.setattr(quality, "save", fail_once)
+    manager._work()
+    assert quality.read(tmp_path, a) is None
+    assert quality.read(tmp_path, b) == {"state": "ok"}
+    assert idle == [False] and manager.worker is None and not manager.busy
+
+
+def test_cancelled_check_does_not_replace_a_completed_report(tmp_path, monkeypatch):
+    from povforge import video_quality as quality
+    path = tmp_path / 'movie.mp4'
+    path.write_bytes(b'first')
+    quality.save(tmp_path, path, {'state':'ok'})
+    manager = quality.Manager(tmp_path)
+
+    def cancel(*args, owner):
+        with owner.lock:
+            owner.closed = True
+        return {'state':'error', 'reason':'decode_failed'}
+
+    monkeypatch.setattr(quality, 'check', cancel)
+    manager.pending.append(str(path))
+    manager._work()
+    assert quality.read(tmp_path, path) == {'state':'ok'}
+    other = tmp_path / 'new.mp4'
+    other.write_bytes(b'other')
+    stamp = path.stat().st_mtime_ns
+    os.utime(other, ns=(stamp, stamp))
+    other.replace(path)
+    assert quality.read(tmp_path, path) is None
+
+
+def test_quality_ignores_album_art_and_uses_only_local_video_inputs(tmp_path, monkeypatch):
+    from povforge import video_quality as quality
+    from povforge.media import LOCAL_INPUT
+    commands = []
+
+    def run(args, *unused):
+        commands.append(args)
+        return json.dumps({'streams':[
+            {'codec_type':'video', 'width':20, 'height':20, 'duration':'1', 'disposition':{'attached_pic':1}},
+            {'codec_type':'video', 'width':320, 'height':180, 'duration':'5'}]}), ''
+
+    monkeypatch.setattr(quality, '_run', run)
+    assert quality.check(tmp_path/'movie.mp4', ffmpeg='ffmpeg')['duration'] == 5
+    assert '0:V:0' in commands[1]
+    for cmd in commands:
+        start = cmd.index('-protocol_whitelist')
+        assert tuple(cmd[start:start + len(LOCAL_INPUT)]) == LOCAL_INPUT
 
 
 def test_real_ffmpeg_sample_finds_black_and_freeze_without_game(tmp_path):

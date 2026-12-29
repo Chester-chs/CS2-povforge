@@ -90,6 +90,11 @@ def test_native_observer_is_not_covered_by_the_dead_players_inputs_or_stats(tmp_
     assert layers["r01_keyboard"] == [64, bytes(4), bytes(4), 256, 320, 384, 448]
     assert layers["r01_hud"][:4] == [("kills", 1), bytes(4), bytes(4), ("kills", 0)]
     assert layers["r01_hud"][-1] == ("kills", 1)
+    # A manual key-sync adjustment must not shift the native spectator switch.
+    render.render_segment(plan, plan.segments[0], track, tmp_path, 1, keyboard=keyboard,
+                          hud=Bar(), offset_frames=-.5, frames=7)
+    assert layers["r01_keyboard"] == [32, bytes(4), bytes(4), 224, 288, 352, 416]
+    assert layers["r01_hud"][1] == bytes(4)
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="needs FFmpeg")

@@ -79,7 +79,7 @@ def record_fps(prefs: dict) -> int:
     return value if type(value) is int and value in FRAME_RATES else 60
 
 
-_PREFS_WRITE_LOCK = threading.Lock()
+_PREFS_WRITE_LOCK = threading.RLock()
 _PREFS_UNREADABLE: dict[str, str] = {}   # app.json path -> name of the unreadable copy kept beside it
 
 
@@ -123,7 +123,7 @@ def load_prefs() -> dict:
                 raise ValueError("The settings file does not hold settings.")
             saved.setdefault("folders_set", True)    # set up before this existed: keep their folders
             prefs.update(saved)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, RecursionError) as e:
             # Start from the defaults, but keep what was there: the next save must not destroy it.
             # A file that only could not be opened (in use, no permission) may be fine: it stays
             # in place and is moved aside only when a save would otherwise replace it.
@@ -131,6 +131,32 @@ def load_prefs() -> dict:
             _PREFS_UNREADABLE[str(f)] = kept.name if kept else ""
             print(f"Settings could not be read ({e}); " +
                   (f"the file was kept as {kept}" if kept else f"{f} is left in place"), flush=True)
+    # A partially edited settings file can still be valid JSON. Reject only
+    # unusable fields and never start the watcher on an unknown directory.
+    if not isinstance(prefs["output"], str) or not prefs["output"].strip() or "\0" in prefs["output"]:
+        prefs.update(output=str(default_output()), folders_set=False, auto_mm=False)
+    for field in ("demo_folders", "demo_files", "demo_order"):
+        if field in prefs:
+            entries = prefs[field] if isinstance(prefs[field], list) else []
+            prefs[field] = [v for v in entries if isinstance(v, str) and v.strip() and "\0" not in v]
+    folders = prefs.get("player_folders")
+    prefs["player_folders"] = {
+        sid: entry for sid, entry in (folders.items() if isinstance(folders, dict) else ())
+        if isinstance(entry, dict) and isinstance(entry.get("folder"), str) and entry["folder"].strip()
+    }
+    if not isinstance(prefs.get("player_look_urls"), dict):
+        prefs["player_look_urls"] = {}
+    if prefs["lang"] not in ("", "zh", "en"):
+        prefs["lang"] = ""
+    since = prefs.get("auto_mm_since")
+    if type(since) not in (int, float) or not 0 < since < 2**63:
+        prefs.pop("auto_mm_since", None)
+        prefs["auto_mm"] = False
+    if "auto_mm_folder" in prefs and (not isinstance(prefs["auto_mm_folder"], str)
+                                     or "\0" in prefs["auto_mm_folder"]
+                                     or not Path(prefs["auto_mm_folder"]).is_absolute()):
+        prefs.pop("auto_mm_folder")
+        prefs["auto_mm"] = False
     prefs.pop("upload_4k", None)
     prefs.pop("minimap", None)
     prefs.pop("show_enemies", None)
@@ -177,7 +203,7 @@ def assistant_settings(prefs: dict) -> None:
     """Keep only chat settings that can be used: a known provider, model names and addresses
     that pass the same checks as when they were entered."""
     from ..assistant import providers
-    if prefs.get("assistant_provider") not in providers.BY_ID:
+    if not isinstance(prefs.get("assistant_provider"), str) or prefs["assistant_provider"] not in providers.BY_ID:
         prefs["assistant_provider"] = ASSISTANT_DEFAULTS["assistant_provider"]
     for key, check in (("assistant_models", providers.check_model), ("assistant_urls", providers.check_url)):
         kept = {}

@@ -1,9 +1,29 @@
 from concurrent.futures import ThreadPoolExecutor
 from shutil import copyfile
+import zipfile
 
 import pytest
 
 from povforge import archive_library as library
+
+
+def test_pack_repair_preserves_unaffected_and_replaced_maps(tmp_path):
+    cache, source = tmp_path / "cache", tmp_path / "series.zip"
+    originals = [b"PBDEMS2\0" + bytes([i]) for i in range(3)]
+    with zipfile.ZipFile(source, "w") as pack:
+        for i, data in enumerate(originals):
+            pack.writestr(f"stage-{i}/same.dem", data)
+    first, second, third = library.archive_demos(source, cache, extract=True)
+    before = first.stat()
+    second.unlink()
+    third.write_bytes(b"separate replacement")
+    recovered = library.archive_demos(source, cache, extract=True)
+    assert [p.read_bytes() for p in recovered] == originals
+    assert recovered[:2] == [first, second]
+    assert first.stat().st_ino == before.st_ino and first.stat().st_mtime_ns == before.st_mtime_ns
+    assert third.read_bytes() == b"separate replacement"
+    assert recovered[2] != third and recovered[2].name == third.name
+    assert library.archive_demos(source, cache, extract=False) == recovered
 
 
 def test_cold_refresh_cached_read_and_identical_archive_in_second_folder(tmp_path, monkeypatch):

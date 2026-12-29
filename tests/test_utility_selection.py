@@ -2,6 +2,7 @@
 import json
 import shutil
 import subprocess
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -80,12 +81,50 @@ def test_two_close_smokes_are_distinct_and_other_players_do_not_cut_the_shot(tmp
     assert (both.start_tick, both.end_tick, both.event_ticks) == (28, 1050, (348, 619))
 
 
+def test_interleaved_players_keep_order_without_replaying_the_same_setup(tmp_path, monkeypatch):
+    rows = [throw("a", 300), throw("b", 400, sid="22"), throw("c", 510), throw("d", 650)]
+    _, sources, pick = scene(tmp_path, monkeypatch, rows)
+    items = pick("a", "b", "c", "d")
+    items[1] = replace(items[1], steamid="22")
+    first, other, last = check_only(sources, items, rows)
+    assert [v.event_ticks for v in (first, other, last)] == [(300,), (400,), (510, 650)]
+    assert 300 < first.end_tick <= last.start_tick <= 510 - 34
+
+
 def test_missing_inputs_still_exclude_other_projectiles(tmp_path, monkeypatch):
     rows = [throw("a", 312, "fire"), throw("b", 400), throw("c", 460, "flash")]
     for row in rows:
         row["motion"] = utility_motion._fallback(row["tick"], 0, 64)
     _, sources, pick = scene(tmp_path, monkeypatch, rows)
     check_only(sources, pick("b"), rows)
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_partial_demo_only_offers_recordable_players_and_rejects_old_selections(tmp_path, monkeypatch, queued):
+    from povforge import utility_events
+    from test_utility_events import _match, _throw
+
+    path = tmp_path / "partial.dem"
+    path.write_bytes(b"fixture")
+    data = _match(monkeypatch, {"grenade_thrown": [_throw(150, "smokegrenade", "11"),
+                                                   _throw(180, "flashbang", "90")]})
+    data.path = path
+    monkeypatch.setattr(demo, "load_demo", lambda _: data)
+    # Both events are genuine, but the roster only has a POV for player 11.
+    rows = utility_events.analyze(data)
+    assert [r["steamid"] for r in rows] == ["11", "90"]
+    if not queued:
+        result = utility.inspect(path, tmp_path / "work")
+        assert [r["id"] for r in result["throws"]] == [rows[0]["id"]]
+        return
+    items = [reel.ReelItem(str(path), r["steamid"], 1, "utility", throw_id=r["id"],
+                           revision=utility.revision(path)) for r in rows]
+    sources = {str(path): (data, {})}
+    assert utility.views(items[:1], sources)[0].event_ticks == (150,)
+    monkeypatch.setattr(reel_events, "load_sources", lambda *_: sources)
+    monkeypatch.setattr(pipeline, "whole_match_job", lambda *_: pytest.fail("stale selection reached capture"))
+    with pytest.raises(ValueError, match="stale throw"):
+        reel.run(Config(output_dir=tmp_path), "Mixed", items)
 
 
 @pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="FFmpeg required")

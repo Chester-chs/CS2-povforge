@@ -205,15 +205,17 @@ def test_optional_camera_shares_recording_key_and_index_uses_rendered_frames(mat
         assert len(calls) == 1 and len(markers) == 2
 
 
-def test_replaced_demo_between_captures_never_starts_landing_camera(match, monkeypatch, tmp_path):
+@pytest.mark.parametrize("landing", [True, False])
+def test_replaced_demo_after_capture_stops_before_landing_or_render(match, monkeypatch, tmp_path, landing):
     path, data, _, info = match
     source, = info["executes"]
-    edit = {"landing": True}
+    edit = {"landing": landing}
     plan, rows = execute_recording.selection(path, info, source["id"], source["entry"], edit)
     items = [reel.ReelItem(**{k: v for k, v in row.items() if k != "name"}) for row in rows]
     throws = utility.selected_rows(info["throws"], plan["throw_ids"])
     monkeypatch.setattr(execute_recording, "_resolve", lambda *_: (data, plan, throws))
     monkeypatch.setattr(execute_recording, "_record", lambda *_: path.write_bytes(b"replaced"))
+    monkeypatch.setattr(execute_video, "render", lambda *a, **k: pytest.fail("stale POVs"))
     monkeypatch.setitem(sys.modules, "povforge.execute_landings",
                         SimpleNamespace(capture_landings=lambda *_: pytest.fail("stale demo")))
     with pytest.raises(ValueError, match="changed"):

@@ -160,9 +160,13 @@ def _verified_download(url: str, dest: Path, digest: str, what: str, progress: P
 
 def _replace_directory(src: Path, target: Path) -> None:
     """Stage on the same volume. Keep the backup outside the temporary tree even if rollback fails."""
-    if not target.exists():
+    try:
+        info = target.lstat()
+    except FileNotFoundError:
         src.rename(target)
         return
+    if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise RuntimeError(f"The component directory is occupied by a file or link: {target.name}")
     backup = target.with_name(f".{target.name}.previous-{uuid.uuid4().hex}")
     target.rename(backup)
     try:
@@ -186,7 +190,7 @@ def _extract(zip_path: Path, target: Path, strip_top: bool, *,
                 # zipfile normalizes invalid characters on Windows. Reject names
                 # that can silently overwrite another member during extraction.
                 if (path in seen or path.anchor or ".." in path.parts or re.search(r'[<>:"|?*\x00-\x1f]', m.orig_filename)
-                        or any(p.endswith((" ", ".")) for p in path.parts)
+                        or any(p.endswith((" ", ".")) or PureWindowsPath(p).is_reserved() for p in path.parts)
                         or stat.S_ISLNK(m.external_attr >> 16)):
                     raise RuntimeError(f"Unsafe path in {zip_path.name}: {m.filename}")
                 seen.add(path)

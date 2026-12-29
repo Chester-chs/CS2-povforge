@@ -24,6 +24,7 @@ CALLS = {"povforge_status": "status", "list_demos": "demos", "inspect_demo": "in
          "find_highlights": "highlights", "list_videos": "videos", "add_match_recording": "add_match",
          "add_reel": "add_reel", "add_lyrics": "add_lyrics", "start_queue": "start", "pause_queue": "pause",
          "cancel_recording": "cancel", "remove_queued": "remove"}
+READ_ONLY = ("povforge_status", "povforge_guide", "list_demos", "inspect_demo", "find_highlights", "list_videos")
 CONFIRM = ("start_queue", "cancel_recording", "remove_queued", "add_lyrics")      # the user clicks first
 LABELS = {
     "povforge_status": ("查看 PovForge 状态", "Checking PovForge"),
@@ -123,7 +124,8 @@ def explain(sdk, error: Exception, label: tuple[str, str], key: str = "") -> Pro
 
 def broken(error: Exception) -> bool:
     """A connection that failed while a reply streamed in (the SDKs pass these on unwrapped)."""
-    return isinstance(error, OSError) or type(error).__module__.split(".")[0] in ("httpx2", "httpcore2", "h11")
+    return isinstance(error, OSError) or type(error).__module__.split(".")[0] in (
+        "httpx", "httpcore", "httpx2", "httpcore2", "h11")
 
 
 _tools_cache: list[dict] | None = None
@@ -433,6 +435,8 @@ class Assistant:
 
     def _respond(self, chat: _Chat) -> Reply | None:
         for attempt in range(3):
+            if chat.cancel.is_set():
+                return None
             sink = _Sink(self, chat)
             try:
                 reply = chat.adapter.respond(sink)
@@ -443,7 +447,9 @@ class Assistant:
                                         "The model sent unreadable tool arguments three times; "
                                         "rephrase or try another model.") from None
                 continue
-            except ProviderError:
+            except Exception:
+                # A stream can fail after a partial answer, even outside the
+                # provider's own exception classes. Never leave it marked live.
                 sink.done()
                 raise
             sink.done()
@@ -498,22 +504,29 @@ class Assistant:
             except (ValueError, OSError) as e:
                 return finish("error", False, str(e), str(e))
             call = replace(call, args={**call.args, "query": query})
+        target = None
         if call.name in CONFIRM:
-            if not self._ask(chat, item, _question(self.app, call)):
+            target = _queue_target(self.app, call)
+            if not self._ask(chat, item, _question(self.app, call, target)):
                 if chat.cancel.is_set():
                     return finish("cancelled", False, "The user stopped this turn; the tool did not run.")
                 return finish("declined", False, "The user declined this action in the app; it did not run.")
+            if target != _queue_target(self.app, call):
+                return finish("error", False, service.QUEUE_CHANGED, service.QUEUE_CHANGED)
             with self._lock:
+                if chat is not self._chat or chat.cancel.is_set():
+                    return finish("cancelled", False, "The user stopped this turn; the tool did not run.")
                 item["state"] = "running"
                 self._bump()
         try:
-            result = service.call(self.app, CALLS[call.name], call.args, library=library)
+            result = service.call(self.app, CALLS[call.name], call.args, library=library, expected=target)
             return finish("done", True, json.dumps(result, ensure_ascii=False))
-        except (ValueError, OSError) as e:      # service.AgentError is a ValueError: a refusal to pass on
+        except service.AgentError as e:
             return finish("error", False, str(e), str(e))
         except Exception as e:
-            print(f"Assistant tool {call.name} failed: {e!r}", flush=True)
-            return finish("error", False, f"PovForge failed: {e}", f"PovForge 出错了 / PovForge failed: {e}")
+            print(f"Assistant tool {call.name} failed: {type(e).__name__}", flush=True)
+            return finish("error", False, "PovForge could not complete the action.",
+                          "操作失败，请检查任务状态。 The action failed. Check the task status.")
 
     def _ask(self, chat: _Chat, item: dict, question: dict) -> bool:
         event = threading.Event()
@@ -624,17 +637,33 @@ def _detail(call: Call) -> str:
     return " · ".join(parts)[:200]
 
 
-def _question(app, call: Call) -> dict:
+def _queue_target(app, call: Call) -> tuple:
+    """Identify the work being approved. Titles and queue counts alone can be reused."""
+    if call.name == "cancel_recording":
+        job = app.job.snapshot()
+        return (job.get("item"), job.get("state"), job.get("started"),
+                str(job.get("title") or job.get("player") or "")[:80])
+    if call.name in ("start_queue", "remove_queued"):
+        items = app.queue.snapshot().get("items", [])
+        if call.name == "start_queue":
+            return tuple(i.get("id") for i in items if i.get("state") == "queued")
+        item_id = (call.args or {}).get("id")
+        return next(((i["id"], i.get("state"), str(i.get("name") or "")[:80])
+                     for i in items if i.get("id") == item_id), ())
+    return ()
+
+
+def _question(app, call: Call, target: tuple | None = None) -> dict:
     """What the user is asked to confirm, in both languages."""
-    snap = app.queue.snapshot()
+    if target is None:
+        target = _queue_target(app, call)
     if call.name == "start_queue":
-        waiting = sum(i.get("state") == "queued" for i in snap.get("items", []))
+        waiting = len(target)
         return {"zh": f"开始录制队列里等待的 {waiting} 个任务？录制时会自动打开 CS2，期间不能玩游戏。",
                 "en": f"Start recording the {waiting} waiting item(s)? PovForge opens CS2 itself; "
                       f"the game can't be played meanwhile."}
     if call.name == "cancel_recording":
-        job = app.job.snapshot()
-        name = str(job.get("title") or job.get("player") or "")[:80]
+        name = target[-1]
         return {"zh": f"取消正在录制的{('「' + name + '」') if name else '任务'}？已经录好的部分不会保存成片。",
                 "en": f"Cancel the recording{(' “' + name + '”') if name else ''}? "
                       f"What was recorded so far is not saved as a video."}
@@ -666,7 +695,6 @@ def _question(app, call: Call) -> dict:
             en += " No lyrics go to a translation service."
         return {"zh": zh, "en": en}
     item_id = (call.args or {}).get("id")
-    item = next((i for i in snap.get("items", []) if i.get("id") == item_id), None)
-    name = str((item or {}).get("name") or "")[:80]
+    name = target[-1] if target else ""
     return {"zh": f"从队列里移除 #{item_id}{('「' + name + '」') if name else ''}？",
             "en": f"Remove #{item_id}{(' “' + name + '”') if name else ''} from the queue?"}

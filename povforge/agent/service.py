@@ -27,6 +27,8 @@ REEL_MODES = ("kill_events", "kills_deaths", "duel", "kills")
 KILL_TYPES = ("smoke", "noscope", "wallbang", "blind", "air", "long")      # model.KILL_TRAITS
 LIST_MAX = 200
 TEXT_MAX = 8192
+QUEUE_CHANGED = ("任务已变化或操作未完成，请先检查队列。 "
+                 "The recording or queue changed, or the action failed. Check the queue before retrying.")
 
 # Why a recording cannot start (preflight.environment keys), for the assistant to pass on.
 BLOCKERS = {
@@ -235,10 +237,10 @@ def _weapon_hits(info, sid, opponent, weapons, kinds):
             continue
         duel = not opponent or (victim in players and (e.get("round"), attacker, victim) in eligible)
         if (duel and e.get("pov", True) and not e.get("posthumous")
-                and (e.get("weapon_filter") in weapons or _weapon(e.get("weapon")) in weapons)
+                and (not weapons or e.get("weapon_filter") in weapons or _weapon(e.get("weapon")) in weapons)
                 and (not kinds or any(k in (e.get("traits") or []) for k in kinds))):
             kept.append(e)
-        elif e.get("tick") is not None:
+        elif weapons and e.get("tick") is not None:
             blocked.add((e.get("round"), e["tick"]))
     return [e for e in kept if (e.get("round"), e.get("tick")) not in blocked]
 
@@ -248,31 +250,25 @@ def _rounds(info: dict, player: dict, mode: str, opponent: dict | None = None,
     """Every round of the player with what happened in it (app.js reelCandidates).
     With weapons or kill types only the kills that match count."""
     sid = player["steamid"]
-    if weapons:
+    if weapons or kinds:
         hits = _weapon_hits(info, sid, opponent["steamid"] if mode == "duel" else None, weapons, kinds)
     if mode == "duel":
         pair = {sid, opponent["steamid"]}
-        fights = hits if weapons else [e for e in info.get("duels") or []
-                                      if {e.get("attacker"), e.get("victim")} == pair]
+        fights = hits if weapons or kinds else [e for e in info.get("duels") or []
+                                                if {e.get("attacker"), e.get("victim")} == pair]
         return [{"round": r, "kills": sum(e.get("round") == r for e in fights), "headshots": 0, "clutch": 0,
                  "died": False, "won": None, "score": 0} for r in sorted({e.get("round") for e in fights})]
     counts = ((player.get("rounds_event_k") if mode != "kills" and player.get("rounds_event_k") else None)
               or player.get("rounds_k") or [])
-    events = (info.get("recording_details") or {}).get("events") or []
     out = []
     for i, kills in enumerate(counts):
         row = {"round": i + 1, "kills": kills, "headshots": _at(player.get("rounds_hs"), i),
                "clutch": _at(player.get("rounds_clutch"), i), "died": bool(_at(player.get("rounds_died"), i, False)),
                "won": bool(_at(player.get("rounds_won"), i, False))}
-        if weapons:
+        if weapons or kinds:
             mine = [e for e in hits if e.get("round") == i + 1]
-            if not mine:
+            if not mine and weapons:
                 continue
-            row.update(kills=len(mine), headshots=sum(1 for e in mine if e.get("headshot")))
-        elif kinds:
-            mine = [e for e in events if e.get("round") == i + 1 and e.get("attacker") == sid
-                    and e.get("victim") != sid
-                    and any(k in (e.get("traits") or []) for k in kinds)]
             row.update(kills=len(mine), headshots=sum(1 for e in mine if e.get("headshot")))
         row["score"] = row["kills"] * 10 + row["headshots"] + (25 * row["clutch"] if row["clutch"] else 0)
         out.append(row)
@@ -519,6 +515,10 @@ def add_reel(app, demos: list[str], player: str, mode: str = "kills", rounds: li
         o = _player(info, opponent, "opponent") if mode == "duel" else None
         name = name or p.get("name", "")
         rows = _rounds(info, p, mode, o, ws, ks)
+        if ks:
+            # Highlight searches also report clutches. A reel with a kill-type
+            # filter needs an actual matching POV kill in every selected round.
+            rows = [r for r in rows if r["kills"]]
         if picks is None:
             chosen = _automatic(rows, mode, bool(ws or ks))
         else:
@@ -529,7 +529,8 @@ def add_reel(app, demos: list[str], player: str, mode: str = "kills", rounds: li
             if outside:
                 raise AgentError(f"第 {n + 1} 场只有 {total} 个回合，没有 {outside} / "
                                  f"demo {n + 1} has {total} rounds; {outside} do not exist")
-            chosen = [by_round.get(r) or {"round": r, "score": 0} for r in wanted if not ws or r in by_round]
+            chosen = [by_round.get(r) or {"round": r, "score": 0} for r in wanted
+                      if not (ws or ks) or r in by_round]
         for r in chosen:
             clips.append({"demo": path, "steamid": p["steamid"], "round": r["round"], "mode": mode,
                           "name": f"{p.get('name', '')} → {o.get('name', '')}" if o else p.get("name", ""),
@@ -585,21 +586,35 @@ def _problem(check: dict) -> str:
     return f"{zh}无法写入，请在 PovForge 里换个位置 / The {en} cannot be written to; choose another in PovForge"
 
 
-def start(app) -> dict:
+def _apply_queue_action(action, *args, expected: tuple | None) -> None:
+    """The queue or job rechecks a chat approval under its own lock, at the point of mutation."""
+    applied = action(*args) if expected is None else action(*args, expected=expected)
+    if applied is False:
+        raise AgentError(QUEUE_CHANGED)
+
+
+def start(app, *, expected: tuple | None = None) -> dict:
     """Record what waits, after the checks the page runs before recording."""
+    with _gui().recording_start(app) as allowed:
+        if not allowed:
+            raise AgentError("更新正在安装，请稍后再试。 An update is being installed.")
+        return _start_checked(app, expected)
+
+
+def _start_checked(app, expected: tuple | None) -> dict:
     from ..preflight import environment
     waiting = [i for i in app.queue.snapshot()["items"] if i["state"] == "queued"]
     if not waiting:
         return {"started": False, "reason": "Nothing is queued."}
     if _busy(app):
-        app.queue.resume()
+        _apply_queue_action(app.queue.resume, expected=expected)
         return {"started": True, "note": "A recording is running; the waiting work follows it."}
     checks = _gui().recording_storage(app.prefs, waiting[0]) + environment(dict(app.setup.status()))
     problems = [_problem(c) for c in checks if c["state"] == "error"]
     if problems:
         return {"started": False, "problems": problems,
                 "hint": "Tell the user what to fix, then call start_queue again."}
-    app.queue.resume()
+    _apply_queue_action(app.queue.resume, expected=expected)
     return {"started": True, "note": "Recording; PovForge starts CS2 itself and restores the user's settings afterwards."}
 
 
@@ -608,26 +623,28 @@ def pause(app) -> dict:
     return {"paused": True, "note": "A running recording finishes; nothing after it starts until start_queue."}
 
 
-def cancel(app) -> dict:
+def cancel(app, *, expected: tuple | None = None) -> dict:
     if not _busy(app):
         return {"cancelled": False, "reason": "Nothing is recording."}
-    app.job.cancel()
+    _apply_queue_action(app.job.cancel, expected=expected)
     return {"cancelled": True, "note": "The queue pauses after a cancelled recording; start_queue goes on."}
 
 
-def remove(app, item_id: int) -> dict:
+def remove(app, item_id: int, *, expected: tuple | None = None) -> dict:
     item = next((i for i in app.queue.snapshot()["items"] if i["id"] == item_id), None)
     if item is None:
         raise AgentError(f"队列里没有编号 {item_id} / No queued item {item_id}")
     if item["state"] == "running":
         raise AgentError("这个任务正在录制，先用 cancel_recording 停下 / It is recording; cancel_recording stops it")
-    app.queue.remove(item_id)
+    _apply_queue_action(app.queue.remove, item_id, expected=expected)
     return {"removed": item_id}
 
 
-def call(app, name: str, args: dict, *, library) -> dict:
-    """The /agent/v1/<name> request with its JSON arguments."""
-    a = args if isinstance(args, dict) else {}
+def call(app, name: str, args: dict, *, library, expected: tuple | None = None) -> dict:
+    """The /agent/v1/<name> request. Only the in-app chat supplies expected, never the JSON arguments."""
+    if not isinstance(args, dict):
+        raise AgentError("参数必须是 JSON 对象 / Arguments must be a JSON object")
+    a = args
     if name == "status":
         return status(app)
     if name == "demos":
@@ -641,7 +658,11 @@ def call(app, name: str, args: dict, *, library) -> dict:
     if name == "videos":
         return videos(app, _text(a.get("query"), "query", 200), _int(a.get("limit"), "limit", 20, 1, LIST_MAX))
     if name == "add_match":
-        rounds = a.get("rounds") or []
+        # null is "not given", as for every other argument. Other malformed
+        # values must not turn into a request for the whole match.
+        rounds = a.get("rounds")
+        if rounds is None:
+            rounds = []
         if not isinstance(rounds, list) or len(rounds) > 1000 or any(type(r) is not int for r in rounds):
             raise AgentError("rounds 应该是回合号列表，比如 [1, 5] / rounds must be a list of round numbers")
         return add_match(app, _text(a.get("demo"), "demo"), _text(a.get("player"), "player", 160), rounds,
@@ -658,11 +679,11 @@ def call(app, name: str, args: dict, *, library) -> dict:
                           _text(a.get("query"), "query", 200), _text(a.get("method"), "method", 20) or "recognize",
                           _flag(a.get("translate"), "translate"))
     if name == "start":
-        return start(app)
+        return start(app, expected=expected)
     if name == "pause":
         return pause(app)
     if name == "cancel":
-        return cancel(app)
+        return cancel(app, expected=expected)
     if name == "remove":
-        return remove(app, _int(a.get("id"), "id", 0, 1, 10**9))
+        return remove(app, _int(a.get("id"), "id", 0, 1, 10**9), expected=expected)
     raise KeyError(name)

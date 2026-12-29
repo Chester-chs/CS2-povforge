@@ -81,6 +81,65 @@ def test_counter_tail_ignores_invalid_positions_and_preserves_old_indexes():
         assert cuts[20]['tail'] == {'counter': 3}
 
 
+def test_trim_keeps_a_round_marker_exactly_on_a_fractional_cut():
+    from povforge import cut_review
+    info = VideoInfo(64, 48, 5, 300, 60)
+    # 123 / 60 * 60 evaluates to 122.99999999999999.
+    data = {'events':[{'at':123/60, 'kind':'round'}, {'at':122.99/60, 'kind':'kill'}]}
+    deltas = {123:-12}
+    events, _ = cut_review._remap(data, {}, cut_review._EditClock(deltas), deltas, info, 0, 288)
+    assert events == [{'at':111/60, 'kind':'round'}]
+
+
+def test_changed_extension_source_during_encoding_is_not_published(tmp_path, monkeypatch):
+    from povforge import cut_review
+    movie, target = tmp_path / 'movie.mp4', tmp_path / 'edited.mp4'
+    movie.write_bytes(b'original')
+    work = tmp_path / 'work'
+    work.mkdir()
+    raw = work / 'raw.mp4'
+    raw.write_bytes(b'unchanged')
+    tail = {'file':'raw.mp4', 'key':video_index.file_key(raw, raw.stat()), 'end':1, 'limit':3}
+    video_index.write(movie, [], cuts=[{'at':1, 'tail':tail}])
+    monkeypatch.setattr(cut_review, 'probe', lambda *a, **k: VideoInfo(64, 48, 5, 50, 10))
+
+    def encode(source, out, *args):
+        raw.write_bytes(b'replaced')
+        out.write_bytes(b'partial')
+
+    monkeypatch.setattr(cut_review, '_encode_spans', encode)
+    with pytest.raises(ValueError, match='source recording'):
+        cut_review.render(movie, target, work, 'ffmpeg', [{'at':1, 'delta':.2}])
+    assert not target.exists() and not video_index.sidecar(target).exists()
+
+
+@pytest.mark.parametrize('existing', ['video', 'index', 'race'])
+def test_cut_export_never_overwrites_another_movie_or_its_index(tmp_path, monkeypatch, existing):
+    from povforge import cut_review
+    source = tmp_path / 'movie.mp4'
+    target = tmp_path / 'edited.mp4'
+    source.write_bytes(b'original')
+    idx = video_index.sidecar(target)
+    monkeypatch.setattr(cut_review, 'probe', lambda *args, **kwargs: VideoInfo(64, 48, 4, 40, 10))
+    if existing == 'race':
+        write = video_index.write
+
+        def concurrent(*args, **kwargs):
+            target.write_bytes(b'other')
+            return write(*args, **kwargs)
+
+        monkeypatch.setattr(video_index, 'write', concurrent)
+    else:
+        (target if existing == 'video' else idx).write_bytes(b'other')
+    with pytest.raises(FileExistsError):
+        cut_review.render(source, target, tmp_path / 'work', 'ffmpeg', [{'at':1, 'delta':0}])
+    assert source.read_bytes() == b'original'
+    if existing == 'index':
+        assert idx.read_bytes() == b'other' and not target.exists()
+    else:
+        assert target.read_bytes() == b'other' and not idx.exists()
+
+
 @pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='requires FFmpeg')
 def test_counter_extension_stays_in_padded_game_picture(tmp_path):
     from povforge import cut_review, effects, reel

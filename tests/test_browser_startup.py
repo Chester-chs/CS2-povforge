@@ -75,3 +75,38 @@ def test_persistent_port_file_lock_times_out_and_cleans_up(tmp_path, monkeypatch
     with pytest.raises(RuntimeError, match='did not start'):
         cdp.Browser(timeout=.3)
     assert proc.terminated and not profile.exists()
+
+
+def test_failed_process_creation_releases_the_isolated_profile(tmp_path, monkeypatch):
+    _, profile, _ = fake_browser(tmp_path, monkeypatch, ['not started'])
+    monkeypatch.setattr(cdp.subprocess, 'Popen', lambda *a, **k: (_ for _ in ()).throw(OSError('missing browser')))
+    with pytest.raises(OSError, match='missing browser'):
+        cdp.Browser()
+    assert not profile.exists()
+
+
+def test_close_uses_the_original_browser_endpoint_only_once(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    proc, profile, _ = fake_browser(tmp_path, monkeypatch, ['9222\n/devtools/browser/session-id\n'])
+    proc.terminated = True
+    ws = Mock()
+    open_socket = Mock(return_value=ws)
+    monkeypatch.setattr(cdp, 'WebSocket', open_socket)
+    monkeypatch.setattr(cdp.urllib.request, 'urlopen', lambda *a, **k: pytest.fail('must not rediscover a reused port'))
+    browser = cdp.Browser()
+    browser.close()
+    browser.close()
+    open_socket.assert_called_once_with('ws://127.0.0.1:9222/devtools/browser/session-id', timeout=5)
+    ws.send.assert_called_once()
+    ws.close.assert_called_once()
+    assert not profile.exists()
+
+
+def test_failed_inspection_handshake_closes_the_socket(monkeypatch):
+    from unittest.mock import Mock
+    sock = Mock()
+    sock.recv.return_value = b'HTTP/1.1 404 Not Found\r\n\r\n'
+    monkeypatch.setattr(cdp.socket, 'create_connection', lambda *a, **k: sock)
+    with pytest.raises(ConnectionError):
+        cdp.WebSocket('ws://127.0.0.1:9222/devtools/page/mock')
+    sock.close.assert_called_once()

@@ -19,7 +19,7 @@ class LibraryPlayer:
             with self.lock:
                 self.sessions={k:v for k,v in self.sessions.items() if time.monotonic()-v[3]<7200}
                 while len(self.sessions)>=16: self.sessions.pop(next(iter(self.sessions)))
-                self.sessions[key]=(target,st.st_size,st.st_mtime_ns,time.monotonic())
+                self.sessions[key]=(target,st.st_size,st.st_mtime_ns,time.monotonic(),st.st_dev,st.st_ino)
             from .video_index import read
             return {'src':'/api/library/video?id='+key,'events':read(target,row.get('index_work') or work),'name':row.get('name',target.stem)}
         except (OSError,ValueError,TypeError):
@@ -28,10 +28,11 @@ class LibraryPlayer:
     def get(self,key):
         with self.lock: item=self.sessions.get(key)
         if item is None: return None
-        path,size,stamp,created=item
+        path,size,stamp,created,device,inode=item
         try:
             st=path.stat()
-            if time.monotonic()-created<7200 and path.is_file() and st.st_size==size and st.st_mtime_ns==stamp:
+            if (time.monotonic()-created<7200 and path.is_file() and
+                    (st.st_size,st.st_mtime_ns,st.st_dev,st.st_ino)==(size,stamp,device,inode)):
                 return path
         except OSError: pass
         with self.lock: self.sessions.pop(key,None)

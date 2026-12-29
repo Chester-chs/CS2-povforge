@@ -113,6 +113,16 @@ def test_backup_records_owner_process_and_matches_only_that_process(tmp_path, mo
     assert not settings_guard.owned_by(os.getpid() + 1)
 
 
+def test_partial_manifest_with_matching_pid_does_not_authorize_game_shutdown(tmp_path, monkeypatch):
+    monkeypatch.setenv("POVFORGE_STATE", str(tmp_path / "state"))
+    directory = settings_guard.guard_dir()
+    directory.mkdir(parents=True)
+    path = directory / "manifest.json"
+    path.write_text(json.dumps({"owner_pid": os.getpid()}), encoding="utf-8")
+    assert not settings_guard.owned_by(os.getpid())
+    assert path.exists() and settings_guard.pending()
+
+
 @pytest.mark.parametrize("owner", [None, "old_process"])
 def test_stale_backup_never_authorizes_cancel_to_kill_user_game(tmp_path, monkeypatch, owner):
     user, cfg = pending_files(tmp_path, monkeypatch)

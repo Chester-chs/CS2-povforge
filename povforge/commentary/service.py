@@ -19,7 +19,7 @@ from .reviewed import MISMATCH, START_SLACK, Reviewed
 from .scan import Reader
 from .source import build_timeline
 from .style import normalize_style
-from .voice import VoiceExtractor
+from .voice import IncompleteAudio, VoiceExtractor
 
 
 def _identity(path: Path) -> str:
@@ -204,6 +204,8 @@ class Alignment:
                 if not look:
                     raise
                 self.extractor.extract(self.source, at, length, voice)
+        except IncompleteAudio:
+            raise
         except ValueError as exc:
             self.log(str(exc))
             return None

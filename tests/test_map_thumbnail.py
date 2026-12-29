@@ -6,6 +6,14 @@ import pytest
 from povforge import maps
 
 
+def test_unofficial_radar_name_is_rejected_before_io(tmp_path, monkeypatch):
+    monkeypatch.setenv('POVFORGE_CACHE', str(tmp_path))
+    monkeypatch.setattr(maps, '_download', lambda *a: pytest.fail('unexpected radar access'))
+    with pytest.raises(RuntimeError, match='map'):
+        maps.get_map('workshop/123/de_test')
+    assert not list(tmp_path.iterdir())
+
+
 def test_scene_download_is_cached_across_calls(tmp_path, monkeypatch):
     monkeypatch.setenv('POVFORGE_CACHE', str(tmp_path))
     calls = []

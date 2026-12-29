@@ -5,6 +5,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from math import isfinite
+from numbers import Real
 
 from . import demo
 from .planner import match_round_starts
@@ -31,7 +32,15 @@ def _text(value):
 
 def _rows(events, name):
     frame = events.get(name)
-    return frame.itertuples(index=False) if frame is not None else ()
+    if frame is None or not {"tick", "user_steamid"} <= set(frame.columns):
+        return
+    for row in frame.itertuples(index=False):
+        # An invalid player must not poison the batched input lookup, and a
+        # missing event time must not be mistaken for the start of the demo.
+        sid = demo._sid(row.user_steamid)
+        if (sid and sid.isascii() and sid.isdecimal() and len(sid) <= 20 and 0 < int(sid) < 2**64
+                and isinstance(row.tick, Real) and isfinite(row.tick) and row.tick == int(row.tick)):
+            yield int(row.tick), sid, row
 
 
 def _flights(parser):
@@ -67,10 +76,9 @@ def _positions(parser, data, events, launches):
         # explicit spawn since the preceding round is still useful in a split demo.
         if i and starts[i] == r.freeze_end_tick and starts[i] not in data.round_starts:
             starts[i] = data.rounds[i - 1].end_tick + 1
-    for row in _rows(events, "player_spawn"):
-        tick, sid = int(row.tick), demo._sid(row.user_steamid)
+    for tick, sid, _ in _rows(events, "player_spawn"):
         i = bisect_right(starts, tick) - 1
-        if sid and i >= 0 and tick <= data.rounds[i].freeze_end_tick:
+        if i >= 0 and tick <= data.rounds[i].freeze_end_tick:
             key = (data.rounds[i].number, sid)
             spawn_ticks[key] = max(tick, spawn_ticks.get(key, -1))
     # The first round of a broadcast can start after player_spawn. Stay inside
@@ -82,7 +90,9 @@ def _positions(parser, data, events, launches):
         ticks.update(pair)
     frame = parser.parse_ticks(["X", "Y", "Z", "last_place_name", "team_num", "is_alive"],
                                ticks=sorted(ticks))
-    samples = {(int(p.tick), demo._sid(p.steamid)): p for p in frame.itertuples(index=False)}
+    if frame is None or not {"tick", "steamid"} <= set(frame.columns):
+        return {}, {}
+    samples = {(int(p.tick), demo._sid(p.steamid)): p for p in frame.itertuples(index=False) if p.tick in ticks}
     spawns = {}
     for _, sid, _, r, _ in launches:
         key = (r.number, sid)
@@ -91,7 +101,7 @@ def _positions(parser, data, events, launches):
         # player_spawn's user_X/Y/Z can still describe the PREVIOUS round.
         for t in (spawn_ticks.get(key), *frozen[r.number]):
             sample = samples.get((t, sid))
-            if sample and demo._flag(sample.is_alive) and _xyz(sample) is not None:
+            if sample and demo._flag(getattr(sample, "is_alive", None)) and _xyz(sample) is not None:
                 spawns[key] = sample
                 break
     return samples, spawns
@@ -105,12 +115,11 @@ def analyze(data: demo.DemoData) -> list[dict]:
     events = dict(parser.parse_events(["grenade_thrown", "player_spawn", *_EFFECTS], player=["team_num"]))
     freezes = [r.freeze_end_tick for r in data.rounds]
     launches = []
-    for row in _rows(events, "grenade_thrown"):
-        weapon = _text(row.weapon).lower().removeprefix("weapon_")
+    for tick, sid, row in _rows(events, "grenade_thrown"):
+        weapon = _text(getattr(row, "weapon", None)).lower().removeprefix("weapon_")
         kind = _KINDS.get(weapon)
-        tick, sid = int(row.tick), demo._sid(row.user_steamid)
         i = bisect_right(freezes, tick) - 1
-        if kind and sid and i >= 0 and tick <= data.rounds[i].end_tick:
+        if kind and i >= 0 and tick <= data.rounds[i].end_tick:
             launches.append((tick, sid, kind, data.rounds[i], row))
     if not launches:
         return []
@@ -118,8 +127,8 @@ def analyze(data: demo.DemoData) -> list[dict]:
     samples, spawns = _positions(parser, data, events, launches)
     effects = defaultdict(list)
     for event, kind in _EFFECTS.items():
-        for row in _rows(events, event):
-            effects[demo._sid(row.user_steamid), kind].append(row)
+        for _, sid, row in _rows(events, event):
+            effects[sid, kind].append(row)
     flights = _flights(parser) if effects else {}
     counts = Counter((r.number, sid, kind) for _, sid, kind, r, _ in launches)
     stops = {r.number: demo.event_round_end(data, r) for r in data.rounds}
@@ -147,7 +156,7 @@ def analyze(data: demo.DemoData) -> list[dict]:
                 candidates = [row for row in candidates if row.tick == last + 1]
             else:
                 candidates = [row for row in candidates
-                              if row.entityid == entity and row.tick <= last + 1]
+                              if demo._int(getattr(row, "entityid", None)) == entity and row.tick <= last + 1]
         elif counts[r.number, sid, kind] != 1:
             candidates = []  # Don't guess between overlapping throws.
         effect = candidates[0] if len(candidates) == 1 else None
@@ -155,7 +164,7 @@ def analyze(data: demo.DemoData) -> list[dict]:
         ids[key] += 1
         result.append({
             "id": key if ids[key] == 1 else f"{key}-{ids[key]}",
-            "round": r.number, "steamid": sid, "player": _text(event.user_name) or names.get(sid, ""),
+            "round": r.number, "steamid": sid, "player": _text(getattr(event, "user_name", None)) or names.get(sid, ""),
             "team": team, "kind": kind, "tick": tick,
             "end_tick": int(effect.tick) if effect else None,
             "time": (tick - r.freeze_end_tick) / data.tickrate,

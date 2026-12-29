@@ -28,7 +28,6 @@ from .inputs import _check_cache_path
 
 
 VERSION = 1
-ARCHIVE = 80                    # corrected pieces of earlier selections, kept to be reused
 DRAFT_BYTES = 16 * 1024 * 1024
 KEEP_UNTOUCHED_DAYS = 30        # a draft nobody corrected is only a copy of the recogniser's output
 _ASR_RULES = 1                  # raise when the recogniser's arguments change
@@ -270,8 +269,34 @@ def edited(segment: dict) -> bool:
 
 def _carry(segment: dict, donors: list[dict]) -> bool:
     """A piece made a little longer or shorter keeps the corrections made where the two overlap."""
-    taken: list[tuple[float, float]] = []
+    def snap(seconds: float) -> float:
+        # Move all boundaries the same way at a half-centisecond. Rounding the two
+        # ends of a 100 ms correction in opposite directions would discard it.
+        return math.floor(seconds * 100 + .5 + 1e-6) / 100
+
+    def clipped(captions, spans, shift=0.):
+        # A line must fit in a single remaining interval. Never split or
+        # duplicate a sentence across a correction made in a newer draft.
+        for c in captions:
+            start, end = c["start"] + shift, c["end"] + shift
+            required = max(reviewed.MIN_SECONDS, .5 * (end - start))
+            for left, right in spans:
+                if left >= end:
+                    break
+                a, b = max(left, start), min(right, end)
+                if b - a >= required - 1e-6:
+                    # At the edge of the new selection, exactly half is enough.
+                    # At a shared boundary the newer piece can already contain
+                    # that half of this sentence, so it wins the tie.
+                    shared = a > max(0., start) + 1e-6 or b < min(top, end) - 1e-6
+                    if shared and 2 * (b - a) <= end - start + 1e-6:
+                        continue
+                    yield c, snap(a), min(snap(b), top)
+                    break
+
     minimum, top = reviewed.MIN_SECONDS, _grid(segment["duration"])
+    remaining = [(0., top)]
+    kept = []
     for old in donors:
         # Anything a person typed is worth keeping: also what they wrote by hand into a piece whose
         # recognition had failed. A piece nobody speaks in has nothing to give.
@@ -281,37 +306,37 @@ def _carry(segment: dict, donors: list[dict]) -> bool:
             continue
         lo = max(0., old["start"] - segment["start"])
         hi = min(top, old["start"] + old["duration"] - segment["start"])
-        if hi - lo < 1. or any(a < hi and lo < b for a, b in taken):
+        # Ignore incidental sub-second intersections, but a complete short
+        # piece can itself be a deliberate selection (as short as 250 ms).
+        if hi <= lo or hi - lo < min(1., old["duration"]) - 1e-6:
             continue
+        # Most recently edited first. A newer piece owns its whole overlap,
+        # including deliberately deleted lines and gaps between merged ones.
+        spans = [(max(a, lo), min(b, hi)) for a, b in remaining if a < hi and lo < b]
+        if not spans:
+            continue
+        remaining = ([(a, min(b, lo)) for a, b in remaining if a < lo]
+                     + [(max(a, hi), b) for a, b in remaining if b > hi])
         shift = old["start"] - segment["start"]
-        kept = []
-        for c in old["captions"]:
-            a, b = max(lo, c["start"] + shift), min(hi, c["end"] + shift)
-            # A caption cut by the new edge stays only if most of it is still heard.
-            if c["text"] and b - a >= max(minimum, .5 * (c["end"] - c["start"])) - 1e-6:
-                row = {"start": round(a, 2), "end": min(round(b, 2), top), "text": c["text"]}
+        for c, a, b in clipped(old["captions"], spans, shift):
+            if c["text"]:
+                row = {"start": a, "end": b, "text": c["text"]}
                 link = c.get("ai")
                 if type(link) is int and 0 <= link < len(old["original"]):
                     was = old["original"][link]       # what the AI wrote where the user corrected
                     row["was"] = (was["start"] + shift, was["end"] + shift, was["text"])
                 kept.append(row)
-        outside = []
-        for c in segment["captions"]:
-            left, right = min(c["end"], lo) - c["start"], c["end"] - max(c["start"], hi)
-            half = max(minimum, .5 * (c["end"] - c["start"]))
-            if left >= half - 1e-6:
-                outside.append({**c, "end": round(min(c["end"], lo), 2)})
-            elif right >= half - 1e-6:
-                outside.append({**c, "start": round(max(c["start"], hi), 2)})
-        rows = []
-        for row in sorted(outside + kept, key=lambda r: (r["start"], r["end"])):
-            start = max(row["start"], rows[-1]["end"] if rows else 0.)
-            if row["end"] - start >= minimum - 1e-6:
-                rows.append({**row, "start": round(start, 2)})
-        segment["captions"] = rows
-        taken.append((lo, hi))
-    if not taken:
+        if not remaining:
+            break
+    if remaining == [(0., top)]:
         return False
+    outside = [{**c, "start": a, "end": b} for c, a, b in clipped(segment["captions"], remaining)]
+    rows = []
+    for row in sorted(outside + kept, key=lambda r: (r["start"], r["end"])):
+        start = max(row["start"], rows[-1]["end"] if rows else 0.)
+        if row["end"] - start >= minimum - 1e-6:
+            rows.append({**row, "start": round(start, 2)})
+    segment["captions"] = rows
     original = segment["original"]
     # Captions of this piece's own recognition keep their line. A carried one is linked to the AI line
     # it still equals, or to the line it was a correction of, so only real corrections are marked
@@ -490,7 +515,9 @@ class Store:
             for key, segment in current.items():
                 if key not in keys and segment.get("edited"):
                     shelf[key] = segment
-            archive = sorted(shelf.values(), key=lambda s: -s.get("touched", 0.))[:ARCHIVE]
+            # Every archived piece contains manual work. The draft byte limit
+            # rejects an oversized write while leaving the previous file intact.
+            archive = sorted(shelf.values(), key=lambda s: -s.get("touched", 0.))
             draft.update(meta, segments=segments, order=[p.key for p in pieces], archive=archive)
             if json.dumps([draft["order"], draft["segments"]], sort_keys=True) != before:
                 draft["revision"] += 1

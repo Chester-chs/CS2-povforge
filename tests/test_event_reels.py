@@ -48,6 +48,22 @@ def test_posthumous_kills_do_not_request_an_unavailable_pov(mode, monkeypatch, c
     assert [e['tick'] for e in reel_events.duel_events(data, sides)] == [50, 80]
 
 
+@pytest.mark.parametrize("mode", ["kill_events", "kills_deaths"])
+def test_unfiltered_event_index_omits_a_posthumous_kill_in_the_death_tail(tmp_path, mode):
+    from povforge import video_index
+    data = sample()
+    data.deaths = [Death(50, "b", "a", "ak47"), Death(55, "a", "c", "ak47"),
+                   Death(57, "c", "a", "inferno")]
+    plan = Plan("test.dem", "de_test", 10, data.players[0], [Segment(1, 0, 60, "death")])
+    video_index.record_events(tmp_path, data, "a")
+    key = ("test.dem", "a", 1)
+    spans = [(tmp_path / "clip.mp4", 0., 6., [5.])]
+    order = reel._camera_order(Config(), "POV", [reel.ReelItem(*key, mode)], {key: spans},
+                               {key: (tmp_path, plan)}, {}, demo_sources={"test.dem": (data, {})})
+    assert [(m["kind"], m["at"]) for m in order.markers[0]] == [
+        ("round", 0), ("kill", 5.), ("death", 5.5)]
+
+
 def test_only_posthumous_kills_fail_before_recording(monkeypatch):
     from povforge import reel_events
     data = sample()

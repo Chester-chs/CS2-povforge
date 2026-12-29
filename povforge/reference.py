@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from . import style
+from .media import LOCAL_INPUT
 
 FIELDS = {
     "flash": ("kill_flash",), "zoom": ("kill_zoom",), "shake": ("kill_shake",),
@@ -19,14 +20,20 @@ FIELDS = {
 
 
 def selected_range(start, end, duration: float) -> tuple[float, float]:
-    a, b = float(start), float(end)
+    try:
+        if any(isinstance(v, bool) for v in (start, end, duration)):
+            raise ValueError
+        a, b, duration = float(start), float(end), float(duration)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError("Select a valid start/end time within the video.") from exc
     if not all(math.isfinite(v) for v in (a, b, duration)) or not 0 <= a < b <= duration + 0.01:
         raise ValueError("Select a valid start/end time within the video.")
+    b = min(b, duration)
     if b - a > 60:
         raise ValueError("Select at most 60 seconds around the wanted effect.")
     if b - a < 0.25:
         raise ValueError("Select at least 0.25 seconds around the wanted effect.")
-    return a, min(b, duration)
+    return a, b
 
 
 def byte_range(header: str, size: int) -> tuple[int, int]:
@@ -81,7 +88,8 @@ def prepare(source: str, folder: Path, ffmpeg: str = "ffmpeg") -> dict:
     if not 0 < info["duration"] <= style.MAX_SECONDS:
         raise ValueError("Import a reference up to 15 minutes long; trim a longer source first.")
     preview = folder / "preview.mp4"
-    subprocess.run([ffmpeg, "-y", "-v", "error", "-i", str(video), "-map", "0:v:0", "-map", "0:a?",
+    subprocess.run([ffmpeg, "-nostdin", "-n", "-v", "error", *LOCAL_INPUT, "-i", str(video),
+                    "-map", "0:V:0", "-map", "0:a?",
                     "-vf", "scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30,setsar=1",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(preview)],
@@ -97,8 +105,8 @@ def analyze_selection(source: str, start, end, kind: str, description: str, ffmp
         return {"proposal": propose({}, kind, description), "request": request, "report": []}
     with tempfile.TemporaryDirectory(prefix="povforge-selection-") as tmp:
         clip = Path(tmp) / "selection.mp4"
-        subprocess.run([ffmpeg, "-y", "-v", "error", "-ss", str(a), "-i", source, "-t", str(b - a),
-                        "-map", "0:v:0", "-map", "0:a?", "-vf",
+        subprocess.run([ffmpeg, "-nostdin", "-n", "-v", "error", *LOCAL_INPUT, "-ss", str(a), "-i", source,
+                        "-t", str(b - a), "-map", "0:V:0", "-map", "0:a?", "-vf",
                         "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2",
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-c:a", "aac", str(clip)],
                        capture_output=True, check=True, timeout=180)

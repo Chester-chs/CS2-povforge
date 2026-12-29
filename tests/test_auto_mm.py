@@ -24,10 +24,12 @@ class FakeQueue:
     def __init__(self):
         self.reels, self.matches = [], []
 
-    def add_reel(self, title, items, summary='', fx=None):
+    def add_reel(self, title, items, summary='', fx=None, *, require_saved=False):
+        assert require_saved
         self.reels.append({'title': title, 'items': items, 'summary': summary, 'fx': fx})
 
-    def add(self, path, steamid, name, rounds, map_pretty):
+    def add(self, path, steamid, name, rounds, map_pretty, *, require_saved=False):
+        assert require_saved
         self.matches.append((path, steamid, name, rounds, map_pretty))
 
 

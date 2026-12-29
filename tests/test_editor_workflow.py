@@ -1,6 +1,8 @@
 import io
 import json
 from pathlib import Path
+import shutil
+import subprocess
 
 import pytest
 from PIL import Image
@@ -87,6 +89,75 @@ def test_idle_session_releases_previews_and_allows_work_cleanup(tmp_path, monkey
     with pytest.raises(KeyError):
         manager.media(session['src'].split('=')[1])
     assert not manager.has_session()
+
+
+def test_closing_an_active_render_retains_its_work_directory_until_release(tmp_path, monkeypatch):
+    from povforge import cut_review
+    from povforge.gui.movie_editor import MovieEditor
+    monkeypatch.setattr(cut_review, 'describe', lambda *args: {'duration':2,'fps':10,'cuts':[]})
+    source = tmp_path / 'sample.mp4'
+    source.write_bytes(b'original')
+    manager = MovieEditor()
+    sid = manager.open(source, {}, tmp_path/'work', 'ffmpeg')['id']
+    with manager._operation(sid) as s:
+        manager.close(sid)
+        assert manager.has_session() and s.scratch.is_dir()
+        assert not manager.has_session(sid)
+    assert not manager.has_session() and not s.scratch.exists()
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='Node required')
+def test_switching_tabs_cancels_pending_or_in_flight_cut_previews():
+    script = r"""
+const fs = require('fs'), vm = require('vm'), assert = require('node:assert/strict');
+const context = {setTimeout, clearTimeout};
+vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'), context);
+async function test(){
+  const e=context.movieEditorState(), played=[];
+  e.$refs={}; e.editPlayWindow=(...args)=>played.push(args);
+  e.editor={id:'session', duration:8, fps:30, image:{id:'image'}, intro:.25,
+    cuts:[{at:2,delta:-.2,min_delta:-1,max_delta:1}], tracks:[], gameVolume:1};
+  let finish;
+  e.post=()=>new Promise(resolve=>finish=resolve);
+  const pending=e.auditionCut(0,true);
+  e.stopReview(); e.editTab='mix'; finish({src:'old.mp4'}); await pending;
+  assert.equal(played.length,0,'obsolete render should never play');
+  assert.equal(e.editBusy,'');
+  e.editTab='cuts'; e.editor.cuts[0].delta=0;
+  e.auditionCut=()=>played.push('timer');
+  e.nudgeCut(-.25); e.nudgeCut(.25); e.stopReview();
+  await new Promise(resolve=>setTimeout(resolve,200));
+  assert.equal(played.length,0,'stopReview must cancel the delayed nudge');
+  assert.equal(e.editor.cuts[0].delta,0,'opposite nudges must cancel on a 30 fps timeline');
+  assert.equal(e.editTotal(),8+8/30,'match the encoded intro');
+}
+test().catch(e=>{console.error(e);process.exitCode=1});
+"""
+    path = Path(__file__).parents[1] / 'povforge/gui/static/editor.js'
+    result = subprocess.run(['node', '-', str(path)], input=script, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+
+
+def test_intro_only_preview_validates_cuts_even_when_gameplay_is_outside_the_preview(tmp_path, monkeypatch):
+    from povforge import cut_review, movie_edit
+    from povforge.gui.movie_editor import MovieEditor
+    from povforge.media import VideoInfo
+    source = tmp_path / 'movie.mp4'
+    source.write_bytes(b'original')
+    image = tmp_path / 'image.png'
+    Image.new('RGB', (16, 16)).save(image)
+    monkeypatch.setattr(cut_review, 'probe', lambda *a, **k: VideoInfo(64, 48, 5, 50, 10))
+    monkeypatch.setattr(movie_edit, 'render', lambda *a, **k: pytest.fail('invalid edits reached the renderer'))
+    editor = MovieEditor()
+    sid = editor.open(source, {}, tmp_path/'work', 'ffmpeg')['id']
+    card = editor.add_file(sid, 'image', image)
+    try:
+        for invalid in ([{'at':8, 'delta':-.1}], [{'at':2, 'delta':.5}], [{}]):
+            with pytest.raises(ValueError):
+                editor.render(sid, 'sound-preview', {'adjustments':invalid, 'image':card['id'],
+                                                     'intro_seconds':8, 'at':1}, tmp_path/'state', 'en')
+    finally:
+        editor.close(sid)
 
 
 @pytest.mark.parametrize('failure', ['index','source-change'])

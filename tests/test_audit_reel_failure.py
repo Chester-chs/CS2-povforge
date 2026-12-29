@@ -11,6 +11,16 @@ from povforge import effects, reel
 from povforge.config import Config
 
 
+def test_late_arriving_video_cannot_be_overwritten_by_reel(tmp_path):
+    final = tmp_path / "reel.mp4"
+    with pytest.raises(FileExistsError):
+        with reel._reel_destination(final, tmp_path / "work") as staged:
+            staged.write_bytes(b"my render")
+            final.write_bytes(b"other completed export")
+    assert final.read_bytes() == b"other completed export"
+    assert not staged.exists()
+
+
 @pytest.mark.parametrize("with_effects", [False, True])
 def test_failed_reel_render_does_not_publish_partial_video(tmp_path, monkeypatch, with_effects):
     cfg = Config(output_dir=tmp_path / "output")

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -27,11 +28,14 @@ def read(state: Path) -> dict:
     """agent.json of the running app, or {} when assistants are not allowed (or it is not running)."""
     try:
         data = json.loads((Path(state) / FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
-    ok = (isinstance(data, dict) and type(data.get("pid")) is int and isinstance(data.get("token"), str)
-          and isinstance(data.get("url"), str) and data["url"].startswith("http://127.0.0.1:"))
-    return data if ok else {}
+    if not (isinstance(data, dict) and type(data.get("pid")) is int and data["pid"] > 0
+            and isinstance(data.get("token"), str) and re.fullmatch(r"[A-Za-z0-9_-]+", data["token"])
+            and isinstance(data.get("url"), str)):
+        return {}
+    endpoint = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/", data["url"])
+    return data if endpoint and int(endpoint[1]) <= 65535 else {}
 
 
 def http_token(state: Path, *, renew: bool = False) -> str:

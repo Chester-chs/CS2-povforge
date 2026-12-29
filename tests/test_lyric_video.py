@@ -87,6 +87,67 @@ def test_recognised_lyrics_go_on_a_copy_beside_the_video(tmp_path, monkeypatch):
 
 
 @needs_ffmpeg
+@pytest.mark.parametrize("relative", [True, False])
+def test_lyrics_keep_existing_partial_files_and_accept_relative_paths(tmp_path, monkeypatch, relative):
+    monkeypatch.chdir(tmp_path)
+    clip = Path("input.mp4") if relative else tmp_path / "input.mp4"
+    video(clip, 1.5)
+    other = tmp_path / "input 歌词版.part.mp4"
+    other.write_bytes(b"previous work")
+    monkeypatch.setattr(lyric_asr, "ready", lambda: True)
+    monkeypatch.setattr(lyric_asr, "recognize", lambda *a, **kw: {"lrc": "[00:00.1]测试", "language": "zh"})
+    result = lyric_video.add_to_video(clip, ffmpeg=FFMPEG)
+    assert Path(result["out"]).stat().st_size > 0
+    assert other.read_bytes() == b"previous work"
+
+
+@needs_ffmpeg
+def test_a_new_file_arriving_at_publication_is_never_overwritten(tmp_path, monkeypatch):
+    from povforge import fsutil
+
+    clip = tmp_path / "fixture.mp4"
+    video(clip, 1.5)
+    occupied = tmp_path / "fixture 歌词版.mp4"
+    monkeypatch.setattr(lyric_asr, "ready", lambda: True)
+    monkeypatch.setattr(lyric_asr, "recognize", lambda *a, **kw: {"lrc": "[00:00.1]测试", "language": "zh"})
+
+    def race(operation):
+        def publish(src, dest):
+            if dest == occupied:
+                occupied.write_bytes(b"other writer")
+            return operation(src, dest)
+        return publish
+
+    # Another writer wins the destination after the name check, just before the OS operation.
+    monkeypatch.setattr(Path, "replace", race(Path.replace))
+    monkeypatch.setattr(fsutil, "publish_new", race(fsutil.publish_new))
+    result = lyric_video.add_to_video(clip, ffmpeg=FFMPEG)
+    assert occupied.read_bytes() == b"other writer"
+    assert Path(result["out"]) == tmp_path / "fixture 歌词版 (2).mp4"
+    assert Path(result["out"]).stat().st_size > 100
+    assert not list(tmp_path.glob(".lyrics-*"))
+
+
+@needs_ffmpeg
+def test_library_only_sees_the_finished_lyrics_copy(tmp_path, monkeypatch):
+    from povforge import recordings
+
+    clip = tmp_path / "fixture.mp4"
+    video(clip, 1.5)
+    monkeypatch.setattr(lyric_asr, "ready", lambda: True)
+    monkeypatch.setattr(lyric_asr, "recognize", lambda *a, **kw: {"lrc": "[00:00.1]测试", "language": "zh"})
+    scans = []
+
+    def visible():
+        library = recordings.list_videos(tmp_path / "state", {"output": str(tmp_path)})
+        return {Path(item["path"]).name for item in library["items"]}
+
+    result = lyric_video.add_to_video(clip, ffmpeg=FFMPEG, progress=lambda *a: scans.append(visible()))
+    assert scans and all(names == {clip.name} for names in scans)
+    assert visible() == {clip.name, Path(result["out"]).name}
+
+
+@needs_ffmpeg
 def test_online_lyrics_are_moved_to_where_the_song_plays(tmp_path, monkeypatch):
     clip, song = tmp_path / "clip.mp4", tmp_path / "Simon & Garfunkel - The Sound of Silence.wav"
     video(clip, 6)
@@ -181,7 +242,7 @@ def test_agent_jobs_contact_only_the_individually_requested_lyric_services(tmp_p
     monkeypatch.setattr(lyric_asr, "ready", lambda: True)
     monkeypatch.setattr(lyric_asr, "recognize", lambda *a, **kw: {"lrc": text, "language": "en"})
     monkeypatch.setattr(lyric_video, "JOBS", lyric_video.Jobs())
-    monkeypatch.setattr(lyric_video, "_render", lambda *a: 1)
+    monkeypatch.setattr(lyric_video, "_render", lambda *a: (a[3], 1))
     monkeypatch.setattr(lyric_video, "probe_seconds", lambda *a: 5)
     monkeypatch.setattr(lyric_video, "align", lambda *a: 0.0)
     assert lyric_video.add_to_video(clip, song=song)["source"] == "recognized"
@@ -209,9 +270,13 @@ def test_one_video_at_a_time_and_names_are_never_shared(tmp_path):
             lyric_video.add_to_video(clip)
     finally:
         lyric_video._ACTIVE.discard(key)
-    first = lyric_video._reserve(tmp_path, "clip 歌词版")
-    second = lyric_video._reserve(tmp_path, "clip 歌词版")
+    part, target = tmp_path / "part", tmp_path / "clip 歌词版.mp4"
+    part.write_bytes(b"first")
+    first = lyric_video._publish(part, target)
+    part.write_bytes(b"second")
+    second = lyric_video._publish(part, target)
     assert first.name == "clip 歌词版.mp4" and second.name == "clip 歌词版 (2).mp4" and first.exists()
+    assert first.read_bytes() == b"first" and second.read_bytes() == b"second"
 
 
 def test_the_chat_asks_before_adding_lyrics(monkeypatch):

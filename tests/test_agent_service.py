@@ -174,6 +174,30 @@ def test_wrong_input_gets_an_answer_that_says_what_to_do(agent):
     assert agent.app.queue.snapshot()["items"] == []
 
 
+def test_a_malformed_request_cannot_become_a_whole_match_or_queue_action(agent):
+    for rounds in (False, 0, "", {}):
+        assert agent.post("add_match", {"demo": agent.mirage, "player": "NiKo", "rounds": rounds})[0] == 400
+    assert agent.post("pause", ["not an object"])[0] == 400
+    assert agent.app.queue.snapshot()["items"] == []
+
+
+def test_null_rounds_still_mean_the_whole_match(agent):
+    # Callers that send every optional argument as null did this before 1.4.2.
+    task = agent.ok("add_match", {"demo": agent.mirage, "player": "NiKo", "rounds": None})
+    assert task["queued"]["rounds"] == "all"
+    assert [i["rounds"] for i in agent.app.queue.snapshot()["items"]] == [[]]
+
+
+def test_kill_type_alone_excludes_unrelated_duels_deaths_and_clutches(agent):
+    spec = {"demos": [agent.mirage], "player": "NiKo", "kill_types": ["noscope"]}
+    for mode in ("kills", "kill_events", "kills_deaths"):
+        task = agent.ok("add_reel", {**spec, "mode": mode, "rounds": ["1:7", "1:3", "1:20"]})
+        assert task["queued"]["rounds"] == ["1:3"]
+    assert agent.post("add_reel", {**spec, "mode": "duel", "opponent": "zywoo"})[0] == 400
+    automatic = agent.ok("add_reel", {**spec, "mode": "kills_deaths"})
+    assert automatic["queued"]["rounds"] == ["1:3"]
+
+
 def test_added_work_waits_for_start_and_start_runs_the_checks(agent):
     added = agent.ok("add_reel", {"demos": [agent.mirage], "player": "NiKo", "mode": "kill_events"})
     assert added["queued"]["rounds"] == ["1:3", "1:7", "1:16"] and added["queued"]["name"] == "NiKo Demo击杀视角"

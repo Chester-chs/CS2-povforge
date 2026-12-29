@@ -155,6 +155,20 @@ def _durations(path: Path) -> tuple[float, float]:
 
 
 @needs_ffmpeg
+def test_short_unfiltered_shot_is_slowed_when_it_fits_inside_one_slow_window(tmp_path):
+    from povforge import video_index
+    clip = _clip(tmp_path / "clip.mp4", 0, 1)
+    shot = E.Moment(clip, 0., .4, [.2], events=[{"at": .2, "kind": "kill"}])
+    result = E.build([shot], {"kill_slowmo": True, "slowmo_speed": .5},
+                     tmp_path / "out.mp4", tmp_path / "work", (320, 180), 30,
+                     ComposeSettings(preset="ultrafast"))
+    video, audio = _durations(result)
+    assert video == pytest.approx(.8, abs=.04)
+    assert audio == pytest.approx(video, abs=.04)
+    assert video_index.read(result) == [{"at": .4, "kind": "kill"}]
+
+
+@needs_ffmpeg
 def test_reel_with_effects_keeps_sound_and_picture_together(tmp_path):
     clips = [_clip(tmp_path / f"c{i}.mp4", i * 120) for i in range(3)]
     moments = [E.Moment(clips[0], 0.5, 4.5, [1.5, 3.0]), E.Moment(clips[1], 1.0, 4.0, [2.0]),

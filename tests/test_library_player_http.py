@@ -1,6 +1,22 @@
 import json
+import os
 
 from test_gui_security import http_app,session_token
+
+
+def test_player_handle_cannot_follow_a_same_size_replacement(tmp_path):
+    from povforge.library_player import LibraryPlayer
+    source = tmp_path / 'movie.mp4'
+    source.write_bytes(b'first')
+    player = LibraryPlayer()
+    key = player.open(source, [{'path':str(source)}])['src'].split('=')[1]
+    assert player.get(key) == source
+    other = tmp_path / 'new.mp4'
+    other.write_bytes(b'other')
+    stamp = source.stat().st_mtime_ns
+    os.utime(other, ns=(stamp, stamp))
+    other.replace(source)
+    assert player.get(key) is None
 
 
 def test_player_streams_only_library_videos_with_opaque_ids_and_ranges(http_app,monkeypatch,tmp_path):

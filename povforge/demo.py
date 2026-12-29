@@ -17,12 +17,14 @@ import bz2
 import hashlib
 from itertools import count
 import json
+import math
 import re
 import tempfile
 
 import numpy as np
 import pandas as pd
 
+from .demo_upgrade import matches_demo_copy
 from .model import KILL_TRAITS, LONG_RANGE, Death, Player, Round
 from .planner import build_rounds, match_start_tick
 
@@ -93,7 +95,8 @@ def next_buy_end(demo, round_: Round, respawn: int) -> int | None:
 
 def _sid(v) -> str | None:
     """Normalise a steamid from demoparser2 (int, float or str) to a string."""
-    if v is None or (isinstance(v, float) and pd.isna(v)):
+    if v is None or v is pd.NA or v is pd.NaT or (
+            isinstance(v, (float, np.floating)) and not math.isfinite(v)):
         return None
     s = str(v).split(".")[0].strip()
     return s if s and s not in ("0", "nan", "None") else None
@@ -103,14 +106,15 @@ def _int(v) -> int:
     """A demo number as int; missing values (None/NaN, e.g. a disconnected player) are 0."""
     try:
         return 0 if v is None or pd.isna(v) else int(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
 def _float(v) -> float:
     try:
-        return 0.0 if v is None or pd.isna(v) else float(v)
-    except (TypeError, ValueError):
+        value = float(v)
+        return value if math.isfinite(value) else 0.0
+    except (TypeError, ValueError, OverflowError):
         return 0.0
 
 
@@ -124,23 +128,14 @@ def _flag(v) -> bool:
 
 def _archive_signature(path: Path) -> dict:
     stat = path.stat()
-    return {"path": str(path.resolve()), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
-
-
-def _matches_archive(out: Path, source: dict) -> bool:
-    try:
-        saved = json.loads(out.with_name(out.name + ".source.json").read_text(encoding="utf-8"))
-        stat = out.stat()
-        return (saved["source"] == source and stat.st_size > 0
-                and saved["output"] == [stat.st_size, stat.st_mtime_ns])
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
+    return {"path": str(path.resolve()), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
+            "file_id": [stat.st_dev, stat.st_ino]}
 
 
 def is_unpacked_copy(raw: Path, archive: Path) -> bool:
     """Only hide an adjacent raw demo when its provenance matches both files."""
     try:
-        return _matches_archive(raw, _archive_signature(archive))
+        return matches_demo_copy(raw, _archive_signature(archive))
     except OSError:
         return False
 
@@ -152,24 +147,47 @@ class DemoTooLarge(RuntimeError):
     """A compressed demo that would unpack past MAX_UNPACKED_BYTES."""
 
 
+def _archive_chunks(src, suffix):
+    if suffix != ".zst":
+        with (gzip.open if suffix == ".gz" else bz2.open)(src) as stream:
+            while block := stream.read(1 << 20):
+                yield block
+        return
+    import zstandard
+    # stream_reader accepts EOF inside a frame. Check the end of *each*
+    # frame explicitly, including the last frame of a multi-frame demo.
+    decoder = None
+    try:
+        # Bound one decompression step even on a highly compressed stream.
+        while block := src.read(1024):
+            while block:
+                if decoder is None:
+                    decoder = zstandard.ZstdDecompressor().decompressobj()
+                yield decoder.decompress(block)
+                if not decoder.eof:
+                    break
+                block = decoder.unused_data
+                decoder = None
+    except zstandard.ZstdError as exc:
+        raise RuntimeError("Invalid or incomplete Zstandard demo.") from exc
+    if decoder is not None:
+        raise RuntimeError("The Zstandard demo is incomplete. Finish downloading it before opening.")
+
+
 def _unpack_archive(path: Path, target: Path) -> None:
     """Unpack one compressed demo, stopping at MAX_UNPACKED_BYTES: a small file
     that expands without end must not fill the disk."""
     limit, written = MAX_UNPACKED_BYTES, 0
     with path.open("rb") as src, target.open("wb") as dst:
-        if path.suffix.lower() == ".zst":
-            import zstandard
-            # A .zst may hold several frames one after another; all of them are the demo.
-            stream = zstandard.ZstdDecompressor().stream_reader(src, read_across_frames=True)
-        else:
-            stream = (gzip.open if path.suffix.lower() == ".gz" else bz2.open)(src)
-        with stream:
-            while chunk := stream.read(1 << 20):
-                written += len(chunk)
-                if written > limit:
-                    raise DemoTooLarge(f"{path.name} unpacks to a file larger than {limit / 1024**3:g} GB, "
-                                       "so it is not a CS2 demo. It was not unpacked.")
+        for chunk in _archive_chunks(src, path.suffix.lower()):
+            written += len(chunk)
+            if written > limit:
+                raise DemoTooLarge(f"{path.name} unpacks to a file larger than {limit / 1024**3:g} GB, "
+                                   "so it is not a CS2 demo. It was not unpacked.")
+            if chunk:
                 dst.write(chunk)
+        if not written:
+            raise RuntimeError("The compressed demo is empty or incomplete.")
 
 
 def prepare_demo(path: str | Path, work_dir: Path | None = None) -> Path:
@@ -222,9 +240,12 @@ def unpack_demo(path: str | Path, work_dir: Path | None = None) -> Path:
         name += ".dem"
     source = _archive_signature(path)
     for legacy in (path.with_name(name), Path(work_dir) / name if work_dir else None):
-        if legacy is not None and _matches_archive(legacy, source):
+        if legacy is not None and matches_demo_copy(legacy, source):
             return legacy
-    key = hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()[:24]
+    # Keep the old cache layout. matches_demo_copy decides whether a sibling
+    # slot is needed when a different file replaces one with identical times.
+    key_data = {k: v for k, v in source.items() if k != "file_id"}
+    key = hashlib.sha256(json.dumps(key_data, sort_keys=True).encode()).hexdigest()[:24]
     local = path.parent / ".povforge-demos"
     roots = (Path(work_dir), local) if work_dir else (local,)
     failure: OSError | None = None
@@ -235,7 +256,7 @@ def unpack_demo(path: str | Path, work_dir: Path | None = None) -> Path:
                 folder = root / (key if not n else f"{key}-{n}")
                 out = folder / name
                 if folder.exists() or folder.is_symlink():
-                    if _matches_archive(out, source):
+                    if matches_demo_copy(out, source):
                         return out
                     continue
                 with tempfile.TemporaryDirectory(dir=root) as temp:
@@ -251,7 +272,7 @@ def unpack_demo(path: str | Path, work_dir: Path | None = None) -> Path:
                     try:
                         stage.rename(folder)
                     except OSError:
-                        if _matches_archive(out, source):  # Another reader finished first.
+                        if matches_demo_copy(out, source):  # Another reader finished first.
                             return out
                         if folder.exists():
                             continue
@@ -505,18 +526,33 @@ def _button_trace(raw, source):
     return keys
 
 
+def _button_samples(parser, source, players, **selection):
+    """Older parsers can expose the command mask without its change mask."""
+    choices = [[source]]
+    if source.startswith("usercmd"):
+        choices.insert(0, [source, "usercmd_buttonstate_2"])
+    for fields in choices:
+        try:
+            raw = parser.parse_ticks(fields, players=sorted(map(int, players)), **selection)
+        except Exception:
+            continue
+        if raw is None or raw.empty or not {source, "steamid", "tick"} <= set(raw):
+            return None
+        return raw
+    return None
+
+
 def _load_keys(parser, target_steamid: str) -> pd.DataFrame:
     """The target player's key states per tick; empty when the demo carries no input data."""
     keys = pd.DataFrame(columns=["tick", *BUTTON_FIELDS])
     for source in _MASK_SOURCES:
-        wanted = [source] + (["usercmd_buttonstate_2"] if source.startswith("usercmd") else [])
-        try:
-            raw = parser.parse_ticks(wanted, players=[int(target_steamid)])
-        except Exception:
+        raw = _button_samples(parser, source, [target_steamid])
+        if raw is None:
             continue
-        if source not in raw or raw[source].isna().all():
+        player = raw[raw["steamid"].map(_sid) == target_steamid]
+        if player[source].isna().all():
             continue
-        keys = _button_trace(raw[raw["steamid"].map(_sid) == target_steamid], source)
+        keys = _button_trace(player, source)
         break
     return keys
 
@@ -531,12 +567,8 @@ def load_key_window(path, steamids, start, stop):
     for source in _MASK_SOURCES:
         if not pending:
             break
-        wanted = [source] + (["usercmd_buttonstate_2"] if source.startswith("usercmd") else [])
-        try:
-            raw = parser.parse_ticks(wanted, players=sorted(map(int, pending)), ticks=ticks)
-        except Exception:
-            continue
-        if raw is None or raw.empty or not {source, "steamid", "tick"} <= set(raw):
+        raw = _button_samples(parser, source, pending, ticks=ticks)
+        if raw is None:
             continue
         for sid, frame in raw.groupby("steamid", sort=False):
             player = _sid(sid)

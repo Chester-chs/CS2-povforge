@@ -17,7 +17,7 @@ function replay(options={}) {
   if(!options.unsupported) events.cViewRenderSetupView={on:(_,cb)=>{onView=cb;}};
   const mirv = {
     events, message:m=>log.push(m), isPlayingDemo:()=>playing, getDemoTick:()=>tick,
-    getDemoTime:()=>(tick+(options.bias||0))/64, isDemoPaused:()=>false,
+    getDemoTime:()=>((options.frozenTime && recording ? 100 : tick)+(options.bias||0))/64, isDemoPaused:()=>false,
     exec:cmd=>{
       commands.push(cmd);
       if(cmd.startsWith('playdemo ')){playing=true;tick=1;}
@@ -30,7 +30,7 @@ function replay(options={}) {
   };
   new Function('mirv',template.replace('__POVFORGE_JOB__',JSON.stringify({...job,...options.job})))(mirv);
   for(let n=0;n<500 && !quit;n++) {
-    if(playing)tick++;
+    if(playing && !(options.stall && recording))tick++;
     if(onView && !options.missing && !(options.loss && recording)) current=onView({});
     notify({curStage:12,isBefore:false});
     if(recording)observed.push([active,tick,current]);
@@ -66,4 +66,10 @@ assert.match(early.log,/END flash tick=143[.]000 why=end_tick/);
 const lost=replay({loss:true});
 assert.match(lost.log,/why=camera_error/);
 assert.doesNotMatch(lost.log,/why=end_tick/);
+for(const options of [{stall:true},{frozenTime:true}]){
+  const stalled=replay(options);
+  assert.match(stalled.log,/why=camera_error/);
+  assert.match(stalled.log,/ERROR landing .*stalled/);
+  assert.doesNotMatch(stalled.log,/why=end_tick/);
+}
 console.log('Landing director: overlapping seeks, exact clocks, observer changes and failure paths passed.');

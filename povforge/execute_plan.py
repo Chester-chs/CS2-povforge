@@ -153,6 +153,8 @@ def _entries(data, plan, tracks, names, kills, contacts):
     anchor = plan["anchor_tick"]
     ranked = []
     for sid, track in tracks.items():
+        if sid not in names:
+            continue  # A position sample alone is not a selectable POV.
         end = _end(data, plan, sid)
         # Late utility can outlive the point player. The entry replay uses
         # its own clock and ends before that player's observer handoff.
@@ -210,11 +212,12 @@ def _review(data, plan, current, nearby, tracks, names, kills, contacts):
 def find_executes(data: demo.DemoData, rows: list[dict]) -> list[dict]:
     """Prefer confirmed flashes, and require an observed attacker inside the site."""
     rounds = {r.number: r for r in data.rounds}
+    names = {p.steamid: p.name for p in data.players}
     by_site = defaultdict(list)
     by_round = defaultdict(list)
     for row in rows:
         r = rounds.get(row["round"])
-        if (not r or row["team"] != "T" or row["kind"] not in KINDS
+        if (not r or row["steamid"] not in names or row["team"] != "T" or row["kind"] not in KINDS
                 or not r.freeze_end_tick <= row["tick"] < min(r.end_tick, data.last_tick)):
             continue
         # Keep the confirmed release even if its destination could not be
@@ -256,7 +259,6 @@ def find_executes(data: demo.DemoData, rows: list[dict]) -> list[dict]:
     # Additional samples for editing must not affect the automatic v1.3 picks.
     baseline = {sid: [p for p in samples if p[0] in original] for sid, samples in tracks.items()}
     kills, contacts = _gunfights(parser, data.deaths)
-    names = {p.steamid: p.name for p in data.players}
     result = []
     for variants in candidates.values():
         options = []

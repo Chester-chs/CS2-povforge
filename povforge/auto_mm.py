@@ -154,6 +154,8 @@ class Watcher:
         self._looked = False
         self._accounts: list[dict] | None = None
         self._generation = 0
+        self._history_error = False
+        self._queue_error: dict | None = None
         self.seen = self._load()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -162,13 +164,35 @@ class Watcher:
     def _load(self) -> dict:
         try:
             data = json.loads(self.store.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
+            if not isinstance(data, dict):
+                raise ValueError("Invalid matchmaking history")
+        except FileNotFoundError:
             return {}
+        except (OSError, ValueError, RecursionError):
+            # A fresh empty history with the original start date would replay
+            # old downloads. Leave the original untouched until explicit re-enable.
+            self._history_error = True
+            self.prefs["auto_mm"] = False
+            self.prefs.pop("auto_mm_steamid", None)
+            return {}
+        # Damaged history must not break /api/state or queue the same game again.
+        for key, row in data.items():
+            at = row.get("at") if isinstance(row, dict) else None
+            if type(at) not in (int, float) or not 0 <= at < 2**63:
+                data[key] = {"state": "existing", "at": 0}
+        return data
 
     def _save(self) -> None:
-        rows = sorted(self.seen.items(), key=lambda kv: -float(kv[1].get("at", 0)))[:SEEN_LIMIT]
-        self.seen = dict(rows)
+        rows = sorted(self.seen.items(), key=lambda kv: -float(kv[1].get("at", 0)))
+        # Pruning the history must not turn an older file still in the monitored
+        # folder into a new download. Keep only a marker for such matches.
+        retained = dict(rows[:SEEN_LIMIT])
+        if len(rows) > SEEN_LIMIT:
+            present = {self._seen_key(p.parent, demo_stem(p.name).lower()) for p in map(Path, self.sizes)}
+            for key, _ in rows[SEEN_LIMIT:]:
+                if key in present:
+                    retained[key] = {"state": "existing", "at": 0}
+        self.seen = retained
         try:
             fsutil.atomic_write_text(self.store, json.dumps(self.seen, ensure_ascii=False))
         except OSError:
@@ -203,40 +227,65 @@ class Watcher:
         return accounts[0] if accounts else None
 
     def configure(self, values: dict) -> None:
-        with self.lock:
+        from .gui.prefs import _PREFS_WRITE_LOCK
+        with self.lock, _PREFS_WRITE_LOCK:
             if "enabled" in values and type(values["enabled"]) is not bool:
                 raise ValueError("Invalid matchmaking switch")
+            sid = str(values.get("steamid") or "")
+            if sid and not STEAMID.fullmatch(sid):
+                raise ValueError("invalid account")
+            folder = values.get("folder")
+            if folder and (not isinstance(folder, (str, Path)) or not Path(folder).is_absolute()
+                           or not Path(folder).is_dir()):
+                raise ValueError("invalid folder")
+            # Keep a pending enable out of every other writer's preferences
+            # until it is durable. Only publish the matchmaking fields below.
+            pending = dict(self.prefs)
+            if "mode" in values and values["mode"] in MODES:
+                pending["auto_mm_mode"] = values["mode"]
+            if "steamid" in values:
+                pending["auto_mm_steamid"] = sid
+            if "folder" in values:
+                if folder:
+                    pending["auto_mm_folder"] = str(Path(folder))
+                else:
+                    pending.pop("auto_mm_folder", None)
+            if "enabled" in values:
+                if values["enabled"] and not pending.get("auto_mm"):
+                    # Only demos that arrive from now on; never the user's backlog.
+                    pending["auto_mm_since"] = self.clock()
+                pending["auto_mm"] = values["enabled"]
+            if pending.get("auto_mm") is not True:
+                pending.pop("auto_mm_steamid", None)
+            pending.setdefault("auto_mm_mode", "kills")
+            try:
+                self.save_prefs(pending)
+            except OSError:
+                # A failed disable still takes effect for this session.
+                if values.get("enabled") is False:
+                    self._generation += 1
+                    self._accounts = self._queue_error = None
+                    self.prefs["auto_mm"] = False
+                    self.prefs.pop("auto_mm_steamid", None)
+                    self.sizes.clear()
+                raise
+            if self._history_error and pending.get("auto_mm") is True:
+                # Save the new cutoff first so a crash after quarantine cannot
+                # restore the old date without its corresponding history.
+                if fsutil.quarantine(self.store) is None and self.store.exists():
+                    raise OSError("Could not preserve the damaged matchmaking history.")
+                self._history_error = False
             if any(k in values for k in ("enabled", "steamid", "folder")):
                 self._generation += 1
-            if "mode" in values and values["mode"] in MODES:
-                self.prefs["auto_mm_mode"] = values["mode"]
-            if "steamid" in values:
-                sid = str(values["steamid"] or "")
-                if sid and not STEAMID.fullmatch(sid):
-                    raise ValueError("invalid account")
-                self.prefs["auto_mm_steamid"] = sid
-            if "folder" in values:
-                folder = values["folder"]
-                if folder:
-                    p = Path(folder)
-                    if not p.is_absolute() or not p.is_dir():
-                        raise ValueError("invalid folder")
-                    self.prefs["auto_mm_folder"] = str(p)
-                else:
-                    self.prefs.pop("auto_mm_folder", None)
+                self._queue_error = None
+            if "enabled" in values or "folder" in values:
                 self.sizes.clear()
-            if "enabled" in values:
-                on = bool(values["enabled"])
-                if on and not self.prefs.get("auto_mm"):
-                    # Only demos that arrive from now on; never the user's backlog.
-                    self.prefs["auto_mm_since"] = self.clock()
-                self.prefs["auto_mm"] = on
-                self.sizes.clear()
-            if self.prefs.get("auto_mm") is not True:
+            if pending.get("auto_mm") is not True:
                 self._accounts = None
-                self.prefs.pop("auto_mm_steamid", None)
-            self.prefs.setdefault("auto_mm_mode", "kills")
-            self.save_prefs(self.prefs)
+            for key in ("auto_mm_folder", "auto_mm_steamid"):
+                if key not in pending:
+                    self.prefs.pop(key, None)
+            self.prefs.update({k: v for k, v in pending.items() if k.startswith("auto_mm")})
 
     def status(self) -> dict:
         folder = self.folder()
@@ -244,13 +293,21 @@ class Watcher:
             acc = self.account()
             recent = sorted((dict(v, key=k) for k, v in self.seen.items() if v.get("state") != "existing"),
                             key=lambda r: -float(r.get("at", 0)))[:RECENT_LIMIT]
+            if self._history_error:
+                message = ("官匹历史无法读取，已保留原文件并关闭自动录制。重新开启后只处理新下载的比赛。"
+                           if self.prefs.get("lang") != "en" else
+                           "History could not be read. The original file was kept. Turn recording back on for new downloads.")
+                recent.insert(0, {"name": self.store.name, "state": "error", "at": 0, "message": message})
+            elif self._queue_error:
+                recent.insert(0, self._queue_error)
             return {"enabled": self.prefs.get("auto_mm") is True, "mode": self.prefs.get("auto_mm_mode", "kills"),
                     "folder": str(folder) if folder else "", "folder_found": bool(folder and folder.is_dir()),
                     "custom_folder": bool(self.prefs.get("auto_mm_folder")),
                     "accounts": self.accounts(), "steamid": (acc or {}).get("steamid", ""),
                     "account_name": (acc or {}).get("name", ""),
                     "waiting": self.waiting, "working": self.working,
-                    "recent": [{k: r.get(k, "") for k in ("name", "state", "message", "at", "title")} for r in recent]}
+                    "recent": [{k: r.get(k, "") for k in ("name", "state", "message", "at", "title")}
+                               for r in recent[:RECENT_LIMIT]]}
 
     # the loop
     def start(self) -> None:
@@ -275,7 +332,9 @@ class Watcher:
         folder = self.folder()
         if not folder or not folder.is_dir():
             return []
-        since = float(self.prefs.get("auto_mm_since") or 0)
+        since = self.prefs.get("auto_mm_since")
+        if type(since) not in (int, float) or not 0 < since < 2**63:
+            return []
         now = self.clock()
         groups: dict[str, list[tuple[Path, bool, float]]] = {}
         current: dict[str, tuple[int, int]] = {}
@@ -322,7 +381,12 @@ class Watcher:
             self._save()
 
     def tick(self) -> None:
+        with self.lock:
+            generation = self._generation
         ready = self.candidates()
+        with self.lock:
+            if self._queue_error and not any(p.name == self._queue_error["name"] for p in ready):
+                self._queue_error = None
         if not ready:
             self.waiting = ""
             return
@@ -330,7 +394,6 @@ class Watcher:
         self.waiting = busy
         if busy:
             return                           # wait for the user's own game to close
-        folder = self.folder()
         for path in ready:
             if self._stop.is_set() or not self.prefs.get("auto_mm"):
                 return
@@ -338,30 +401,56 @@ class Watcher:
             if busy:
                 self.waiting = busy
                 return
-            self.process(folder, path)
+            self.process(path.parent, path, generation=generation)
 
-    def process(self, folder: Path, path: Path) -> None:
+    def process(self, folder: Path, path: Path, *, generation: int | None = None) -> None:
         lang = "en" if self.prefs.get("lang") == "en" else "zh"
         zh = lang == "zh"
         with self.lock:
+            if (self._stop.is_set() or self.prefs.get("auto_mm") is not True or
+                    (generation is not None and (generation != self._generation or folder != self.folder()))):
+                return
             generation, acc = self._generation, self.account()
-        if not acc:
-            self._mark(folder, path, "skipped", "未找到本机登录过的 Steam 账号，请在设置中选择要录制的账号。" if zh
-                       else "No Steam account found on this PC. Choose the account in Settings.")
-            return
+            signature = self.sizes.get(str(path))
+            if not acc:
+                self._mark(folder, path, "skipped", "未找到本机登录过的 Steam 账号，请在设置中选择要录制的账号。" if zh
+                           else "No Steam account found on this PC. Choose the account in Settings.")
+                return
         self.working = path.name
+        failure = ""
         try:
             info = self.inspect(str(path))
         except Exception as e:
-            self._mark(folder, path, "error", ("读取 demo 失败：" if zh else "Could not read the demo: ") + str(e)[:300])
-            return
+            failure = ("读取 demo 失败：" if zh else "Could not read the demo: ") + str(e)[:300]
         finally:
             self.working = ""
+        busy = self.game_busy() if self.game_busy else ""
         with self.lock:
             if (self._stop.is_set() or self.prefs.get("auto_mm") is not True
-                    or generation != self._generation or self.account() != acc):
+                    or generation != self._generation or self.account() != acc or folder != self.folder()):
                 return
-            self._queue_inspected(folder, path, info, acc, lang)
+            if signature is not None:
+                try:
+                    st = path.stat()
+                    if path.is_symlink() or signature != (st.st_size, st.st_mtime_ns):
+                        return  # let the changed file settle for another two polls
+                except OSError:
+                    return
+            if busy:
+                self.waiting = busy
+                return
+            if failure:
+                self._mark(folder, path, "error", failure)
+                return
+            if self._queue_error and self._queue_error["name"] == path.name:
+                self._queue_error = None
+            try:
+                self._queue_inspected(folder, path, info, acc, lang)
+            except (OSError, ValueError) as exc:
+                # Never record a durable "queued" marker for a rejected add.
+                # The next poll can retry after the user makes room.
+                self._queue_error = {"name": path.name, "state": "error", "at": self.clock(),
+                                     "message": ("未加入队列，将重试。" if zh else "Not queued. Will retry. ") + str(exc)[:300]}
 
     def _queue_inspected(self, folder: Path, path: Path, info: dict, acc: dict, lang: str) -> None:
         zh = lang == "zh"
@@ -377,7 +466,7 @@ class Watcher:
         label = LABELS[lang][mode]
         title = (f"{name} 官匹{label}" if zh else f"{name} matchmaking {label}") + (f" · {map_pretty}" if map_pretty else "")
         if mode == "match":
-            self.queue.add(str(path), acc["steamid"], name, [], map_pretty)
+            self.queue.add(str(path), acc["steamid"], name, [], map_pretty, require_saved=True)
             self._mark(folder, path, "queued", "已加入录制队列。" if zh else "Added to the recording queue.", title)
             return
         rounds = plan_rounds(player, mode)
@@ -394,6 +483,6 @@ class Watcher:
             # Unattended: record without the vanished track rather than failing the match.
             fx = {**fx, "music": "", "music_sync": False}
         summary = f"{map_pretty}  " + (f"{len(rounds)} 个回合" if zh else f"{len(rounds)} rounds")
-        self.queue.add_reel(title, items, summary.strip(), fx)
+        self.queue.add_reel(title, items, summary.strip(), fx, require_saved=True)
         self._mark(folder, path, "queued", ("已加入录制队列：" if zh else "Queued: ") +
                    (f"{len(rounds)} 个回合。" if zh else f"{len(rounds)} rounds."), title)

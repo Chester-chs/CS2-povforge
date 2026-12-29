@@ -8,6 +8,22 @@ import time
 from pathlib import Path
 
 
+def publish_new(source: Path, target: Path) -> None:
+    """Publish a finished file on the same volume, without replacing another writer's file.
+
+    An earlier exists() check is only a naming hint. The final operation must
+    reject a collision even when the destination appeared during a long render.
+    """
+    if os.name == "nt":
+        source.rename(target)  # Windows rename does not replace a destination
+    else:
+        os.link(source, target)
+        try:
+            source.unlink()
+        except OSError:
+            pass  # the published file is already complete
+
+
 def atomic_write_text(path: Path | str, text: str, *, sync: bool = False) -> None:
     """Replace ``path`` with ``text`` in one step: a failed or interrupted write
     leaves the previous file as it was and no temporary file behind. ``sync``

@@ -32,6 +32,7 @@ class DesktopFrame:
         self.normal_size = None
         self.maximized = None
         self.max_hit = None
+        self.max_hit_visible = False
         self.hover = False
         self.max_pressed = False
         self.restore_tray = None
@@ -87,6 +88,7 @@ class DesktopFrame:
             self.com.RemoveWindowSubclass(hwnd, self.proc, subclass)
             if hwnd == self.max_hit:
                 self.max_hit = None
+                self.max_hit_visible = self.hover = self.max_pressed = False
                 return self.com.DefSubclassProc(hwnd, msg, wp, lp)
             self.active = False
         if hwnd == self.max_hit:
@@ -163,7 +165,7 @@ class DesktopFrame:
             x, y = ctypes.c_short(lp & 0xffff).value, ctypes.c_short((lp >> 16) & 0xffff).value
             if not self.user.IsZoomed(hwnd) and y == rect.top:
                 return 12  # HTTOP
-            if self.max_hit:
+            if self.max_hit and self.max_hit_visible:
                 self.user.GetWindowRect(self.max_hit, ctypes.byref(rect))
                 if rect.left <= x < rect.right and rect.top <= y < rect.bottom:
                     return 9
@@ -180,8 +182,14 @@ class DesktopFrame:
         # host form through it. Put a nearly transparent input window directly over
         # the HTML maximize button while letting WebView2 draw its glyph and glass.
         if not self.active or self.core.ContainsFullScreenElement:
+            self.max_hit_visible = False
             if self.max_hit:
                 self.user.ShowWindow(self.max_hit, 0)
+                if self.hover:
+                    self._max_hover(False)
+                if self.max_pressed:
+                    self.max_pressed = False
+                    self.user.ReleaseCapture()
             return
         if not self.max_hit:
             overlay = self.user.CreateWindowExW(0x80000, 'STATIC', '', 0x44000000,
@@ -199,7 +207,8 @@ class DesktopFrame:
         # WindowControlsOverlay is absent from the packaged WebView2 SDK. Use the
         # same CSS dimensions as .window-buttons and --caption-height.
         left, right = rect.right - round(92 * scale), rect.right - round(46 * scale)
-        self.user.SetWindowPos(self.max_hit, 0, left, 0, right - left, round(38 * scale), 0x50)
+        self.max_hit_visible = bool(self.user.SetWindowPos(
+            self.max_hit, 0, left, 0, right - left, round(38 * scale), 0x50))
 
     def _initialized(self, sender, args):
         if args.IsSuccess:

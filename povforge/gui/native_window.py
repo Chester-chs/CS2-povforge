@@ -14,7 +14,8 @@ def runtime_available() -> bool:
     try:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
                             r'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full') as key:
-            if winreg.QueryValueEx(key, 'Release')[0] < 394802:
+            release = winreg.QueryValueEx(key, 'Release')[0]
+            if type(release) is not int or release < 394802:
                 return False
     except OSError:
         return False
@@ -23,7 +24,8 @@ def runtime_available() -> bool:
                          (winreg.HKEY_LOCAL_MACHINE, 'SOFTWARE\\WOW6432Node\\')):
         try:
             with winreg.OpenKey(hive, prefix + client) as key:
-                if int(winreg.QueryValueEx(key, 'pv')[0].split('.')[0]) >= 86:
+                version = winreg.QueryValueEx(key, 'pv')[0]
+                if isinstance(version, str) and int(version.split('.')[0]) >= 86:
                     return True
         except (OSError, ValueError, TypeError):
             pass
@@ -88,8 +90,7 @@ class NativeWindow:
 
 def create(url: str):
     parsed = urlsplit(url)
-    if (parsed.scheme != 'http' or parsed.hostname != '127.0.0.1' or
-            not parsed.port or parsed.path != '/' or parsed.query or parsed.fragment or parsed.username):
+    if not parsed.port or url != f'http://127.0.0.1:{parsed.port}/':
         raise ValueError('The native window only accepts the local PovForge root URL')
     if not runtime_available():
         return None

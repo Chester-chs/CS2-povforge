@@ -66,6 +66,42 @@ def test_trial_prefers_a_live_kill_and_falls_back_to_a_selected_playable_round()
     assert view.round == 1 and reason == 'round'
 
 
+def test_match_sample_retains_donor_picture_geometry_for_key_alignment(tmp_path, monkeypatch):
+    from povforge.compose import keyboard_xy
+    from povforge.media import VideoInfo
+    from povforge.model import Plan, Segment
+    cfg = Config(output_dir=tmp_path / "out")
+    data = source()
+    donor, job = tmp_path / "full", tmp_path / "trial"
+    (donor / "clips").mkdir(parents=True)
+    job.mkdir()
+    clip = donor / "clips/clip_000.mp4"
+    clip.write_bytes(b"source")
+    (donor / "record-quality.json").write_text('{"look":{"game":[1280,960],"fit":"pad"}}')
+    whole = Plan("match.dem", data.map_name, 64, data.players[0], [Segment(2, 960, 4000, "round_end")])
+    sample = Plan("match.dem", data.map_name, 64, data.players[0], [Segment(2, 1000, 1640, "round_end")])
+    monkeypatch.setattr(trial, "unpack_demo", lambda *_: data.path)
+    monkeypatch.setattr(trial, "load_demo", lambda *_: data)
+    monkeypatch.setattr(trial, "round_sides", lambda *_: {2: {"a": 2, "c": 3}})
+    monkeypatch.setattr(pipeline, "make_plan", lambda *a, **kw: (sample, job))
+    monkeypatch.setattr(pipeline, "whole_match_job", lambda *_: donor)
+    monkeypatch.setattr(pipeline, "load_plan", lambda *_: whole)
+    monkeypatch.setattr(pipeline, "make_recording", lambda *_: pytest.fail("unexpected new capture"))
+    monkeypatch.setattr(trial, "probe", lambda *_: VideoInfo(1920, 1080, 40, 2400, 60))
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: Path(cmd[-1]).write_bytes(b"crop"))
+    monkeypatch.setattr(trial, "_finish", lambda _, result: result)
+
+    def compose(cfg, render, clips):
+        assert clips[0].read_bytes() == b"crop"
+        assert keyboard_xy(cfg.compose, 1080, clip=clips[0]) == keyboard_xy(cfg.compose, 1080, game=(1280, 960))
+        return clips[0]
+
+    monkeypatch.setattr(pipeline, "make_video", compose)
+    cropped = trial.run_match(cfg, "match.dem", "a", {2})
+    assert not cropped.exists()
+    assert clip.read_bytes() == b"source"
+
+
 def test_quiet_trial_skips_a_substitutes_absent_round_and_honours_its_time_budget():
     data = source()
     data.deaths = []

@@ -13,14 +13,18 @@ _NAMED = re.compile(r"(?:Using |inputs for |settings for |Recording |verify |ali
 
 def redact(value, names=()):
     text = str(value)[:2000]
-    if re.search(r'(?i)api.?key|authorization|bearer\s|password|secret|token\s*[:=]|\bsk-[a-z]', text):
+    if re.search(r'''(?i)api.?key|authorization|bearer\s|password|secret|(?:token|cookie)["']?\s*[:=]|\bsk-[a-z]''', text):
         return '[sensitive line removed]'
     names = sorted({n for n in names if isinstance(n, str) and n}, key=len, reverse=True)
     for name in names:
         if re.search(r'[\\/]', name):              # before the rest of the name is taken for a path
             text = text.replace(name, '[player]')
     text = re.sub(r'https?://\S+', '[url]', text, flags=re.I)
-    text = re.sub(r'\b\d{17}\b', '[player id]', text)
+    text = re.sub(r'(?<!\d)\d{17}(?!\d)', '[player id]', text)
+    text = re.sub(r'(?i)(\b(?:Reel source \d+/\d+|Recording co-op):\s*)[^\r\n]+?\.dem(?:\.(?:bz2|gz|zst))?(?=$|,)',
+                  r'\1[demo]', text)
+    text = re.sub(r'(?i)(\b(?:Reading|Using the earlier reading of) )[^\r\n]+\.dem(?:\.(?:bz2|gz|zst))?'
+                  r'(?= (?:\.\.\.|\(\d+ clips?\))$)', r'\1[demo]', text)
     text = re.sub(r'[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}', '[email]', text)
     text = re.sub(r'(?i)(?:[a-z]:[\\/]|\\\\|(?<!\w)/)[^\r\n]*', '[path]', text)
     for name in names:

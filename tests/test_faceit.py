@@ -12,6 +12,24 @@ def test_match_id_from_file_names():
     assert faceit.room_url(mid).endswith(f"/room/{mid}/scoreboard")
 
 
+def test_failed_intro_frame_cannot_show_an_earlier_matches_picture(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from PIL import Image
+    from povforge import intro
+
+    old = tmp_path / "intro_bg.png"
+    Image.new("RGB", (8, 8), "red").save(old)
+    source = tmp_path / "new.mp4"
+    source.touch()
+    seen = []
+    monkeypatch.setattr(intro.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=1))
+    monkeypatch.setattr(intro, "render_card", lambda info, size, bg: seen.append(bg) or Image.new("RGB", size))
+    monkeypatch.setattr(intro, "_encode_card", lambda card, out, *a: out)
+    intro.make_intro(intro.IntroInfo("Test", "", "p", []), tmp_path / "intro.mp4", (320, 180),
+                     30, 1., Config().compose, background_clip=source)
+    assert seen == [None] and old.exists()
+
+
 def test_screenshot_failure_falls_back(tmp_path, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("blocked")

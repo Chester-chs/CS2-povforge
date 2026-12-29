@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .compose import AUDIO_RATE, ComposeSettings, concat_line
-from .media import ffprobe_for, frame_window, probe
+from .media import LOCAL_INPUT, ffprobe_for, frame_window, probe
 from .camera import normalize_camera
 from .cut_rules import PACES     # pace name -> seconds (before, after); None = the settings
 
@@ -472,14 +472,15 @@ def render_moment(m: Moment, kills: list[float], fx: dict, out: Path, size: tupl
     vf = ["setpts=PTS-STARTPTS",
           f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"]
     seek, input_length, atrim = f"{m.start:.3f}", f"{m.length:.3f}", ""
-    stretch = len(parts) > 1 or (m.strict and parts[0][2] != 1)
+    # A short shot can consist entirely of one slow-motion interval.
+    stretch = any(speed != 1 for _, _, speed in parts)
     if m.strict:
         offset, vf[0], atrim = frame_window(probe(m.clip, s.ffmpeg), m.start, m.end, m.kills)
         seek, input_length = str(offset), f"{m.end - offset + .1:.9f}"
     if stretch:
         vf.append(f"setpts='{setpts_expr(parts)}'")
     vf.append(f"fps={fps}")
-    if m.strict:
+    if m.strict or (stretch and len(parts) == 1):
         # A cut can be shorter than a whole slow-motion window, even one frame.
         # Keep its last safe frame for the mapped duration without reading past it.
         frames = max(1, math.ceil(length * fps - 1e-7))
@@ -822,7 +823,7 @@ def mix_sound(rendered: list[Rendered], crossings: list[float], fx: dict, total:
         from .movie_edit import GAME_AUDIO_HANDLER
         fc.append(f"[{cur}]asplit=2[gamebus][gamestem]")
         cur = 'gamebus'
-        cmd += ["-stream_loop", "-1", "-ss", _f(fx["music_start"]), "-i", str(music)]
+        cmd += [*LOCAL_INPUT, "-stream_loop", "-1", "-ss", _f(fx["music_start"]), "-i", str(music)]
         m = len(rendered)
         fade_out = min(2.5, total / 4)
         fc.append(f"[{m}:a]aformat=sample_fmts=fltp:sample_rates={AUDIO_RATE}:channel_layouts=stereo,"

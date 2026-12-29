@@ -169,8 +169,10 @@ def scan_demos(folders: list[str], limit: int | None = None, *, files=(), extrac
         if p in alternate_paths:
             row["aliases"] = sorted(alternate_paths[p])
         k = known.get(row["path"])
-        if k:
+        if k and (k.get("revision") == _revision(st) or ("revision" not in k and cached)):
             row["map"], row["score"] = k.get("map", ""), k.get("score", "")
+        elif k and "revision" in k:
+            row["cached"] = False
         out.append(row)
     out.sort(key=lambda d: (-d["mtime"], d["path"]))
     # The newest map establishes its series' position in the library. The pack's
@@ -200,9 +202,21 @@ def _known_demos() -> dict:
         return {}
 
 
-def _remember_demo(path: str, map_pretty: str, score: str) -> None:
+def _revision(st: os.stat_result) -> list[int]:
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]
+
+
+def _demo_revision(src: Path) -> list[int]:
+    return _revision(src.stat())
+
+
+def _remember_demo(path: str, map_pretty: str, score: str, *, revision: list[int] | None = None) -> None:
     known = _known_demos()
     known[path] = {"map": map_pretty, "score": score}
+    try:
+        known[path]["revision"] = _demo_revision(Path(path)) if revision is None else revision
+    except OSError:
+        pass
     try:
         atomic_write_text(app_dir() / "demos.json", json.dumps(known, ensure_ascii=False))
     except (OSError, UnicodeError):

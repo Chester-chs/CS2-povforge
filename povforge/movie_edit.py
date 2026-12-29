@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import subprocess
 import tempfile
 import warnings
@@ -16,6 +15,7 @@ from PIL import Image, ImageOps
 
 from . import lyrics
 from .compose import AUDIO_RATE, ComposeSettings, encode_args
+from .fsutil import publish_new
 from .media import LOCAL_INPUT, bounded_size, ffprobe_for
 
 
@@ -185,14 +185,11 @@ def _fresh_output(out: Path):
     if out.exists() or out.is_symlink():
         raise FileExistsError(f'The destination already exists: {out.name}')
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out.parent) as stage:
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix='.povforge-edit-') as stage:
         result = Path(stage) / 'movie.mp4'
         yield result
         # Keep an existing export safe even if another worker published it while encoding.
-        if os.name == 'nt':
-            result.rename(out)
-        else:
-            os.link(result, out)
+        publish_new(result, out)
 
 
 def _run(command: list[str]) -> None:

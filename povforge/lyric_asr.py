@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -25,9 +26,12 @@ import sys
 import tempfile
 import threading
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 
 from . import tools
+from .fsutil import atomic_write_text
+from .media import LOCAL_INPUT
 
 ENGINE_TAG = "b5907"
 ENGINE = ("whisper.cpp " + ENGINE_TAG,
@@ -88,12 +92,23 @@ def engine_exe() -> Path | None:
     return found[0] if found else None
 
 
+@lru_cache(maxsize=8)
+def _component_digest(path: Path, stamp: tuple) -> str:
+    """Hash the model once per file version, not once per commentary piece."""
+    return _sha256(path)
+
+
 def _verified(path: Path, sha: str) -> bool:
-    """Checked once after download; a marker beside the file saves hashing 550 MB every time."""
+    """A marker alone cannot detect a same-size change to a model or archive."""
     try:
         marker = path.with_name(path.name + ".ok")
-        return path.is_file() and marker.read_text(encoding="utf-8").strip() == f"{sha} {path.stat().st_size}"
-    except OSError:
+        if path.is_symlink() or not path.is_file() or marker.is_symlink() or marker.stat().st_size > 256:
+            return False
+        st = path.stat()
+        stamp = st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+        return (marker.read_text(encoding="utf-8").strip() == f"{sha} {st.st_size}"
+                and _component_digest(path, stamp) == sha)
+    except (OSError, UnicodeError):
         return False
 
 
@@ -114,16 +129,14 @@ def _fetch(url: str, dest: Path, sha: str, what: str, progress) -> None:
     if _verified(dest, sha):
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(dest.name + ".part")
-    try:
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        part = Path(tmp) / "download.part"
         tools._download(url, part, what, progress)
         if _sha256(part) != sha:
             raise RuntimeError(f"{what} doesn't match its published checksum; it was not installed. "
                                f"{what} 的校验值不对，没有安装。")
         part.replace(dest)
-        dest.with_name(dest.name + ".ok").write_text(f"{sha} {dest.stat().st_size}", encoding="utf-8")
-    finally:
-        part.unlink(missing_ok=True)
+        atomic_write_text(dest.with_name(dest.name + ".ok"), f"{sha} {dest.stat().st_size}")
 
 
 def install(progress=None) -> None:
@@ -171,7 +184,8 @@ def recognize(media: Path, progress=None, *, language: str = "auto", ffmpeg: str
         if progress:
             progress("Reading the audio", -1)
         try:
-            r = subprocess.run([exe, "-v", "error", "-y", "-i", str(media), "-vn", "-ac", "1", "-ar", "16000",
+            r = subprocess.run([exe, "-nostdin", "-v", "error", "-n", *LOCAL_INPUT, "-i", str(media),
+                                "-vn", "-ac", "1", "-ar", "16000",
                                 "-c:a", "pcm_s16le", str(wav)], capture_output=True, text=True,
                                errors="replace", timeout=600, creationflags=flags)
         except subprocess.TimeoutExpired:
@@ -292,10 +306,10 @@ def _words(segments: list) -> list[tuple[float, float, str]]:
         try:
             a = float(seg["offsets"]["from"]) / 1000
             b = float(seg["offsets"]["to"]) / 1000
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
         text = _clean(seg.get("text", ""))
-        if not text or b <= a:
+        if not text or not math.isfinite(a) or not math.isfinite(b) or b <= a:
             continue
         n = len(text)
         for m in re.finditer(r"\S+", text):

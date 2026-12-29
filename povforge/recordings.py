@@ -16,16 +16,17 @@ from .key_bindings import normalize_bindings
 _lock = threading.RLock()
 LIMIT = 2000
 EXTENSIONS = {'.mp4', '.mkv', '.mov'}
+_STAGING = ('.povforge-', '.execute-', '.utility-', '.cut-export-', '.lyrics-')
 
 
 def read_duration(path):
     try:
         from .tools import find_ffmpeg
-        from .media import ffprobe_for
+        from .media import LOCAL_INPUT, ffprobe_for
         ffmpeg = find_ffmpeg()
         if not ffmpeg:
             return None
-        r = subprocess.run([ffprobe_for(ffmpeg), '-v', 'error', '-show_entries', 'format=duration',
+        r = subprocess.run([ffprobe_for(ffmpeg), '-v', 'error', *LOCAL_INPUT, '-show_entries', 'format=duration',
             '-of', 'csv=p=0', str(path)], capture_output=True, text=True, check=True, timeout=5,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         value = float(r.stdout.strip())
@@ -86,6 +87,10 @@ def _store_row(root, row):
             temp.unlink(missing_ok=True)
 
 
+def _revision(st):
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]
+
+
 def remember_edit(root, video, original, work):
     """An edited copy retains its player's library filters and its own event index."""
     video = Path(video).resolve()
@@ -93,7 +98,8 @@ def remember_edit(root, video, original, work):
     _store_row(root, {'path':str(video), 'name':video.stem, 'players':original.get('players', []),
                       'maps':original.get('maps', []), 'mode':original.get('mode', 'unknown'),
                       'mtime':st.st_mtime, 'size':st.st_size, 'duration':read_duration(video),
-                      'elapsed':None, 'created':time.time(), 'index_work':str(Path(work).resolve())})
+                      'elapsed':None, 'created':time.time(), 'index_work':str(Path(work).resolve()),
+                      'revision':_revision(st)})
 
 
 def remember(root, item, prefs, elapsed):
@@ -117,7 +123,7 @@ def remember(root, item, prefs, elapsed):
             'maps': item.get('maps', [item.get('map') or '']), 'mode': mode, 'mtime': st.st_mtime, 'size': st.st_size,
             'duration': read_duration(video), 'elapsed': max(0, elapsed),
             'profile': item.get('_record_profile') or signature(prefs, mode, item=item),
-            'created': time.time()}
+            'created': time.time(), 'revision': _revision(st)}
         if prefs.get('output'):
             row['index_work'] = str(Path(prefs['output']).resolve() / '工作文件')
         _store_row(root, row)
@@ -142,7 +148,7 @@ def list_videos(root, prefs):
             for child in base.iterdir():
                 examined += 1
                 if examined > 10000: break
-                if (child.name not in ('工作文件', '.povforge-work') and not child.name.startswith('.povforge-edit-') and child.is_dir()
+                if (child.name != '工作文件' and not child.name.startswith(_STAGING) and child.is_dir()
                     and not child.is_symlink() and not getattr(child, 'is_junction', lambda: False)()):
                     directories.append(child)
             for folder in directories:
@@ -153,6 +159,7 @@ def list_videos(root, prefs):
                     examined += 1
                     if len(rows) >= LIMIT or examined > 10000: break
                     if f.suffix.lower() not in EXTENSIONS or f.is_symlink() or not f.is_file(): continue
+                    if f.name.startswith('.reel-') and f.name.endswith('.tmp.mp4'): continue
                     resolved = str(f.resolve()); key = os.path.normcase(resolved)
                     if key in seen: continue
                     st = f.stat(); seen.add(key)
@@ -164,9 +171,14 @@ def list_videos(root, prefs):
         try:
             st = Path(row['path']).stat()
             row['missing'] = not Path(row['path']).is_file()
-            if st.st_size != row.get('size') or st.st_mtime != row.get('mtime'):
-                row['duration'] = row['elapsed'] = None
-            row['size'] = st.st_size
+            if (st.st_size != row.get('size') or st.st_mtime != row.get('mtime')
+                    or 'revision' in row and row['revision'] != _revision(st)):
+                # A new movie can reuse a catalogued name. Treat it like a
+                # newly discovered video, without the previous match's labels.
+                row.update(name=Path(row['path']).stem, players=[], maps=[], mode='unknown', duration=None, elapsed=None)
+                for key in ('profile', 'index_work', 'created', 'revision'):
+                    row.pop(key, None)
+            row['size'], row['mtime'] = st.st_size, st.st_mtime
         except OSError:
             row['missing'] = True
     free = None

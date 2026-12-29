@@ -45,6 +45,13 @@ def test_names_and_links():
     assert odd['commands'] == ['cl_hud_color 11']
 
 
+@pytest.mark.parametrize('size', ['1920x000', '000x1080', '9999x9999'])
+def test_bad_profile_resolution_cannot_discard_other_settings(size):
+    look = pro_settings.look({'fields': {'resolution':size, 'viewmodel_fov':'60'}})
+    assert not look['resolution'] and look['game'] is None
+    assert look['commands'] == ['viewmodel_fov 60']
+
+
 def test_recording_settings_for_one_player():
     s = hlae.RecordSettings(player_look=True, looks={'765': {'game_width': 1440, 'game_height': 1080, 'fit': 'stretch',
                                                              'commands': ['viewmodel_fov 60', 'viewmodel_fov 60; quit', 'exec x']}})

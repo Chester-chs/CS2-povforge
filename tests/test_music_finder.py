@@ -75,6 +75,22 @@ def test_analysis_is_kept_until_the_file_changes(tmp_path, monkeypatch):
     assert len(calls) == 3 and not list((tmp_path / "kept").glob("*.writing.npz"))
 
 
+def test_damaged_arrays_are_reanalysed_and_only_app_owned_archives_are_pruned(tmp_path, monkeypatch):
+    cache, song = tmp_path / "cache", tmp_path / "track.wav"
+    cache.mkdir()
+    song.write_bytes(b"test input")
+    own = cache / "personal.npz"
+    own.write_bytes(b"irreplaceable")
+    monkeypatch.setattr(music_finder, "KEPT_ANALYSES", 1)
+    monkeypatch.setattr(music_sync, "analyze", lambda *a: clicks(10, .5))
+    music_finder.analysed(song, "ffmpeg", cache)
+    kept, = [f for f in cache.glob("*.npz") if f != own]
+    np.savez(kept, duration=10., beats=[1., 2.], strengths=[1.], times=[.1, .2], energy=[1.])
+    track = music_finder.analysed(song, "ffmpeg", cache)
+    assert len(track.beats) == len(track.strengths) > 2 and len(track.times) == len(track.energy)
+    assert own.read_bytes() == b"irreplaceable"
+
+
 def result(**changed) -> dict:
     return {"id": ID, "title": "Night  Drive", "creator": "Some Artist", "license": "by", "license_version": "3.0",
             "license_url": "https://creativecommons.org/licenses/by/3.0/",
@@ -183,6 +199,84 @@ def test_fetch_saves_the_track_with_its_credit(tmp_path, monkeypatch):
     assert "Night Drive" in credit and "https://www.jamendo.com/track/1" in credit and "licenses/by/3.0" in credit
     # The file's address is the one Openverse gives for this id, never one sent by the page.
     assert asked == [f"{music_finder.OPENVERSE}{ID}/", "https://files.example.org/1.mp3"]
+
+
+@pytest.mark.parametrize("fault", ["wrong_id", "truncated"])
+def test_no_download_is_published_for_a_mismatched_or_incomplete_reply(tmp_path, monkeypatch, fault):
+    details = result(id=ID.replace("3", "4", 1)) if fault == "wrong_id" else result()
+    asked = answers(monkeypatch, {
+        f"{music_finder.OPENVERSE}{ID}/": lambda: Reply(json.dumps(details).encode()),
+        "https://files.example.org/1.mp3": lambda: Reply(b"ID3", "audio/mpeg", 17)})
+    with pytest.raises(music_finder.Unavailable):
+        music_finder.fetch(ID, tmp_path)
+    assert not list(tmp_path.iterdir())
+    if fault == "wrong_id":
+        assert len(asked) == 1
+
+
+def test_malformed_search_metadata_does_not_hide_other_results(monkeypatch):
+    items = [result(license=[]), result(duration=float("inf")), result(duration=10 ** 400), result()]
+    answers(monkeypatch, {music_finder.OPENVERSE: lambda: Reply(json.dumps({"results":items}).encode())})
+    assert music_finder.search("test")["results"][-1]["seconds"] == 185
+
+
+def test_download_never_replaces_different_existing_work_or_its_credit(tmp_path, monkeypatch):
+    answers(monkeypatch, {
+        f"{music_finder.OPENVERSE}{ID}/": lambda: Reply(json.dumps(result()).encode()),
+        "https://files.example.org/1.mp3": lambda: Reply(b"ID3 simulated", "audio/mpeg")})
+    previous = tmp_path / "Night Drive - Some Artist [387f7aed].mp3"
+    partial = previous.with_name(previous.name + ".part")
+    credit = previous.with_name(previous.name + ".credit.txt")
+    for path in (previous, partial, credit):
+        path.write_bytes(b"previous work")
+    entry = music_finder.fetch(ID, tmp_path)
+    assert all(path.read_bytes() == b"previous work" for path in (previous, partial, credit))
+    assert entry["path"] != str(previous)
+    assert music_finder.fetch(ID, tmp_path)["path"] == entry["path"]
+
+
+@pytest.mark.parametrize("first_has_credit", [True, False])
+def test_concurrent_identical_tracks_keep_their_own_credits(tmp_path, monkeypatch, first_has_credit):
+    target = tmp_path / "sample.mp3"
+    first, second = tmp_path / "first.part", tmp_path / "second.part"
+    first.write_bytes(b"same bytes")
+    second.write_bytes(b"same bytes")
+    publish = music_finder.publish_new
+    competitor = []
+
+    def race(source, dest):
+        if source == first and dest == target:
+            if not first_has_credit:
+                publish(source, dest)
+            competitor.append(music_finder._publish_track(second, target, "second credit\n"))
+            if not first_has_credit:
+                return
+        publish(source, dest)
+
+    monkeypatch.setattr(music_finder, "publish_new", race)
+    ours = music_finder._publish_track(first, target, "first credit\n")
+    theirs, = competitor
+    assert ours != theirs
+    for path, credit in ((ours, "first credit"), (theirs, "second credit")):
+        assert path.read_bytes() == b"same bytes"
+        assert path.with_name(path.name + ".credit.txt").read_text(encoding="utf-8").strip() == credit
+
+
+def test_lost_track_name_never_attaches_credit_to_an_unrelated_file(tmp_path, monkeypatch):
+    target, part = tmp_path / "song.mp3", tmp_path / "download.part"
+    part.write_bytes(b"our download")
+    publish = music_finder.publish_new
+
+    def race(src, dest):
+        if dest == target:
+            dest.write_bytes(b"someone else's file")
+        publish(src, dest)
+
+    monkeypatch.setattr(music_finder, "publish_new", race)
+    result = music_finder._publish_track(part, target, "our credit\n")
+    assert target.read_bytes() == b"someone else's file"
+    assert not target.with_name(target.name + ".credit.txt").exists()
+    assert result.read_bytes() == b"our download"
 
 
 @pytest.mark.parametrize("reply, code", [

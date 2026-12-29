@@ -33,6 +33,16 @@ def test_update_rejects_unsafe_removal_paths(rel):
                            {"version": "1", "files": {rel: {"sha256": "old"}}})
 
 
+@pytest.mark.parametrize("names", [["folder/NUL.txt"], ["tool.dll", "TOOL.dll"], ["file./part.dll"]])
+def test_ambiguous_local_file_list_is_a_local_conflict(tmp_path, names):
+    folder = tmp_path / "app"
+    folder.mkdir()
+    manifest = {"version": "1", "files": {name: {"sha256": "a" * 64} for name in names}}
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(selfupdate.LocalConflict):
+        selfupdate.local_manifest(folder, "1")
+
+
 def test_case_only_update_rename_never_removes_its_replacement():
     changed, removed = selfupdate.changes({"files": {"LIB.dll": {"sha256": "new"}}},
                                           {"files": {"lib.dll": {"sha256": "old"}}})

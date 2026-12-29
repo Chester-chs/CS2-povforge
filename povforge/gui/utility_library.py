@@ -55,11 +55,14 @@ class Library:
             return result
 
     def _cached(self, path, body, execute):
-        key = revision(path)
         with self.lock:
+            # A different demo inspection can hold this lock for minutes.
+            # Check the file that exists when we actually read the cache.
+            key = revision(path)
             result = self.results.get((key, execute))
-        if not result or body.get("revision") != key:
-            raise ValueError("请重新分析这场比赛后再录制。 Review this demo before recording.")
+            if not result or body.get("revision") != key:
+                raise ValueError("请重新分析这场比赛后再录制。 Review this demo before recording.")
+            self.results.move_to_end((key, execute))
         if execute and not isinstance(body.get("edit", {}), dict):
             raise ValueError("无效的爆弹编辑。 Invalid execute edit.")
         return result

@@ -110,6 +110,10 @@ def _isolate(model, audio: np.ndarray, lead: int, count: int) -> np.ndarray:
     return cut
 
 
+class IncompleteAudio(ValueError):
+    """A missing or broken stream can be retried. It is not evidence of silence."""
+
+
 class VoiceExtractor:
     """Reuse the local model across cuts, without carrying a speaker between recordings."""
 
@@ -144,7 +148,7 @@ class VoiceExtractor:
         lead = min(first, _REFERENCE)
         audio = _decode(self.ffmpeg, source, first - lead, max(_REFERENCE, lead + count + RATE // 2))
         if len(audio) < max(_REFERENCE, lead + count) or not np.isfinite(audio).all():
-            raise ValueError("录播音轨不完整。 Insufficient broadcast audio for voice isolation.")
+            raise IncompleteAudio("录播音轨不完整。 Insufficient broadcast audio for voice isolation.")
         model = self._engine()
         self.log(f"Isolating commentary at {at:.2f}s ({duration:.2f}s, local CPU) ...")
         cut = _isolate(model, audio, lead, count)

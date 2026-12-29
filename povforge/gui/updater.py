@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import webbrowser
+from contextlib import contextmanager
 from pathlib import Path
 
 from .prefs import app_dir
@@ -149,6 +150,8 @@ class Updater:
         # video, "reading" a demo), or gives a false value; True counts as a recording.
         self.current, self.busy, self.quit_app = current, busy, quit_app
         self.lock = threading.Lock()
+        self.checked = threading.Condition(self.lock)
+        self._preparing = 0
         self.state, self.info, self.error, self.fraction, self.done_mb = "idle", None, "", -1.0, 0
         self.total_mb = 0
         self.waiting_for = ""
@@ -158,20 +161,27 @@ class Updater:
             return self.status_unlocked()
 
     def check(self) -> dict:
-        with self.lock:
+        with self.checked:
+            if self.state == "checking":
+                # The sheet expects a finished check. A second lookup could
+                # finish late and replace an active download's state.
+                self.checked.wait_for(lambda: self.state != "checking")
+                return self.status_unlocked()
             if self.state in ("downloading", "installing"):
                 return self.status_unlocked()
             self.state, self.error, self.waiting_for = "checking", "", ""
+        info = None
         try:
             info = latest_release()
             newer = bool(info["version"]) and _version_tuple(info["version"]) > _version_tuple(self.current)
-            with self.lock:
-                self.info = info if newer else None
-                self.state = "available" if newer else "current"
+            state, error = "available" if newer else "current", ""
         except Exception as e:
-            with self.lock:
-                self.state, self.error = "error", f"{e}"
-        return self.status()
+            state, error = "error", str(e)
+        with self.checked:
+            self.info = info if state == "available" else None
+            self.state, self.error = state, error
+            self.checked.notify_all()
+            return self.status_unlocked()
 
     def status_unlocked(self) -> dict:
         return {"state": self.state, "current": self.current, "info": self.info, "error": self.error,
@@ -190,15 +200,64 @@ class Updater:
                 if self.state == "available":
                     self.state, self.error = "error", "This release has no installer to download."
                 return self.status_unlocked()
-            reason = self.busy()
-            if reason:
-                self.error = "busy"
-                self.waiting_for = reason if isinstance(reason, str) else "recording"
+            if self._defer_unlocked():
                 return self.status_unlocked()
-            self.waiting_for = ""
+            self.total_mb = 0
             self.state, self.error, self.fraction, self.done_mb = "downloading", "", 0.0, 0
-        threading.Thread(target=self._work, daemon=True).start()
+        try:
+            threading.Thread(target=self._work, daemon=True).start()
+        except (OSError, RuntimeError) as exc:
+            # Without a worker nothing can advance or clear the download.
+            with self.lock:
+                self.state, self.error = "error", f"Could not start the update download: {exc}"
+                self.fraction, self.done_mb, self.total_mb = -1.0, 0, 0
         return self.status()
+
+    @contextmanager
+    def recording_start(self):
+        """Reserve the handoff from a preflight or queue decision to a running job.
+
+        Use the same lock as _begin_install, but never hold it for slow I/O.
+        Queue dispatch and direct Job.start can nest, and multiple windows
+        can preflight concurrently, so each caller owns one reservation.
+        """
+        with self.lock:
+            allowed = self.state != "installing"
+            if allowed:
+                self._preparing += 1
+        try:
+            yield allowed
+        finally:
+            if allowed:
+                with self.lock:
+                    self._preparing -= 1
+
+    def _defer_unlocked(self) -> bool:
+        """Downloads can outlast a change in recording or inspection activity."""
+        reason = "recording" if self._preparing else self.busy()
+        if reason:
+            self.state, self.error = "available", "busy"
+            self.waiting_for = reason if isinstance(reason, str) else "recording"
+            return True
+        self.waiting_for = ""
+        return False
+
+    def _begin_install(self) -> bool:
+        with self.lock:
+            if self._defer_unlocked():
+                return False
+            self.state, self.fraction = "installing", 1.0
+            return True
+
+    def _quit_after_launch(self) -> None:
+        # Once the helper owns the update, never fall back to another
+        # installer, even if the window fails to close.
+        try:
+            time.sleep(1.5)
+            self.quit_app()
+        except Exception as exc:
+            with self.lock:
+                self.error = str(exc)
 
     def _work(self) -> None:
         info = self.info or {}
@@ -235,18 +294,19 @@ class Updater:
                                       manifest_sha256=info["manifest_sha256"], expected_version=info["version"])
             print(f"Update {self.current} -> {plan['version']}: {len(plan['changed'])} file(s), "
                   f"{plan['bytes'] / 1048576:.1f} MB", flush=True)
-            with self.lock:
-                self.state, self.fraction = "installing", 1.0
+            if not self._begin_install():
+                shutil.rmtree(work, ignore_errors=True)
+                return
             selfupdate.apply(selfupdate.app_dir(), work, plan, state / "update.log", wait_pid=os.getpid())
         except Exception:
             shutil.rmtree(work, ignore_errors=True)
             raise
-        time.sleep(1.5)                     # let the page hear "installing" first
-        self.quit_app()
+        self._quit_after_launch()
 
     def _full(self, info: dict) -> None:
         import hashlib
         import urllib.request
+        folder = None
         try:
             if not info.get("sha256"):
                 # Never run an installer that cannot be compared with what the release published.
@@ -271,16 +331,20 @@ class Updater:
                 raise RuntimeError("The download is incomplete. Try again.")
             if h.hexdigest() != info["sha256"]:
                 raise RuntimeError("The download doesn't match the release (checksum differs). Try again.")
-            with self.lock:
-                self.state, self.fraction = "installing", 1.0
-            if os.environ.get("POVFORGE_PLACEHOLDER") and not can_self_update():
-                return                      # test mode: stop before running anything
+            installed = can_self_update()
+            if not installed and not os.environ.get("POVFORGE_PLACEHOLDER"):
+                raise RuntimeError("Only an installed Windows app can run the automatic update.")
+            if not self._begin_install() or not installed:
+                return
             run_installer(dest)
-            time.sleep(1.5)                 # let the page hear "installing" first
-            self.quit_app()
+            folder = None  # The detached installer is now using this file.
+            self._quit_after_launch()
         except Exception as e:
             with self.lock:
                 self.state, self.error = "error", str(e)
+        finally:
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
 
 
 def run_installer(setup: Path) -> None:

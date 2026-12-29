@@ -137,7 +137,8 @@ def intervals(flags: list[bool], fps: float) -> list[tuple[float, float]]:
         if f and start is None:
             start = i
         elif not f and start is not None:
-            out.append((round(start / fps, 4), round(i / fps, 4)))
+            # Rounding up would suppress the first enabled frame (e.g. 1/60 s).
+            out.append((math.floor(start * 10000 / fps) / 10000, round(i / fps, 4)))
             start = None
     return out
 

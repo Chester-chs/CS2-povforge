@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import video_index
 from .compose import AUDIO_RATE, concat_line
+from .fsutil import publish_new
 from .media import LOCAL_INPUT, ffprobe_for, probe
 
 
@@ -372,6 +373,10 @@ def _remap(data, cuts, clock, deltas, info, start, end):
     discarded = {}
     for e in video_index.clean(data.get('events')):
         frame = e['at'] * fps
+        # A boundary stored as seconds can return a few ulps below its
+        # integer frame. Keep true sub-frame timestamps intact.
+        if abs(frame - round(frame)) < 1e-7:
+            frame = round(frame)
         edge = clock.trimming_edge(frame)
         if edge is not None:
             if e['kind'] in ('kill', 'death'):
@@ -403,16 +408,30 @@ def _remap(data, cuts, clock, deltas, info, start, end):
     return events, mapped_cuts
 
 
+def _edit_inputs(video, work, ffmpeg, adjustments):
+    info = _clock(video, ffmpeg)
+    data = video_index.read_data(video, work)
+    cuts, _ = _points(data, info)
+    deltas = _edits(cuts, info, work, adjustments)
+    return info, data, cuts, deltas
+
+
+def edited_frames(video, work, ffmpeg, adjustments):
+    """Validate the complete edit even for a preview wholly inside the intro."""
+    info, _, _, deltas = _edit_inputs(video, work, ffmpeg, adjustments)
+    return info.frames + sum(deltas.values())
+
+
 def render(video: Path, out: Path, work: Path, ffmpeg: str, adjustments: list, *, preview_at=None, output_range=None):
     """Edits and preview_at use source time; output_range is a window on the edited output clock."""
     video, out, work = Path(video), Path(out), Path(work)
     if out.resolve() == video.resolve() or (out.exists() and out.samefile(video)):
         raise ValueError('请另存编辑副本。 Choose a separate output file.')
+    index = video_index.sidecar(out)
+    if any(path.exists() or path.is_symlink() for path in (out, index)):
+        raise FileExistsError('The destination movie or its index already exists.')
     original = video.stat()
-    info = _clock(video, ffmpeg)
-    data = video_index.read_data(video, work)
-    cuts, _ = _points(data, info)
-    deltas = _edits(cuts, info, work, adjustments)
+    info, data, cuts, deltas = _edit_inputs(video, work, ffmpeg, adjustments)
     clock = _EditClock(deltas)
     spans = _layout(video, work, info, cuts, deltas, ffmpeg)
     start, end = 0, sum(s.frames for s in spans)
@@ -444,13 +463,30 @@ def render(video: Path, out: Path, work: Path, ffmpeg: str, adjustments: list, *
                 os.utime(ready, ns=(stamp.st_atime_ns, original.st_mtime_ns + 2_000_000_000))
         else:
             _encode_spans(video, ready, work, spans, start, end, info, ffmpeg)
+            identities = {}
+            if any(delta > 0 and _tail(cuts[edge], work, identities) is None for edge, delta in deltas.items()):
+                raise ValueError('原录像在导出期间已更改。 The source recording changed during export.')
+            if _clock(ready, ffmpeg).frames != end - start:
+                raise ValueError('导出帧数与剪辑计划不符。 Incomplete movie edit.')
         latest = video.stat()
         if (latest.st_size, latest.st_mtime_ns, latest.st_ino) != (original.st_size, original.st_mtime_ns, original.st_ino):
             raise ValueError('源视频在导出期间已更改。 The source movie changed during export.')
         if not video_index.write(ready, events, cuts=result_cuts):
             raise OSError('无法保存成片索引。 Could not save the edited movie index.')
-        ready.replace(out)
-        video_index.sidecar(ready).replace(video_index.sidecar(out))
+        # Publish the navigation first. Never overwrite another export
+        # that won the same name while FFmpeg was still running.
+        pending = video_index.sidecar(ready)
+        stamp = pending.stat()
+        publish_new(pending, index)
+        try:
+            publish_new(ready, out)
+        except OSError:
+            try:
+                if os.path.samestat(stamp, index.lstat()):
+                    index.unlink()
+            except OSError:
+                pass
+            raise
     return events
 
 

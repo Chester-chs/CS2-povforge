@@ -69,6 +69,36 @@ def test_the_only_caption_missing_on_a_late_frame_warns_instead_of_failing(studi
     assert len(Speaker.calls) == 1
 
 
+@pytest.mark.parametrize("start", [10., 100.])
+def test_exactly_fifty_milliseconds_left_plays_at_any_broadcast_time(start):
+    from povforge.commentary import reviewed
+    segment = reviewed.Segment(start, start + 5., 5., "p", 1, 1, ((0., .1, "opening"),))
+    frozen = reviewed.Reviewed("en", "file:x", (segment,))
+    frozen.check("file:x", "en", [(start + .05, start + 5.)])
+    assert frozen.lost(0, start + .05, 4.95, 4.95) == ([], [])
+    line, = frozen.lines(0, start + .05, 4.95, 4.95)
+    assert line.start == 0 and line.end == pytest.approx(.05)
+    assert frozen.lost(0, start + .051, 4.949, 4.949) == (["opening"], [])
+    assert len(captions.lines([{"offsets":{"from": 200, "to": 250}, "text":"opening"}], 1.)) == 1
+
+
+def test_truncated_broadcast_is_retryable_and_not_remembered_as_silence(studio, monkeypatch):
+    import numpy as np
+    from povforge.commentary import voice
+
+    def truncated(self, source, at, duration, out):
+        voice.VoiceExtractor("ffmpeg", studio.tmp, lambda _: None).extract(source, at, duration, out)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Speaker, "extract", truncated)
+        patch.setattr(voice, "_decode", lambda *a: np.zeros(10))
+        draft, _ = studio.prepare(ONE, [studio.item()])
+    piece, = review.view(draft)["segments"]
+    assert piece["status"] == "failed" and not piece["audio"] and "Insufficient" in piece["error"]
+    retried, _ = studio.prepare(ONE, [studio.item()])
+    assert review.view(retried)["segments"][0]["status"] == "ok"
+
+
 @pytest.mark.parametrize("field,damage", [("edited", None), ("touched", "yesterday"), ("duration", 10 ** 400),
                                            ("key", "0" * 32), ("stamp", -1), ("next", 0)])
 def test_a_broken_field_cannot_destroy_manually_written_text(studio, field, damage):  # noqa: F811
@@ -196,6 +226,95 @@ def test_shortest_manual_caption_survives_a_longer_selection(studio):
     studio.store.update(view["id"], change(view, 0, short))
     moved, _ = studio.prepare(LONGER, [studio.item()])
     assert rows_of(review.view(moved))[0]["text"] == "好"
+
+
+@pytest.mark.parametrize("shift", [.125, -.125])
+def test_a_half_centisecond_tie_cannot_shorten_and_drop_a_carried_caption(tmp_path, shift):
+    from test_caption_review import NAME, cut, lay
+    store = review.Store(tmp_path)
+    first = review.view(lay(store, cut(100., 105.), 5., []))
+    lines = [{"id": 1, "start": .32, "end": .42, "text": "好", "ai": None},
+             {"id": 2, "start": .42, "end": .52, "text": "球", "ai": None}]
+    store.update(NAME, change(first, 0, lines))
+    lay(store, cut(100. - shift, 105.), 5. + shift, [])
+    carried = rows_of(review.view(store.require(NAME)))
+    assert [c["text"] for c in carried] == ["好", "球"]
+    assert all(c["end"] - c["start"] == pytest.approx(.1) for c in carried)
+    assert carried[0]["end"] == carried[1]["start"]
+    assert store.confirm(NAME, "r")["captions"] == 2
+
+
+@pytest.mark.parametrize("overlap", [0., .01, 1.])
+def test_overlapping_pieces_keep_both_independent_corrections(tmp_path, overlap):
+    from test_caption_review import NAME, cut, lay
+    store = review.Store(tmp_path)
+    first = review.view(lay(store, cut(100., 105.), 5., []))
+    store.update(NAME, change(first, 0, [{"id": 1, "start": 1., "end": 2., "text": "first"}]))
+    second = review.view(lay(store, cut(105. - overlap, 109.), 4. + overlap, []))
+    store.update(NAME, change(second, 0, [{"id": 1, "start": 2., "end": 3., "text": "second"}]))
+    both = lay(store, cut(100., 109.), 9., [{"start": 1., "end": 2., "text": "AI first"}])
+    rows = rows_of(review.view(both))
+    assert [c["text"] for c in rows] == ["first", "second"]
+    assert [c["start"] for c in rows] == pytest.approx([1., 7. - overlap])
+    assert store.confirm(NAME, "r")["captions"] == 2
+
+
+def test_newer_piece_owns_its_deleted_and_merged_lines_but_not_its_neighbours(tmp_path):
+    from test_caption_review import NAME, cut, lay
+    store = review.Store(tmp_path)
+    old = review.view(lay(store, cut(100., 110.), 10., []))
+    rows = [{"id": i + 1, "start": t, "end": t + .5, "text": text}
+            for i, (t, text) in enumerate([(1., "left"), (4., "deleted"), (5., "part A"),
+                                           (6., "part B"), (8., "right")])]
+    store.update(NAME, change(old, 0, rows))
+    middle = review.view(lay(store, cut(103., 107.), 4., []))
+    assert [c["text"] for c in rows_of(middle)] == ["deleted", "part A", "part B"]
+    store.update(NAME, change(middle, 0, [{"id": 2, "start": 2., "end": 3.5, "text": "merged"}]))
+    extended = lay(store, cut(100., 112.), 12., [
+        {"start": 4., "end": 4.5, "text": "AI deleted"}, {"start": 10., "end": 11., "text": "new"}])
+    rows = rows_of(review.view(store.require(NAME)))
+    assert [c["text"] for c in rows] == ["left", "merged", "right", "new"]
+    assert [c["id"] for c in rows] == [1, 2, 3, 4]
+    assert rows[-1]["ai"] == 1
+    assert store.confirm(NAME, extended["request"])["captions"] == 4
+
+
+def test_a_sentence_halved_by_a_newer_edit_is_never_shown_twice(tmp_path):
+    from test_caption_review import NAME, cut, lay
+    store = review.Store(tmp_path)
+    first = review.view(lay(store, cut(100., 106.), 6., []))
+    store.update(NAME, change(first, 0, [{"id": 1, "start": 4.5, "end": 5.5, "text": "shared"}]))
+    second = review.view(lay(store, cut(105., 111.), 6., []))
+    half, = rows_of(second)
+    assert (half["start"], half["end"]) == (0., .5)
+    store.update(NAME, change(second, 0, [half, {"id": 2, "start": 2., "end": 3., "text": "next"}]))
+    both = review.view(lay(store, cut(100., 111.), 11., []))
+    assert [c["text"] for c in rows_of(both)] == ["shared", "next"]
+    assert store.confirm(NAME, "r")["captions"] == 2
+
+
+@pytest.mark.parametrize("start,expected", [(100., "manual"), (100.05, "AI")])
+def test_short_piece_carries_only_when_fully_covered(tmp_path, start, expected):
+    from test_caption_review import NAME, cut, lay
+    store = review.Store(tmp_path)
+    short = review.view(lay(store, cut(100., 100.75), .75, []))
+    store.update(NAME, change(short, 0, [{"id": 1, "start": .2, "end": .4, "text": "manual"}]))
+    wide = lay(store, cut(start, start + 3.), 3., [{"start": .2, "end": .4, "text": "AI"}])
+    assert [c["text"] for c in rows_of(review.view(wide))] == [expected]
+
+
+def test_a_large_selection_keeps_every_saved_piece_when_switching_away_and_back(tmp_path):
+    from test_caption_review import META, NAME, cut, lay
+    store = review.Store(tmp_path)
+    pieces = [cut(5. * n, 5. * n + 5) for n in range(81)]
+    fresh = {p.key: review._fresh_segment(p, "b" * 40, 5., 5., "ok", []) for p in pieces}
+    view = review.view(store.merge(NAME, META, pieces, fresh))
+    store.update(NAME, [change(view, n, [{"id": 1, "start": .1, "end": .5, "text": str(n)}])[0]
+                        for n in range(len(pieces))])
+    lay(store, cut(1000., 1005.), 5., [])
+    assert review.view(store.require(NAME))["archived"] == len(pieces)
+    restored = review.view(store.merge(NAME, META, pieces, {}))
+    assert [rows_of(restored, n)[0]["text"] for n in range(len(pieces))] == [str(i) for i in range(len(pieces))]
 
 
 def test_invalid_rounded_row_and_oversized_piece_do_not_damage_a_valid_draft(studio):

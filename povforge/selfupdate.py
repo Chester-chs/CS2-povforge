@@ -82,12 +82,16 @@ def _local_snapshot(app_dir: Path, version: str) -> tuple[dict, str]:
         m = json.loads(data)
     except FileNotFoundError:
         return empty, ""
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         raise LocalConflict("Cannot read the installed manifest.json. Check this file before updating.") from e
     if not isinstance(m, dict) or not isinstance(m.get("files"), dict):
         raise LocalConflict("Unexpected local manifest.json. Check this file before updating.")
     if m.get("version") != version:
         m = empty
+    try:
+        _validate_paths(m["files"])
+    except ValueError as exc:
+        raise LocalConflict("Ambiguous paths in the installed manifest.json. Check it before updating.") from exc
     for entry in m["files"].values():
         if (not isinstance(entry, dict) or not isinstance(entry.get("sha256"), str)
                 or not re.fullmatch(r"[a-f0-9]{64}", entry["sha256"])):
@@ -95,14 +99,18 @@ def _local_snapshot(app_dir: Path, version: str) -> tuple[dict, str]:
     return m, hashlib.sha256(data).hexdigest()
 
 
+def _validate_paths(files: dict) -> None:
+    for p in files:
+        _safe_relative(p)
+    if len({p.casefold() for p in files}) != len(files):
+        raise ValueError("Unsafe duplicate Windows update paths")
+
+
 def changes(new: dict, old: dict) -> tuple[list[str], list[str]]:
     """(files to fetch, files to remove) to turn ``old`` into ``new``."""
     nf, of = new["files"], old["files"]
     for files in (nf, of):
-        for p in files:
-            _safe_relative(p)
-        if len({p.casefold() for p in files}) != len(files):
-            raise ValueError("Unsafe duplicate Windows update paths")
+        _validate_paths(files)
     old_files = {p.casefold(): i for p, i in of.items()}
     new_names = {p.casefold() for p in nf}
     fetch = [p for p, i in nf.items() if old_files.get(p.casefold(), {}).get("sha256") != i["sha256"]]
@@ -113,7 +121,8 @@ def changes(new: dict, old: dict) -> tuple[list[str], list[str]]:
 def _safe_relative(name: str) -> str:
     if (not isinstance(name, str) or not name or name.startswith("/")
             or PureWindowsPath(name).drive or "\\" in name or re.search(r'[<>:"|?*\x00-\x1f]', name)
-            or any(part in ("", ".", "..") or part.endswith((".", " ")) for part in name.split("/"))):
+            or any(part in ("", ".", "..") or part.endswith((".", " ")) or PureWindowsPath(part).is_reserved()
+                   for part in name.split("/"))):
         raise ValueError(f"Unsafe update path: {name!r}")
     return name
 

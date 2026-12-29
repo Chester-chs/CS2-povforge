@@ -147,13 +147,21 @@ function captionReviewState() {
       try {
         const redo = again.length ? {redo:again, retry:review.again.retry, id:review.draft.id, revision:review.draft.revision,
           request:review.draft.request} : {};
-        const {ok, data:started} = await send(this.csrfToken, 'prepare', {...review.body, ...redo});
+        const body = {...review.body, ...redo}, signature = JSON.stringify(body);
+        review.preparing = signature;
+        const {ok, data:started} = await send(this.csrfToken, 'prepare', body);
         if (!ok) {
           if (!live() || changed(started)) return;
           throw Error(started.error || this.t('crFailed'));
         }
         if (typeof started?.job !== 'string' || !started.job) throw Error(this.t('crFailed'));
-        if (!live()) { this.post(API + 'cancel', {job:started.job}).catch(() => {}); return; }
+        if (!live()) {
+          // Reopening the same selection can attach to this very job while its first reply is in flight.
+          const next = this.captionReview;
+          if (next?.phase !== 'preparing' || (next.job ? next.job !== started.job : next.preparing !== signature))
+            this.post(API + 'cancel', {job:started.job}).catch(() => {});
+          return;
+        }
         review.job = started.job;
         for (;;) {
           const s = await this.post(API + 'status', {job:started.job});
@@ -207,8 +215,8 @@ function captionReviewState() {
       const review = this.captionReview;
       if (!review) return;
       // The work stops at its next step on the server. The page does not wait for that.
-      if (review.job) this.post(API + 'cancel', {job:review.job}).catch(() => {});
       if (!review.draft) return this.closeCaptionReview(false);
+      if (review.job) this.post(API + 'cancel', {job:review.job}).catch(() => {});
       session++;
       Object.assign(review, {job:'', phase:'editing', again:null, note:this.t('crCancelled')});
       this.$nextTick?.(() => this.captionAttachAudio());
@@ -252,6 +260,7 @@ function captionReviewState() {
       else this.closeCaptionReview(false);
     },
     captionAbandon() {
+      if (this.captionReview?.ask?.type !== 'unsaved') return;
       const back = this.captionReview?.ask?.back;
       if (back) this.captionBack(false);
       else this.closeCaptionReview(false);
@@ -606,6 +615,7 @@ function captionReviewState() {
     },
     captionRestore(all) {
       const review = this.captionReview;
+      if (review.ask?.type !== 'restore') return;
       this.captionCommit();
       const segs = all ? review.draft.segments : [this.captionSeg()];
       this.captionMutate(segs.map(s => s.key), () => {
@@ -715,7 +725,7 @@ function captionReviewState() {
     captionShowMatch(hit, focus = true) {
       const review = this.captionReview, index = review.draft.segments.findIndex(s => s.key === hit.key);
       if (index !== review.seg) this.captionSelectPiece(index);
-      review.active = hit.id;
+      this.captionActivate(hit);
       this.captionReveal(hit.id, focus, [hit.at, hit.at + review.find.query.length]);
     },
     captionReplaceOne() {
@@ -781,6 +791,8 @@ function captionReviewState() {
     captionTouch(key) {
       const review = this.captionReview;
       review.dirty[key] = true;
+      // A confirmation only covers the edits the user saw when it was offered.
+      if (['redo','restore','confirm','unsaved','empty'].includes(review.ask?.type)) review.ask = null;
       review.find.pending = null;       // the count that was shown is no longer what a replacement would change
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => this.captionSave(), 700);
@@ -964,8 +976,10 @@ function captionReviewState() {
     async captionPlay(c = null) {
       const review = this.captionReview, audio = part('audio');
       if (!review || !audio) return;
+      const wanted = intent = {c};
       const found = await this.captionAttachAudio();
-      if (!found || this.captionReview !== review) return;
+      if (intent !== wanted || this.captionReview !== review) return;
+      if (!found) { intent = null; return; }
       const total = found.duration;
       if (c) {
         this.captionActivate(c);
@@ -978,11 +992,11 @@ function captionReviewState() {
         if (review.position >= total - .05) review.position = 0;
       }
       review.audioError = '';
-      intent = {c};
       try {
         audio.currentTime = review.position;
         audio.playbackRate = review.rate;
         await audio.play();
+        if (intent !== wanted || this.captionReview !== review) return;
         intent = null;
         review.playing = true;
         this.captionWatch();
@@ -990,8 +1004,9 @@ function captionReviewState() {
       } catch (e) {
         // Stopped before it began (a pause, another piece): nothing is wrong with the voice. A file
         // that cannot be read is reported by the element itself, which asks for a new address once.
-        if (this.captionReview !== review || e?.name === 'AbortError' || audio.error) return;
+        if (intent !== wanted || this.captionReview !== review || audio.error) return;
         intent = null;
+        if (e?.name === 'AbortError') return;
         Object.assign(review, {playing:false, audioError:this.t('crAudioFailed')});
       }
     },
@@ -1010,6 +1025,7 @@ function captionReviewState() {
     },
     captionPause() {
       const review = this.captionReview, audio = part('audio');
+      intent = null;
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       clearTimeout(stopTimer);
@@ -1045,7 +1061,7 @@ function captionReviewState() {
     // Also called by the element's own events: a window in the background gets no animation frames.
     captionProgressed(audio) {
       const review = this.captionReview, seg = this.captionSeg();
-      if (!review || !seg || audio !== part('audio')) return;
+      if (!review || !seg || audio !== part('audio') || media.get(seg.key)?.src !== audio.getAttribute('src')) return;
       const stop = review.stopAt;
       if (review.playing && stop != null && (audio.ended || audio.currentTime >= stop)) {
         this.captionPause();
@@ -1061,7 +1077,7 @@ function captionReviewState() {
       if (spoken !== review.spoken) {
         review.spoken = spoken;
         if (spoken != null && review.playing && review.follow) {
-          if (review.single == null || review.continuous) review.active = spoken;
+          if (review.single == null || review.continuous) this.captionActivate({id:spoken});
           this.captionReveal(spoken);
         }
       }
@@ -1072,13 +1088,15 @@ function captionReviewState() {
       if (!review || !seg || !dead || media.get(seg.key)?.src !== dead) return;
       const wanted = intent;
       this.captionPause();
-      intent = null;
       media.delete(seg.key);
       if (!regranted.has(seg.key)) {
         // The address may have lapsed (the voice file was written anew): ask for a new one, once.
         regranted.add(seg.key);
+        intent = wanted;
         this.captionAttachAudio(true).then(found => {
-          if (found && wanted && this.captionReview === review && this.captionSeg() === seg) this.captionPlay(wanted.c);
+          if (intent !== wanted || !wanted) return;
+          intent = null;
+          if (found && this.captionReview === review && this.captionSeg() === seg) this.captionPlay(wanted.c);
         });
         return;
       }
@@ -1113,7 +1131,8 @@ function captionReviewState() {
       // Saving another piece can take a moment. The user has not agreed to
       // overwrite any new text typed into this piece during that wait.
       const before = keys.map(key => still(this.captionSegOf(key).captions));
-      if (!await this.captionSettled() || this.captionReview !== review || review.phase !== 'editing') return;
+      if (!await this.captionSettled() || this.captionReview !== review || review.phase !== 'editing'
+          || review.confirming || review.leaving) return;
       if (keys.some((key, i) => before[i] !== still(this.captionSegOf(key).captions))) {
         review.note = this.t('crRedoChanged');
         return;
@@ -1211,10 +1230,11 @@ function captionReviewState() {
       this.captionCommit();
       const changed = this.captionChanges(seg);
       if (changed) review.ask = {type:'redo', n:changed};
-      else this.captionRedoNow();
+      else this.captionAgain([seg.key]);
     },
     captionRedoNow() {
       const review = this.captionReview, seg = this.captionSeg();
+      if (review.ask?.type !== 'redo') return;
       review.ask = null;
       // Named, so that a piece that had failed and was captioned by hand is recognised too.
       this.captionAgain([seg.key]);
@@ -1232,8 +1252,9 @@ function captionReviewState() {
     },
     async captionConfirm(sure = false) {
       const review = this.captionReview;
-      if (!review || review.phase !== 'editing' || review.confirming) return;
+      if (!review || review.phase !== 'editing' || review.confirming || review.leaving) return;
       this.captionCommit();
+      if (sure && review.ask?.type !== 'confirm') return;
       const segs = review.draft.segments;
       const blank = segs.reduce((n, s) => n + s.captions.filter(c => !tidy(c.text)).length, 0);
       const written = segs.reduce((n, s) => n + s.captions.length, 0) - blank;

@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -48,6 +49,13 @@ class WebSocket:
         hostport, _, path = url[5:].partition("/")
         host, _, port = hostport.partition(":")
         self.sock = socket.create_connection((host, int(port or 80)), timeout=timeout)
+        try:
+            self._handshake(hostport, path)
+        except BaseException:
+            self.close()
+            raise
+
+    def _handshake(self, hostport: str, path: str) -> None:
         key = base64.b64encode(os.urandom(16)).decode()
         self.sock.sendall((f"GET /{path} HTTP/1.1\r\nHost: {hostport}\r\nUpgrade: websocket\r\n"
                            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
@@ -134,7 +142,12 @@ class Browser:
         if sys.platform.startswith("linux") and os.geteuid() == 0:
             args.insert(1, "--no-sandbox")
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        self._closed = False
+        try:
+            self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        except OSError:
+            shutil.rmtree(self.profile, ignore_errors=True)
+            raise
         port_file = self.profile / "DevToolsActivePort"
         end = time.monotonic() + timeout
         while True:
@@ -145,8 +158,9 @@ class Browser:
                 port = int(lines[0]) if len(lines) >= 2 else 0
             except (OSError, UnicodeError, ValueError):
                 port = 0
-            if 1 <= port <= 65535:
+            if 1 <= port <= 65535 and re.fullmatch(r"/devtools/browser/[a-zA-Z0-9_-]+", lines[1]):
                 self.port = port
+                self._browser_endpoint = f"ws://127.0.0.1:{port}{lines[1]}"
                 break
             # Edge can pass the session to another process and exit with 0 straight away;
             # the port file still appears. Any other exit code means it did not start.
@@ -168,8 +182,9 @@ class Browser:
     def _quit_through_devtools(self) -> None:
         """Ask the browser itself to quit: it is not the process that was started here."""
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/version", timeout=5) as r:
-                ws = WebSocket(json.load(r)["webSocketDebuggerUrl"], timeout=5)
+            # The port may have been reused since startup. Only the original
+            # per-browser endpoint belongs to this temporary session.
+            ws = WebSocket(self._browser_endpoint, timeout=5)
             try:
                 ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
                 ws.recv()
@@ -179,6 +194,9 @@ class Browser:
             pass
 
     def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         try:
             if self.proc.poll() is not None and getattr(self, "port", 0):
                 self._quit_through_devtools()
@@ -188,6 +206,7 @@ class Browser:
                     self.proc.wait(5)
                 except subprocess.TimeoutExpired:
                     self.proc.kill()
+                    self.proc.wait(5)
         except Exception:
             pass
         for _ in range(10):                      # the profile is in use until the browser has gone

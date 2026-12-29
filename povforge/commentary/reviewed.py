@@ -106,7 +106,7 @@ class Reviewed:
     def check(self, source: str, language: str, planned: list[tuple[float, float]]) -> None:
         """Before CS2 opens: the plan made now must be the plan the user proofread."""
         if (source != self.source or language != self.language or len(planned) != len(self.segments)
-                or any(abs(a - s.start) > .05 or abs(b - s.end) > .05
+                or any(abs(a - s.start) > .05 + 1e-9 or abs(b - s.end) > .05 + 1e-9
                        for (a, b), s in zip(planned, self.segments))):
             raise ValueError(MISMATCH)
 
@@ -131,7 +131,7 @@ class Reviewed:
         rows, last = [], 0.
         for start, end, text in segment.captions:
             a, b = max(last, start + shift), min(spoken_end, end + shift)
-            if b - a < .05:
+            if b - a < .05 - 1e-9:
                 rows.append((a, a, text, end - start))
                 continue
             rows.append((a, b, text, (end - start) - (b - a)))

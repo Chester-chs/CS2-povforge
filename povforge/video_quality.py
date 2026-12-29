@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -17,7 +18,8 @@ MAX_BYTES = 4 * 1024**2
 
 def metadata(data):
     streams = data.get('streams', [])
-    video = next((s for s in streams if s.get('codec_type') == 'video'), None)
+    video = next((s for s in streams if s.get('codec_type') == 'video'
+                  and not s.get('disposition', {}).get('attached_pic')), None)
     if video is None:
         raise ValueError('No video stream.')
     duration = float(video.get('duration') or data.get('format', {}).get('duration') or 0)
@@ -77,18 +79,19 @@ def _run(args, timeout, owner=None):
 
 def check(path, *, ffmpeg=None, owner=None):
     from .tools import find_ffmpeg
-    from .media import ffprobe_for
+    from .media import LOCAL_INPUT, ffprobe_for
     ffmpeg = ffmpeg or find_ffmpeg()
     if not ffmpeg: return {'state':'unavailable','issues':[], 'reason':'missing_tools'}
     try:
-        out, _ = _run([ffprobe_for(ffmpeg), '-v','error','-show_entries',
-            'format=duration:stream=codec_type,width,height,duration,avg_frame_rate','-of','json',str(path)], 10, owner)
+        out, _ = _run([ffprobe_for(ffmpeg), '-v','error',*LOCAL_INPUT,'-show_entries',
+            'format=duration:stream=codec_type,width,height,duration,avg_frame_rate:stream_disposition=attached_pic',
+            '-of','json',str(path)], 10, owner)
         info = metadata(json.loads(out))
         issues = [] if info['audio'] else [{'kind':'no_audio','at':0,'end':0}]
         windows = sample_windows(info['duration'])
         for start, span in windows:
-            _, log = _run([str(ffmpeg),'-nostdin','-hide_banner','-v','info','-xerror','-ss',str(start),'-i',str(path),
-                '-t',str(span),'-an','-sn','-dn','-map','0:v:0','-vf',
+            _, log = _run([str(ffmpeg),'-nostdin','-hide_banner','-v','info','-xerror',*LOCAL_INPUT,
+                '-ss',str(start),'-i',str(path),'-t',str(span),'-an','-sn','-dn','-map','0:V:0','-vf',
                 'scale=320:-2,fps=5,blackdetect=d=2:pix_th=0.10,freezedetect=n=-50dB:d=3',
                 '-f','null','-'], 45, owner)
             issues.extend(detections(log, start, span))
@@ -106,19 +109,29 @@ def _load(root):
         if file.stat().st_size > MAX_BYTES: return {}
         data = json.loads(file.read_text(encoding='utf-8'))
         return data if isinstance(data, dict) and len(data) <= 2000 else {}
-    except (OSError, ValueError): return {}
+    except (OSError, ValueError, RecursionError): return {}
 
 
 def _key(path):
     return os.path.normcase(str(Path(path).resolve()))
 
 
+def _stamp(path):
+    st = Path(path).stat()
+    return st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino
+
+
 def read(root, path, *, data=None):
     try:
         row = (data if data is not None else _load(root)).get(_key(path))
-        st = Path(path).stat()
-        if (isinstance(row, dict) and row.get('size')==st.st_size and row.get('mtime_ns')==st.st_mtime_ns
-                and isinstance(row.get('report'), dict)):
+        if not isinstance(row, dict) or not isinstance(row.get('report'), dict):
+            return None
+        current = _stamp(path)
+        if (row.get('size'), row.get('mtime_ns')) != current[:2]:
+            return None
+        # Existing reports predate file IDs. Keep their original freshness
+        # check until that movie is sampled again.
+        if ('device' not in row and 'inode' not in row) or (row.get('device'), row.get('inode')) == current[2:]:
             return row['report']
     except (OSError, ValueError, TypeError): pass
     return None
@@ -126,12 +139,12 @@ def read(root, path, *, data=None):
 
 def save(root, path, report, *, stamp=None):
     root = Path(root)
-    st = Path(path).stat()
-    if stamp is not None and stamp != (st.st_size, st.st_mtime_ns): return
     with _store_lock:
+        current = _stamp(path)
+        if stamp is not None and stamp != current: return
         data = _load(root)
         key = _key(path); data.pop(key, None)
-        data[key] = {'size':st.st_size,'mtime_ns':st.st_mtime_ns,'report':report}
+        data[key] = {'size':current[0],'mtime_ns':current[1],'device':current[2],'inode':current[3],'report':report}
         while len(data)>2000: data.pop(next(iter(data)))
         body = json.dumps(data, ensure_ascii=False, allow_nan=False)
         while len(body.encode('utf-8'))>MAX_BYTES and len(data)>1:
@@ -185,17 +198,23 @@ class Manager:
                     break
                 path=self.pending.pop(0);self.active=path
             try:
-                st=Path(path).stat();stamp=(st.st_size,st.st_mtime_ns)
+                stamp = _stamp(path)
                 report=check(path,owner=self)
-                save(self.root,path,report,stamp=stamp)
+                with self.lock:
+                    if not self.closed:
+                        save(self.root,path,report,stamp=stamp)
             except (OSError, ValueError, TypeError):
                 pass
+            except Exception as exc:
+                # A single failed report must not strand the recording queue
+                # with an active path and a worker that has already exited.
+                logging.getLogger(__name__).warning("Skipped a video quality check (%s).", type(exc).__name__)
         if not self.closed: self.on_idle()
 
     def close(self):
         with self.lock:
-            self.closed=True;self.pending.clear();proc=self.proc
+            self.closed=True;self.pending.clear();proc=self.proc;worker=self.worker
         if proc and proc.poll() is None:
             try: proc.kill()
             except OSError: pass
-        if self.worker: self.worker.join(6)
+        if worker and worker is not threading.current_thread(): worker.join(6)

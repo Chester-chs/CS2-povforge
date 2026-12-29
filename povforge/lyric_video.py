@@ -27,9 +27,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import lyric_asr, lyrics, tools
+from . import fsutil, lyric_asr, lyrics, tools
 from .compose import free_name
-from .media import probe
+from .media import LOCAL_INPUT, probe
 
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
 AUDIO_EXT = (".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus")
@@ -90,9 +90,10 @@ def _envelope(path: Path, ffmpeg: str) -> np.ndarray:
     """How the loudness rises, ENVELOPE_HZ times a second, normalised."""
     rate = 8000
     try:
-        pcm = subprocess.run([_ffmpeg(ffmpeg), "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(rate),
-                              "-f", "s16le", "-"], capture_output=True, timeout=600, creationflags=_flags()).stdout
-    except subprocess.TimeoutExpired:
+        pcm = subprocess.run([_ffmpeg(ffmpeg), "-nostdin", "-v", "error", *LOCAL_INPUT, "-i", str(path),
+                              "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+                             capture_output=True, check=True, timeout=600, creationflags=_flags()).stdout
+    except subprocess.SubprocessError:
         return np.zeros(0, np.float32)
     x = np.frombuffer(pcm, "<i2").astype(np.float32)
     step = rate // ENVELOPE_HZ
@@ -139,30 +140,36 @@ def _translate(text: str, progress) -> tuple[str, int]:
 def _audio_codec(path: Path, ffmpeg: str) -> str:
     from .media import ffprobe_for
     try:
-        out = subprocess.run([ffprobe_for(_ffmpeg(ffmpeg)), "-v", "error", "-select_streams", "a:0",
-                              "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(path)],
+        out = subprocess.run([ffprobe_for(_ffmpeg(ffmpeg)), "-v", "error", *LOCAL_INPUT, "-select_streams", "a:0",
+                              "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(path.absolute())],
                              capture_output=True, text=True, timeout=60, creationflags=_flags())
         return out.stdout.strip().lower()
     except (OSError, subprocess.TimeoutExpired):
         return ""
 
 
-def _render(video: Path, text: str, origin: float, out: Path, ffmpeg: str, progress) -> int:
-    info = probe(video, ffmpeg)
+def _render(video: Path, text: str, origin: float, out: Path, ffmpeg: str, progress) -> tuple[Path, int]:
+    video, out = video.absolute(), out.absolute()
+    ffmpeg = _ffmpeg(ffmpeg)
+    if Path(ffmpeg).is_file():
+        ffmpeg = str(Path(ffmpeg).absolute())
+    info = probe(video, ffmpeg, local_only=True)
     lines = lyrics.timeline(text, start=0, end=info.duration, offset=-origin, complete=False)
     if not lines:
         raise RuntimeError("None of the lyrics fall inside the video. 歌词的时间都不在视频范围内。")
     # MP4 takes AAC and MP3 as they are; other sound (Vorbis, Opus in a WebM ...) is encoded.
     sound = ["-c:a", "copy"] if _audio_codec(video, ffmpeg) in ("aac", "mp3", "") else ["-c:a", "aac", "-b:a", "192k"]
-    with tempfile.TemporaryDirectory(prefix="povforge-lyrics-") as temp:
+    # Keep the stage on the destination volume and out of the user's file names.
+    # The FFmpeg working directory changes so every input and output must be absolute.
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".lyrics-") as temp:
         lyrics.ass_filter(lines, Path(temp), (info.width, info.height))
-        part = out.with_name(out.stem + ".part.mp4")
+        part = Path(temp) / "render.mp4"
         log = Path(temp) / "ffmpeg.log"
         # FFmpeg runs in the subtitle's folder and finds it by its plain name: no drive letter or
         # non-ASCII path inside the filter. Its errors go to a file, so a full pipe can't stall it.
         with log.open("w", encoding="utf-8", errors="replace") as errors:
-            proc = subprocess.Popen([_ffmpeg(ffmpeg), "-v", "error", "-y", "-i", str(video), "-vf",
-                                     "ass=filename=lyrics.ass", "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264",
+            proc = subprocess.Popen([ffmpeg, "-v", "error", "-n", *LOCAL_INPUT, "-i", str(video), "-vf",
+                                     "ass=filename=lyrics.ass", "-map", "0:V:0", "-map", "0:a?", "-c:v", "libx264",
                                      "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p", *sound,
                                      "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", str(part)],
                                     cwd=temp, stdout=subprocess.PIPE, stderr=errors, stdin=subprocess.DEVNULL,
@@ -183,13 +190,12 @@ def _render(video: Path, text: str, origin: float, out: Path, ffmpeg: str, progr
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait()
-        if proc.returncode != 0 or not part.is_file():
-            part.unlink(missing_ok=True)
+        if proc.returncode != 0 or not part.is_file() or not part.stat().st_size:
             error = log.read_text(encoding="utf-8", errors="replace").strip()
             tail = error.splitlines()[-1] if error else proc.returncode
             raise RuntimeError(f"The video with lyrics could not be made: {tail}. 生成带歌词的视频失败。")
-        part.replace(out)
-    return len({(line.cue.ms, line.cue.original) for line in lines})
+        saved = _publish(part, out)
+    return saved, len({(line.cue.ms, line.cue.original) for line in lines})
 
 
 _ACTIVE: set[str] = set()       # videos being given lyrics now
@@ -205,13 +211,13 @@ def _claim(video: Path) -> str:
     return key
 
 
-def _reserve(folder: Path, stem: str) -> Path:
-    """A new file name nobody else can take meanwhile: the empty file is created at once."""
+def _publish(part: Path, target: Path) -> Path:
+    """Publish only a completed video. Retry a naming collision without encoding again."""
     for _ in range(1000):
-        out = free_name(folder, stem)
+        out = free_name(target.parent, target.stem)
         try:
-            with out.open("xb"):
-                return out
+            fsutil.publish_new(part, out)
+            return out
         except FileExistsError:
             continue
     raise RuntimeError("No free file name for the video with lyrics. 找不到可用的文件名。")
@@ -264,13 +270,8 @@ def _add(video, song, query, method, translate, progress, ffmpeg, install) -> di
     missing = None
     if translate:
         text, missing = _translate(text, progress)
-    out = _reserve(video.parent, f"{video.stem} 歌词版")
-    try:
-        count = _render(video, text, origin, out, ffmpeg, progress)
-    except BaseException:
-        if out.is_file() and out.stat().st_size == 0:
-            out.unlink(missing_ok=True)         # give the reserved name back
-        raise
+    target = video.with_name(f"{video.stem} 歌词版.mp4")
+    out, count = _render(video, text, origin, target, ffmpeg, progress)
     cues = lyrics.parse(text, require_complete=False)
     return {"out": str(out), "lines": count, "source": source, "language": language,
             "song_starts_at_s": round(origin, 2), "translated": sum(bool(c.translation) for c in cues),
@@ -280,10 +281,11 @@ def _add(video, song, query, method, translate, progress, ffmpeg, install) -> di
 def probe_seconds(path: Path, ffmpeg: str = "ffmpeg") -> float | None:
     from .media import ffprobe_for
     try:
-        out = subprocess.run([ffprobe_for(_ffmpeg(ffmpeg)), "-v", "error", "-show_entries", "format=duration",
-                              "-of", "csv=p=0", str(path)], capture_output=True, text=True, creationflags=_flags())
+        out = subprocess.run([ffprobe_for(_ffmpeg(ffmpeg)), "-v", "error", *LOCAL_INPUT, "-show_entries", "format=duration",
+                              "-of", "csv=p=0", str(Path(path).absolute())],
+                             capture_output=True, text=True, creationflags=_flags(), timeout=60)
         return float(out.stdout.strip())
-    except (OSError, ValueError):
+    except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
 
 

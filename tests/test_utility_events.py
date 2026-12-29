@@ -141,6 +141,32 @@ def test_missing_position_samples_do_not_erase_an_identified_throw(monkeypatch):
     assert row["team"] == "T" and row["origin"] is row["spawn"] is row["target"] is None
 
 
+def test_missing_effect_entity_never_claims_a_projectile_match(monkeypatch):
+    effect = _effect(134, 5, 22)
+    del effect["entityid"]
+    events = {"grenade_thrown": [_throw(115, "smokegrenade")], "smokegrenade_detonate": [effect]}
+    path = _flight(5, "CSmokeGrenadeProjectile", 115, 210)
+    row, = utility_events.analyze(_match(monkeypatch, events, projectiles=path))
+    assert row["end_tick"] is row["target"] is None
+
+
+def test_partial_events_keep_valid_launch_and_use_roster_name(monkeypatch):
+    throw = _throw(120, "flashbang")
+    del throw["user_name"]
+    events = {
+        "grenade_thrown": [throw, dict(throw, tick=float("nan")), dict(throw, user_steamid="unknown")],
+        "flashbang_detonate": [_effect(pd.NA, 5, 0), _effect(132, 4, 42)],
+        "player_spawn": [dict(tick=99)],
+    }
+    data = _match(monkeypatch, events)
+    demo._parser(data.path).parse_ticks = lambda *a, **k: None
+    row, = utility_events.analyze(data)
+    assert row["player"] == "Later name" and row["team"] == "T"
+    assert row["tick"] == 120 and row["end_tick"] == 132
+    assert row["origin"] is row["spawn"] is None
+    assert row["target"] == [42, 8, 9]
+
+
 def test_no_supported_launches(monkeypatch):
     data = _match(monkeypatch, {"grenade_thrown": [_throw(100, "decoy")]})
     assert utility_events.analyze(data) == []

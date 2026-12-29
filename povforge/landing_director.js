@@ -26,6 +26,11 @@
         if (tick < previous || tick - previous > Math.max(4, job.tickrate / 3))
             return fail('clock discontinuity at ' + tick);
         if (frame - lastView > 3) return fail('lost view callback');
+        // A lost demo clock can keep delivering view callbacks without
+        // reporting a pause. Repeated ticks at high capture FPS are normal.
+        if (tick > previous) changed = frame;
+        if (frame - changed > job.seekRetryFrames || tick > c.end + job.tickrate)
+            return fail('recording clock stalled');
         previous = tick;
         const at = clock();
         if (at >= c.end) {

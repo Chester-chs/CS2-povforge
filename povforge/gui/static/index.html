@@ -543,7 +543,7 @@
       <button class="btn reel-btn" @click="openReel(true)"><svg><use href="#i-sparkles"/></svg><span x-text="t('makeReel')"></span></button>
       <button class="btn sample-match" @click="start(true,true)" :disabled="!canStart" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
       <button class="btn" x-show="job.state !== 'running'" @click="start(false)" :disabled="!canStart" x-text="t('addQueue')"></button>
-      <button class="btn primary" @click="start(true)" :disabled="!canStart"><span x-text="job.state === 'running' ? t('queueIt', { name: player?.name }) : t('recordShort')"></span></button>
+      <button class="btn primary" @click="start(true)" :disabled="!canStart"><span x-text="job.state === 'running' || queue.paused ? t('queueIt', { name: player?.name }) : t('recordShort')"></span></button>
     </div>
   </section>
 
@@ -1131,7 +1131,7 @@
               </template>
             </div>
             <div class="segmented tiny" role="radiogroup" :aria-label="t('musicLength')">
-              <template x-for="o in ['', 'short', 'medium', 'long']" :key="o"><button type="button" role="radio" :aria-checked="musicSearch.length === o" @click="musicSearch.length = o; if (musicSearch.asked) searchMusic(1)" x-text="t('musicLen_' + (o || 'any'))"></button></template>
+              <template x-for="o in ['', 'short', 'medium', 'long']" :key="o"><button type="button" role="radio" :disabled="musicSearch.state === 'working'" :aria-checked="musicSearch.length === o" @click="musicSearch.length = o; if (musicSearch.asked) searchMusic(1)" x-text="t('musicLen_' + (o || 'any'))"></button></template>
             </div>
           </li>
           <li class="row sub music-note" x-show="prefs.music_online === true && musicSearchNote" role="status">
@@ -1168,7 +1168,7 @@
       <p class="why-not" x-show="reelWhyNot" x-text="reelWhyNot"></p>
       <button class="btn sample-reel" x-show="!reel.commentaryOnly" @click="startReel(true,true)" :disabled="!!reel.commentaryOnly || !!reelWhyNot" x-text="lang==='zh'?'试录约 10 秒':'Try a 10s sample'"></button>
       <button class="btn" x-show="job.state !== 'running'" @click="startReel(false)" :disabled="!!reelWhyNot || (!!reel.commentaryOnly && commentarySubmitting)" x-text="t('reelQueue')"></button>
-      <button class="btn primary" @click="startReel(true)" :disabled="!!reelWhyNot || (!!reel.commentaryOnly && commentarySubmitting)"><span x-text="job.state === 'running' ? t('reelQueue') : t('reelMake')"></span></button>
+      <button class="btn primary" @click="startReel(true)" :disabled="!!reelWhyNot || (!!reel.commentaryOnly && commentarySubmitting)"><span x-text="job.state === 'running' || queue.paused ? t('reelQueue') : t('reelMake')"></span></button>
     </div>
   </section>
 

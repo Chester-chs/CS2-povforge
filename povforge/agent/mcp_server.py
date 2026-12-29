@@ -261,7 +261,7 @@ class _Bearer:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
-            if not (auth.startswith("Bearer ") and secrets.compare_digest(auth[7:].strip(), self.token)):
+            if not (auth.isascii() and auth.startswith("Bearer ") and secrets.compare_digest(auth[7:].strip(), self.token)):
                 await send({"type": "http.response.start", "status": 401,
                             "headers": [(b"content-type", b"application/json"), (b"www-authenticate", b"Bearer")]})
                 await send({"type": "http.response.body",

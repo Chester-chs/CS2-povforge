@@ -151,6 +151,10 @@ class MapAssets:
 
 def get_map(name: str, refresh: bool = False) -> MapAssets:
     """Return radar assets for ``name`` (e.g. "de_dust2"), downloading if needed."""
+    # A map identifier comes from the demo header. Never use a workshop
+    # path or URL as either a cache filename or part of a download URL.
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", name):
+        raise RuntimeError("No radar for this map. Use --no-minimap.")
     d = cache_dir()
     txt = d / f"{name}.txt"
     png = d / f"{name}_radar_psd.png"

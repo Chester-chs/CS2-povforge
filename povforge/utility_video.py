@@ -49,10 +49,15 @@ def plan_cues(rows, origin, rate, fps, frames, source_fps=None):
         native = max(0, aligned, min(desired, before))
         aim = output_frame(native)
         at = output_frame(first_native(launch))
+        verified = motion["known"] and motion.get("aim_verified", True)
+        if not verified:
+            # Missing angles or an estimated release can time a caption,
+            # but cannot identify a frame to teach as the correct aim.
+            aim = min(at, max(previous + 1, aim))
         if (aim >= frames or at >= frames or aim > at or aim <= previous
-                or (motion["known"] and (before < 0 or native >= first_native(launch)))):
+                or (verified and (before < 0 or native >= first_native(launch)))):
             raise ValueError("缺少出手前的瞄准画面，请检查录像。 Missing a pre-release lineup frame.")
-        if aligned > before:
+        if not verified or aligned > before:
             # At 24/30 FPS the entire final adjustment may fall between
             # recorded frames. Keep the live throw, never teach a wrong aim.
             native = None

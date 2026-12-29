@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +14,50 @@ def test_index_is_bound_to_video_and_rejects_stale_or_malformed_data(tmp_path):
     assert vi.read(video)==[{'at':2.0,'kind':'kill','round':1,'player':'A','weapon':'awp'}]
     video.write_bytes(b'changed video');assert vi.read(video)==[]
     vi.sidecar(video).write_text('{broken');assert vi.read(video)==[]
+
+
+def test_same_size_replacement_cannot_inherit_or_archive_an_old_sidecar(tmp_path):
+    from povforge import video_index as vi
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"old")
+    assert vi.write(video, [{"at": 1, "kind": "kill"}])
+    other = tmp_path / "other.mp4"
+    other.write_bytes(b"new")
+    os.utime(other, ns=(video.stat().st_atime_ns, video.stat().st_mtime_ns))
+    other.replace(video)
+    assert vi.read(video, tmp_path / "work") == []
+    assert not vi.relocate(video, video, tmp_path / "work")
+    assert vi.sidecar(video).exists()
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_index_follows_a_verified_copy_with_rounded_timestamp_and_a_rename(tmp_path, legacy):
+    from povforge import video_index as vi
+    video = tmp_path / "staged.mp4"
+    video.write_bytes(b"movie")
+    events = [{"at": 1, "kind": "kill"}]
+    st = video.stat()
+    if legacy:
+        vi.sidecar(video).write_text(json.dumps({"version": 1, "size": st.st_size,
+                                                "mtime_ns": st.st_mtime_ns, "events": events}))
+    else:
+        assert vi.write(video, events)
+    assert vi.read(video) == events
+    target = tmp_path / "published.mp4"
+    shutil.copy2(video, target)
+    os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
+    assert vi.relocate(video, target, tmp_path / "work", copied=True)
+    renamed = target.rename(tmp_path / "final.mp4")
+    assert vi.read(renamed, tmp_path / "work") == events
+
+
+def test_index_rejects_deeply_nested_and_out_of_range_metadata(tmp_path):
+    from povforge import video_index as vi
+    video = tmp_path / 'clip.mp4'
+    video.write_bytes(b'video')
+    vi.sidecar(video).write_text('[' * 4000 + ']' * 4000)
+    assert vi.read(video) == []
+    assert vi.clean([{'at': 10**400, 'kind': 'kill'}]) == []
 
 
 def test_source_mapping_handles_actual_seek_and_inline_replays(tmp_path):

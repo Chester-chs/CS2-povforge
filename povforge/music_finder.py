@@ -3,22 +3,27 @@ the video, and find freely licensed music on Openverse (https://openverse.org)."
 
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from http.client import HTTPException
 from pathlib import Path
 
 import numpy as np
 
 from . import __version__, music_sync
+from .fsutil import publish_new
 
 # --- the user's own tracks -------------------------------------------------------
 
@@ -59,22 +64,32 @@ def analysed(path: Path, ffmpeg: str, cache: Path) -> music_sync.Track:
     key = hashlib.sha256(f"{ANALYSIS_VERSION}|{path.resolve()}|{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:32]
     kept = cache / f"{key}.npz"
     try:
-        with np.load(kept) as data:
-            return music_sync.Track(float(data["duration"]), data["beats"], data["strengths"], data["times"], data["energy"])
-    except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+        with np.load(kept, allow_pickle=False) as data:
+            track = music_sync.Track(float(data["duration"]), data["beats"], data["strengths"], data["times"], data["energy"])
+            # A valid archive can still contain a damaged pair of arrays.
+            if (0 < track.duration <= music_sync.MAX_SECONDS
+                    and all(a.ndim == 1 and a.dtype.kind in "fiu" and np.isfinite(a).all()
+                            for a in (track.beats, track.strengths, track.times, track.energy))
+                    and len(track.beats) == len(track.strengths) and len(track.times) == len(track.energy)
+                    and all((a >= 0).all() and (a <= track.duration).all() and (a[1:] >= a[:-1]).all()
+                            for a in (track.beats, track.times))):
+                return track
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, EOFError, zipfile.BadZipFile):
         pass
     track = music_sync.analyze(path, ffmpeg)
-    writing = cache / f"{key}.writing.npz"
     try:                            # keeping the result only saves time: a full disk must not stop the answer
         cache.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(writing, duration=track.duration, beats=track.beats, strengths=track.strengths,
-                            times=track.times, energy=track.energy)
-        os.replace(writing, kept)
-        newest_first = sorted(cache.glob("*.npz"), key=lambda f: f.stat().st_mtime, reverse=True)
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            writing = Path(tmp) / "analysis.npz"
+            np.savez_compressed(writing, duration=track.duration, beats=track.beats, strengths=track.strengths,
+                                times=track.times, energy=track.energy)
+            os.replace(writing, kept)
+        owned = (f for f in cache.glob("*.npz") if re.fullmatch(r"[a-f0-9]{32}", f.stem) and not f.is_symlink())
+        newest_first = sorted(owned, key=lambda f: f.stat().st_mtime_ns, reverse=True)
         for old in newest_first[KEPT_ANALYSES:]:
             old.unlink(missing_ok=True)
     except OSError:
-        writing.unlink(missing_ok=True)
+        pass
     return track
 
 
@@ -187,7 +202,8 @@ def _text(value, limit: int) -> str:
 
 def _listed(item) -> dict | None:
     """One Openverse result, reduced to what the page shows; None when it cannot be offered."""
-    if not isinstance(item, dict) or item.get("mature") or item.get("license") not in LICENSES:
+    if (not isinstance(item, dict) or item.get("mature") or not isinstance(item.get("license"), str)
+            or item["license"] not in LICENSES):
         return None
     track_id, preview = item.get("id"), _https(item.get("url"))
     if not isinstance(track_id, str) or not TRACK_ID.fullmatch(track_id) or not preview:
@@ -195,21 +211,29 @@ def _listed(item) -> dict | None:
     licence = LICENSES[item["license"]]
     if item["license"] == "by" and _text(item.get("license_version"), 8):
         licence += " " + _text(item.get("license_version"), 8)
-    seconds = item.get("duration")
+    duration = item.get("duration")
+    try:
+        seconds = (round(duration / 1000) if type(duration) in (int, float)
+                   and duration > 0 and math.isfinite(duration) else None)
+    except OverflowError:
+        seconds = None
     return {"id": track_id, "title": _text(item.get("title"), 120) or "Untitled",
             "creator": _text(item.get("creator"), 80), "license": licence,
             "license_url": _https(item.get("license_url")), "page": _https(item.get("foreign_landing_url")),
-            "preview": preview, "seconds": round(seconds / 1000) if type(seconds) in (int, float) and seconds > 0 else None,
+            "preview": preview, "seconds": seconds,
             "credit": _text(item.get("attribution"), 400), "needs_credit": item["license"] == "by",
             "source": _text(item.get("source"), 40)}
 
 
 def _reply(url: str, limit: int) -> dict:
-    with _open(url, 20) as response:
-        raw = response.read(limit + 1)
+    try:
+        with _open(url, 20) as response:
+            raw = response.read(limit + 1)
+    except (OSError, HTTPException):
+        raise Unavailable("offline") from None
     try:
         data = json.loads(raw) if len(raw) <= limit else None
-    except ValueError:
+    except (ValueError, RecursionError):
         data = None
     if not isinstance(data, dict):
         raise Unavailable("unavailable")
@@ -244,53 +268,86 @@ def _file_name(track: dict) -> str:
     return f"{' '.join(words.split())[:60].strip() or 'music'} [{track['id'][:8]}]"
 
 
+def _publish_track(partial: Path, target: Path, note: str) -> Path:
+    """Reuse an identical download. Different bytes or credit always get a new name."""
+    for n in range(1, 1001):
+        saved = target if n == 1 else target.with_name(f"{target.stem} ({n}){target.suffix}")
+        sidecar = saved.with_name(saved.name + ".credit.txt")
+        if saved.is_symlink() or sidecar.is_symlink():
+            continue
+        if saved.exists():
+            if (saved.is_file() and sidecar.is_file() and sidecar.stat().st_size <= 8192
+                    and sidecar.read_bytes().replace(b"\r\n", b"\n") == note.encode("utf-8")
+                    and filecmp.cmp(partial, saved, shallow=False)):
+                return saved
+            continue
+        # Claim the attribution before publishing the audio. A second writer
+        # must never attach its credit to the first writer's identical bytes.
+        try:
+            with sidecar.open("x", encoding="utf-8") as stream:
+                stamp = os.fstat(stream.fileno())
+                stream.write(note)
+        except FileExistsError:
+            continue
+        try:
+            publish_new(partial, saved)
+        except OSError as exc:
+            try:
+                if os.path.samestat(stamp, sidecar.lstat()):
+                    sidecar.unlink()
+            except OSError:
+                pass
+            if isinstance(exc, FileExistsError):
+                continue
+            raise
+        return saved
+    raise Unavailable("failed")
+
+
 def fetch(track_id, folder: Path) -> dict:
     """Download one track into `folder` with its credit beside it; the entry for the music list."""
     if not isinstance(track_id, str) or not TRACK_ID.fullmatch(track_id):
         raise ValueError("Invalid track.")
     # Ask Openverse again instead of trusting an address sent by the page.
     track = _listed(_reply(f"{OPENVERSE}{track_id}/", 1 << 20))
-    if not track:
+    if not track or track["id"] != track_id:
         raise Unavailable("unavailable")
+    credit = track["credit"] or f"\"{track['title']}\" by {track['creator'] or 'unknown'} ({track['license']})"
+    note = "\n".join(line for line in (credit, track["page"], track["license_url"]) if line) + "\n"
     with _open(track["preview"], 60) as response:
         suffix = AUDIO_TYPES.get((response.headers.get_content_type() or "").lower())
         if not suffix:
             raise Unavailable("not_audio")
         declared = response.headers.get("Content-Length") or ""
-        if declared.isdigit() and int(declared) > MAX_BYTES:
+        if declared and not re.fullmatch(r"[0-9]{1,20}", declared):
+            raise Unavailable("unavailable")
+        if declared and int(declared) > MAX_BYTES:
             raise Unavailable("too_large")
-        saved = folder / (_file_name(track) + suffix)
-        partial = saved.with_name(saved.name + ".part")
+        target = folder / (_file_name(track) + suffix)
         size, give_up = 0, time.monotonic() + MAX_DOWNLOAD_SECONDS
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            with open(partial, "wb") as out:
-                while True:
-                    try:
-                        chunk = response.read(1 << 16)
-                    except OSError:         # the connection dropped part-way
-                        raise Unavailable("offline") from None
-                    if not chunk:
-                        break
-                    if not size and chunk.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(NOT_AUDIO_STARTS):
-                        raise Unavailable("not_audio")
-                    if time.monotonic() > give_up:
-                        raise Unavailable("offline")
-                    size += len(chunk)
-                    if size > MAX_BYTES:
-                        raise Unavailable("too_large")
-                    out.write(chunk)
-            if not size:
-                raise Unavailable("unavailable")
-            os.replace(partial, saved)
+            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                partial = Path(tmp) / "track.part"
+                with partial.open("xb") as out:
+                    while True:
+                        try:
+                            chunk = response.read(1 << 16)
+                        except (OSError, HTTPException):
+                            raise Unavailable("offline") from None
+                        if not chunk:
+                            break
+                        if not size and chunk.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(NOT_AUDIO_STARTS):
+                            raise Unavailable("not_audio")
+                        if time.monotonic() > give_up:
+                            raise Unavailable("offline")
+                        size += len(chunk)
+                        if size > MAX_BYTES:
+                            raise Unavailable("too_large")
+                        out.write(chunk)
+                if not size or (declared and size != int(declared)):
+                    raise Unavailable("unavailable")
+                saved = _publish_track(partial, target, note)
         except OSError:                     # the disk, not the network
             raise Unavailable("failed") from None
-        finally:
-            partial.unlink(missing_ok=True)
-    credit = track["credit"] or f"\"{track['title']}\" by {track['creator'] or 'unknown'} ({track['license']})"
-    try:
-        saved.with_name(saved.name + ".credit.txt").write_text(
-            "\n".join(line for line in (credit, track["page"], track["license_url"]) if line) + "\n", encoding="utf-8")
-    except OSError:
-        pass                                # the credit is also kept in the music list
     return {"path": str(saved), "name": track["title"][:80], "credit": credit, "license": track["license"], "link": track["page"]}

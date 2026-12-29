@@ -26,6 +26,11 @@ class AppError(RuntimeError):
     """The app said no or could not be reached; the text is meant for the user."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None  # Only the running app receives its bearer token.
+
+
 def _alive(pid) -> bool:
     if type(pid) is not int:
         return False
@@ -57,15 +62,20 @@ class AppClient:
             return self._post(info, name, args or {}, timeout)
         except AppError:
             raise
-        except (urllib.error.URLError, ConnectionError, TimeoutError):
-            # Closed since agent.json was written, or restarted with a new token: once more.
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
+            # A refused connection never delivered the request. Once a write may
+            # have reached the app, replaying it could queue or cancel another job.
+            if (name not in ("status", "demos", "inspect", "highlights", "videos")
+                    and not isinstance(getattr(exc, "reason", exc), ConnectionRefusedError)):
+                raise AppError("未收到操作结果，请先用 povforge_status 检查。 "
+                               "The reply was lost. Check povforge_status before trying again.") from None
             return self._post(self._connect(after_failure=True), name, args or {}, timeout)
 
     def _post(self, info: dict, name: str, args: dict, timeout: float) -> dict:
         request = urllib.request.Request(
             info["url"] + "agent/v1/" + name, data=json.dumps(args, ensure_ascii=False).encode("utf-8"), method="POST",
             headers={"Content-Type": "application/json", "Authorization": "Bearer " + info["token"]})
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
         try:
             with opener.open(request, timeout=timeout) as response:
                 return json.loads(response.read().decode("utf-8"))

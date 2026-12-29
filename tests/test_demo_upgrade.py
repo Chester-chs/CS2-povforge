@@ -114,6 +114,38 @@ def test_changed_original_is_not_matched_to_old_copy(tmp_path, monkeypatch):
     assert demo.prepare_demo(src) == src
 
 
+def test_same_size_replacement_does_not_reuse_or_overwrite_old_conversion(tmp_path, monkeypatch):
+    src = _demo(tmp_path, data=b"match A")
+    _fake_converter(monkeypatch)
+    old = demo_upgrade.upgrade(src)
+    replacement = _demo(tmp_path, "new.dem", b"match B")
+    os.utime(replacement, ns=(src.stat().st_atime_ns, src.stat().st_mtime_ns))
+    replacement.replace(src)
+    assert demo_upgrade.converted_copy(src) is None
+    assert demo_upgrade.upgrade(src).read_bytes() == b"converted match B"
+    assert old.read_bytes() == b"converted match A"
+
+
+def test_first_legacy_conversion_hit_binds_source_and_keeps_old_path(tmp_path):
+    src = _demo(tmp_path, data=b"match A")
+    st = src.stat()
+    legacy = {"path": str(src.resolve()), "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+    out = demo_upgrade._copy_path(src, legacy)
+    out.parent.mkdir(parents=True)
+    out.write_bytes(b"converted match A")
+    receipt = out.with_name(out.name + ".source.json")
+    receipt.write_text(json.dumps({"source": legacy, "output": [out.stat().st_size, out.stat().st_mtime_ns],
+                                  "patch_from": "1.40.3.0"}), encoding="utf-8")
+    assert demo_upgrade.converted_copy(src) == out
+    assert demo_upgrade.converted_copy(src) == out
+    assert json.loads(receipt.read_text(encoding="utf-8"))["patch_from"] == "1.40.3.0"
+    replacement = _demo(tmp_path, "new.dem", b"match B")
+    os.utime(replacement, ns=(st.st_atime_ns, st.st_mtime_ns))
+    replacement.replace(src)
+    assert demo_upgrade.converted_copy(src) is None
+    assert out.read_bytes() == b"converted match A"
+
+
 def test_tampered_copy_is_ignored(tmp_path, monkeypatch):
     src = _demo(tmp_path)
     _fake_converter(monkeypatch)
