@@ -140,7 +140,7 @@ Closing the window normally hides it in the system tray. Recordings keep running
 
 Click or press Esc to skip the startup animation. Reduced motion and tray restores skip it automatically. The app checks for updates. Since version 1.0.2, upgrading refreshes the icons of standard installer shortcuts and keeps custom icons and launch arguments.
 
-Upgrading an older installation to 1.4.1 requires the full installer once to update the uninstall log. Extract portable builds to a new folder.
+When upgrading from 1.4.0 or earlier, run the full installer once to replace the old uninstall log. Extract portable builds to a new folder.
 
 </details>
 
