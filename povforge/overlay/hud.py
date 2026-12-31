@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw
 
-from ..timeline import HudState
 from . import font, shadow_text
+
+if TYPE_CHECKING:
+    from ..timeline import HudState
 
 TEXT = (240, 242, 245, 255)
 ACCENT = (110, 180, 255, 255)

@@ -1,10 +1,13 @@
-"""Small helpers around ffprobe."""
+"""Small helpers around local media decoding and ffprobe."""
 
 from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,6 +38,97 @@ def ffprobe_for(ffmpeg: str) -> str:
     if p.parent == Path("."):
         return "ffprobe"
     return str(p.with_name(p.name.lower().replace("ffmpeg", "ffprobe")))
+
+
+def rms_blocks(read, step: int, dtype: str):
+    """One RMS value per complete window and the exact decoded sample count.
+
+    Retain only a small block of PCM and any incomplete window between reads.
+    A final fractional window still contributes to the track's duration.
+    """
+    import numpy as np
+
+    sample_size = np.dtype(dtype).itemsize
+    width = step * sample_size
+    blocks = []
+    tail = b""
+    total = 0
+    while data := read(width * 1024):
+        total += len(data)
+        data = tail + data
+        count = len(data) // width
+        tail = data[count * width:]
+        if count:
+            values = np.frombuffer(data, dtype, count * step)
+            power = np.square(values, dtype=np.float32)
+            mean = power.reshape(count, step).mean(1)
+            # Integer lyric alignment uses a small noise floor. Music
+            # scoring works with normalised floating-point PCM, including zero.
+            if dtype == "<i2":
+                mean += 1.0
+            blocks.append(np.sqrt(mean))
+    levels = np.concatenate(blocks) if blocks else np.zeros(0, np.float32)
+    return levels, total // sample_size
+
+
+def decode_rms(command, step: int, dtype: str, *, timeout: float, creationflags: int = 0):
+    """Bound memory even for a long video. A stalled pipe read also has a deadline."""
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          creationflags=creationflags) as proc:
+        deadline = time.monotonic() + timeout
+        expired = threading.Event()
+        finished = threading.Event()
+        try:
+            fd = proc.stdout.fileno()
+        except OSError:  # in-memory stream
+            fd = None
+
+        def read(size):
+            if expired.is_set() or time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(command, timeout)
+            if os.name != "nt" and fd is not None:
+                import select
+                if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                return proc.stdout.read1(size)
+            return proc.stdout.read(size)
+
+        def stop():
+            # An external FFmpeg launcher can exit while a child still holds
+            # stdout. Never report its partial output as a complete track.
+            expired.set()
+            if proc.poll() is None:
+                proc.kill()
+            if os.name == "nt" and fd is not None:
+                import ctypes
+                import msvcrt
+                handle = ctypes.c_void_p(msvcrt.get_osfhandle(fd))
+                while not finished.is_set():
+                    ctypes.windll.kernel32.CancelIoEx(handle, None)
+                    finished.wait(.05)
+
+        timer = threading.Timer(timeout, stop)
+        timer.daemon = True
+        try:
+            timer.start()
+            result = rms_blocks(read, step, dtype)
+            code = proc.wait()
+        except OSError:
+            if expired.is_set():
+                raise subprocess.TimeoutExpired(command, timeout) from None
+            raise
+        finally:
+            finished.set()
+            timer.cancel()
+            if timer.is_alive():
+                timer.join()  # finish cancellation before the pipe handle can be reused
+            if proc.poll() is None:
+                proc.kill()
+        if expired.is_set():
+            raise subprocess.TimeoutExpired(command, timeout)
+        if code:
+            raise subprocess.CalledProcessError(code, command)
+        return result
 
 
 @dataclass

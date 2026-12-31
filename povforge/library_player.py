@@ -13,7 +13,9 @@ class LibraryPlayer:
     def open(self,path,library,work=None):
         try:
             target=Path(path).resolve()
-            row=next((v for v in library if Path(v['path']).resolve()==target and not v.get('missing')),None)
+            # The catalog has already resolved and checked these paths. Don't
+            # follow them again if a folder has since been redirected.
+            row=next((v for v in library if not v.get('missing') and Path(v['path']) == target),None)
             if row is None or target.suffix.lower() not in ('.mp4','.mkv','.mov') or not target.is_file(): return None
             st=target.stat();key=secrets.token_urlsafe(24)
             with self.lock:

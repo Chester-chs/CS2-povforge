@@ -360,16 +360,21 @@ def make_plan(cfg: Config, demo_path: str | Path, player_query: str,
     job.mkdir(parents=True, exist_ok=True)
 
     _log(f"Parsing positions and inputs for {player.name} ...")
+    # The grenade parser briefly holds a large native buffer. Finish that pass
+    # before materializing all players' positions, but keep the cache write order.
+    utility = load_utility(demo_path)
     pos, keys = load_ticks(demo_path, player.steamid)
     pos.to_pickle(job / "positions.pkl")
     keys.to_pickle(job / "keys.pkl")
     load_hud(demo_path, player.steamid).to_pickle(job / "hud.pkl")
     with open(job / "utility.pkl", "wb") as f:
-        pickle.dump(load_utility(demo_path), f)
+        pickle.dump(utility, f)
+    del utility
     track = Track(pos, keys)
+    del pos, keys
     kills = _write_frag_index(job, demo, player.steamid, highlights.analyse(demo, player.steamid, track))
     try:
-        teams = load_scoreboard(demo_path, len(demo.rounds))
+        teams = load_scoreboard(demo_path, len(demo.rounds), getattr(demo, "scoreboard_tick", None))
     except Exception as e:  # scoreboard is only for the intro card
         _log(f"Note: no scoreboard for the intro ({e})")
         teams = []

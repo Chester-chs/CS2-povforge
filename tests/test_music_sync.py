@@ -62,7 +62,9 @@ def test_sync_setting_survives_normalization_and_is_optional():
 
 
 def test_selected_audio_is_read_as_local_media_in_sync_and_mix(tmp_path, monkeypatch):
+    import io
     from types import SimpleNamespace
+    from unittest.mock import MagicMock
     from povforge import media, music_sync
     from povforge.compose import ComposeSettings
 
@@ -74,7 +76,17 @@ def test_selected_audio_is_read_as_local_media_in_sync_and_mix(tmp_path, monkeyp
         commands.append(command)
         return SimpleNamespace(stdout=b'{"format":{"duration":1}}' if "ffprobe" in command[0] else b"")
 
+    def capture_stream(command, **kwargs):
+        commands.append(command)
+        assert kwargs["stdout"] == subprocess.PIPE and kwargs["stdin"] == subprocess.DEVNULL
+        assert "pipe:1" in command
+        proc = MagicMock(stdout=io.BytesIO())
+        proc.__enter__.return_value = proc
+        proc.wait.return_value = proc.poll.return_value = 0
+        return proc
+
     monkeypatch.setattr(music_sync.subprocess, "run", capture)
+    monkeypatch.setattr(media.subprocess, "Popen", capture_stream)
     monkeypatch.setattr(effects, "_run", capture)
     music_sync.analyze(song)
     game = SimpleNamespace(wav=tmp_path / "game.wav", seconds=1)

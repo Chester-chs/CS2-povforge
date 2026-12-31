@@ -9,6 +9,16 @@ const COMMENTARY_MODE = {value:'commentary', label:'modeCommentary', help:'modeC
 const OVERLAY_KEYS = ['SPACE','CTRL','SHIFT','ALT','TAB','CAPS','ENTER','UP','DOWN','LEFT','RIGHT',
   ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', ...Array.from({length:12}, (_,i) => 'F' + (i+1)), ..."-=[]\\;',./`"];
 
+// Compare the current values (including local edits) without walking Alpine's
+// proxies. Replacing equal objects retriggers every binding that reads them.
+function sameSnapshot(current, next) {
+  if (current === next) return true;
+  if (!current || !next || typeof current !== 'object' || typeof next !== 'object') return false;
+  const raw = Alpine.raw?.(current) ?? current;
+  if (Array.isArray(next) && raw.length !== next.length) return false;
+  return JSON.stringify(raw) === JSON.stringify(next);
+}
+
 document.addEventListener("alpine:init", () => {
   Alpine.data("povforge", () => ({
     ...(typeof movieEditorState === 'function' ? movieEditorState() : {}),
@@ -18,7 +28,7 @@ document.addEventListener("alpine:init", () => {
     ...(typeof utilityState === 'function' ? utilityState() : {}),
     ...(typeof executeState === 'function' ? executeState() : {}),
     utilityOpen: false, executeOpen: false,
-    videosOpen: false, libraryVideos: [], videosRequest: 0, videosBusy: false, videosError: '', videoQuery: '', videoMode: 'all',
+    videosOpen: false, libraryVideos: [], videosRequest: 0, videosLoading: false, videosBusy: false, videosError: '', videoQuery: '', videoMode: 'all',
     videoFreeBytes: null, videoFolder: '', videoFoldersOpen: false,
     playingVideo: null, playerSrc: '', playerEvents: [], playerCurrent: 0, playerDuration: 0,
     playerError: '', playerBusy: false, playerRequest: 0, playerSeek: 0, playerEventKind: 'all',
@@ -27,11 +37,11 @@ document.addEventListener("alpine:init", () => {
     keyEditor: null, keySaving: false, keyActions: Object.keys(DEFAULT_KEYS), keyChoices: OVERLAY_KEYS,
     csrfToken: document.querySelector?.('meta[name="povforge-token"]')?.content || "",
     version: "", lang: "zh", prefs: {}, setup: {}, job: { state: "idle", lines: [], recorded: [], planned: [], step: [0, 0] },
-    demos: [], demosLoaded: false, offline: false, failures: 0, demo: null, inspecting: false, inspectError: "", upgradingDemo: "",
+    demos: [], demosLoaded: false, offline: false, failures: 0, stateRequest: 0, demo: null, inspecting: false, inspectError: "", upgradingDemo: "",
     updateOpen: false, updatingAway: false, upd: { state: "idle" },
     player: null, chosenRounds: [], lastRun: null, setupOpen: false, customRounds: false, skipWaiting: false, lastPath: "",
     libraryOpen: true, libraryQuery: "", booted: false, inspectRequest: 0, libraryRequest: 0, libraryError: "",
-    libraryRefreshing: false, libraryIssues: [], demoAliases: {}, matchSelectionLimit: 20,
+    libraryRefreshing: false, libraryDownloadPending: false, libraryIssues: [], demoAliases: {}, demoNamePaths: null, matchSelectionLimit: 20,
     // What a cut contains. /api/state sends the values the recording side uses (povforge/cut_rules.py);
     // this copy only serves until that answer arrives, and a test keeps it equal to them.
     cutRules: {"paces": {"tight": [2, 0.8], "normal": [5, 3], "long": [6, 2.5]}, "kill_tail": 2, "death_after_cut": 2, "death_tail": 0.5, "round_lead": 10, "lead_search": 3, "last_tail": 8, "post_death": 2, "quiet_gap": 10, "quiet_after": 3, "quiet_before": 5, "highlight_kills": 3, "weapon_feed_hold": 8.4, "weapon_approach": 2},
@@ -92,8 +102,28 @@ document.addEventListener("alpine:init", () => {
         fetch("/api/bye", { method: "POST", keepalive: true,
           headers: { "Content-Type": "application/json", "X-Povforge-Token": this.csrfToken }, body: "{}" }).catch(() => {});
       });
-      fetch("/static/vendor/icons.svg").then(r => r.text()).then(s => { document.getElementById("icons").innerHTML = s; });
-      await this.refresh();
+      fetch("/static/vendor/icons.svg").then(r => r.text()).then(s => { document.getElementById("icons").innerHTML = s; }).catch(() => {});
+      // The first read can fail too. Retry only the poll, never the startup
+      // side effects (watchers, theme listener and archive extraction).
+      const tick = async () => {
+        const starting = !this.booted;
+        try {
+          const jobOnly = !starting && this.job.state === "running" && !(this.settingsOpen && this.settingsTab === "general");
+          if (await this.refresh(jobOnly) === false) return;
+          if (starting) this.finishBoot();
+          if (this.videosOpen && !this.videosLoading && this.libraryVideos.some(v=>v.quality?.state==='checking')) this.loadVideos();
+          if (this.updateOpen && ["downloading", "installing"].includes(this.upd.state)) this.upd = await this.get("/api/update", 5000);
+          this.failures = 0; this.offline = false;
+        } catch (e) {
+          if (++this.failures >= 3) this.offline = true;
+          if (this.upd.state === "installing") { this.updatingAway = true; try { window.close(); } catch (_) {} }
+        } finally {
+          setTimeout(tick, starting || this.job.state === "running" || this.updateOpen ? 1000 : 2500);
+        }
+      };
+      await tick();
+    },
+    finishBoot() {
       if (Array.isArray(this.prefs.demo_order)) this.demoOrder = this.prefs.demo_order;
       if (Array.isArray(this.prefs.mode_order)) this.modeOrder = this.savedModeOrder = this.prefs.mode_order;
       this.applyTheme();
@@ -107,22 +137,6 @@ document.addEventListener("alpine:init", () => {
       if (!this.prefs.notes_seen) this.page = 'notes';     // first use: read this first
       this.booted = true;
       this.loadDemos(true);
-      const tick = async () => {
-        try {
-          if (this.job.state === "running" && !(this.settingsOpen && this.settingsTab === "general")) {
-            const j = await this.get("/api/job"); this.queue = j.queue; this.job = j;
-          }
-          else await this.refresh();
-          if (this.videosOpen && this.libraryVideos.some(v=>v.quality?.state==='checking')) await this.loadVideos();
-          if (this.updateOpen && ["downloading", "installing"].includes(this.upd.state)) this.upd = await this.get("/api/update");
-          this.failures = 0; this.offline = false;
-        } catch (e) {
-          if (++this.failures >= 3) this.offline = true;
-          if (this.upd.state === "installing") { this.updatingAway = true; try { window.close(); } catch (_) {} }
-        }
-        setTimeout(tick, this.job.state === "running" || this.updateOpen ? 1000 : 2500);
-      };
-      setTimeout(tick, 1000);
       this.$watch("job.lines", () => this.$nextTick(() => { const el = this.$refs.log; if (el) el.scrollTop = el.scrollHeight; }));
       this.$watch("musicPlanKey", () => { this.musicScores = {}; });      // scores belong to one planned video
       this.$watch("displayPlayers", () => this.loadDisplays());
@@ -149,7 +163,7 @@ document.addEventListener("alpine:init", () => {
         if (this.upd.state === "available") this.update = this.upd.info;
       } else {
         this.upd = { state: "available", info: this.update, can_install: true };
-        this.get("/api/update").then(s => { if (this.upd.state === "available") this.upd.can_install = s.can_install; }).catch(() => {});
+        this.get("/api/update", 5000).then(s => { if (this.upd.state === "available") this.upd.can_install = s.can_install; }).catch(() => {});
       }
     },
     async installUpdate() {
@@ -514,8 +528,15 @@ document.addEventListener("alpine:init", () => {
     },
     get playingQuality() { return this.libraryVideos.find(v=>v.path===this.playingVideo?.path)?.quality; },
     async checkVideo(video) {
-      try {await this.post('/api/library/check',{path:video.path});video.quality={state:'checking',issues:[]};}
-      catch(e) {this.toast(e.message);}
+      const path = video.path;
+      try {
+        await this.post('/api/library/check', {path});
+        // A poll for another video may have replaced this row or still be
+        // carrying its pre-submit status. Supersede that read before it lands.
+        const current = this.libraryVideos.find(row => row.path === path);
+        if (current) current.quality = {state:'checking', issues:[]};
+        if (this.videosLoading || !current) this.loadVideos();
+      } catch (e) { this.toast(e.message); }
     },
     gb(n) { return n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + " GB" : Math.max(1, Math.round(n / (1 << 20))) + " MB"; },
     setAppearance(v) { this.prefs.appearance = v; this.applyTheme(); this.savePrefs(); },
@@ -1307,7 +1328,8 @@ document.addEventListener("alpine:init", () => {
     },
     get libraryDemos() {
       const query = this.libraryQuery.trim().toLocaleLowerCase();
-      return this.orderedLibrary.filter(d => !query || [d.name, d.map, ...(d.archives || []), d.faceit ? 'FACEIT' : ''].join(' ').toLocaleLowerCase().includes(query));
+      if (!query) return this.orderedLibrary;
+      return this.orderedLibrary.filter(d => [d.name, d.map, ...(d.archives || []), d.faceit ? 'FACEIT' : ''].join(' ').toLocaleLowerCase().includes(query));
     },
     orderRanks(paths) { return new Map(paths.map((path, i) => [this.demoKey(path), i])); },
     orderRows(list) { return list === 'library' ? this.libraryDemos : this.libraryDraft?.sources || []; },
@@ -1334,9 +1356,10 @@ document.addEventListener("alpine:init", () => {
         .catch(() => this.toast(this.t('orderSaveError')));
     },
     alignDraftsWithLibrary() {
+      const drafts = new Set([this.reel, this.matchBatch, this.otherReel, this.coopDraft, this.standardDraft]);
+      if (![...drafts].some(draft => draft?.sources?.length)) return;
       const rank = this.orderRanks(this.orderedLibrary.map(d => d.path));
-      for (const draft of new Set([this.reel, this.matchBatch, this.otherReel, this.coopDraft, this.standardDraft]))
-        this.alignSources(draft, rank);
+      for (const draft of drafts) this.alignSources(draft, rank);
     },
     moveDemo(path, targetPath, list) {
       if (this.batchSubmitting) return;
@@ -1509,7 +1532,12 @@ document.addEventListener("alpine:init", () => {
     sourceLabel(x) { return x.info?.map_pretty || this.niceDemoName(this.demos.find(d => d.path === x.path) || { path: x.path }) || x.path.split(/[\\/]/).pop(); },
     sourceFilename(path, sources=this.reel.sources, displayName="") {
       const name = path.split(/[\\/]/).pop();
-      const duplicate = sources.some(s => s.path !== path && s.path.split(/[\\/]/).pop().toLowerCase() === name.toLowerCase());
+      const key = name.toLowerCase();
+      if (this.demoNamePaths && sources === this.demos) {
+        const unique = this.demoNamePaths.get(key);
+        return unique !== undefined && unique !== path ? path : displayName || name;
+      }
+      const duplicate = sources.some(s => s.path !== path && s.path.split(/[\\/]/).pop().toLowerCase() === key);
       return duplicate ? path : displayName || name;
     },
     sourceSub(x, sources=this.reel.sources) {
@@ -2061,15 +2089,20 @@ document.addEventListener("alpine:init", () => {
     // Finished videos are separate from Demo selection and the transient queue.
     async loadVideos() {
       const request = ++this.videosRequest;
+      this.videosLoading = true;
       try {
-        const data = await this.get('/api/library');
+        const data = await this.get('/api/library', 30000);
         if (request !== this.videosRequest) return;
         if (data.error) throw new Error(data.error);
-        this.libraryVideos = data.items || [];
+        const next = data.items || [];
+        if (!sameSnapshot(this.libraryVideos, next)) this.libraryVideos = next;
         this.videoFreeBytes = data.free_bytes;
         this.videosError = '';
-      } catch (e) { if (request === this.videosRequest) this.videosError = e.message; }
-      finally { if (request === this.videosRequest) this.videosBusy = false; }
+      } catch (e) {
+        if (request === this.videosRequest) this.videosError = e.name === 'AbortError' ? this.t('libraryTimeout') : e.message;
+      } finally {
+        if (request === this.videosRequest) this.videosLoading = this.videosBusy = false;
+      }
     },
     async openVideos(folder = null) {
       this.page = '';
@@ -2963,37 +2996,62 @@ document.addEventListener("alpine:init", () => {
         : this.t(item.continuous_match ? 'wholeMatch' : 'skipWaiting');
     },
 
-    async get(url) { const r = await fetch(url); return r.json(); },
-    async post(url, body = {}, timeoutMs = 0) {
+    async requestJSON(url, options, timeoutMs) {
       const ctl = timeoutMs ? new AbortController() : null;
       const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
-      let r;
       try {
-        r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Povforge-Token": this.csrfToken }, body: JSON.stringify(body), signal: ctl?.signal });
-      } finally { if (timer) clearTimeout(timer); }
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || r.statusText);
-      return data;
+        const r = await fetch(url, {...options, signal: ctl?.signal});
+        // fetch resolves when the headers arrive. Keep the deadline until EOF.
+        const data = await r.json();
+        if (!r.ok) throw new Error(data?.error || r.statusText);
+        return data;
+      } finally { if (timer !== null) clearTimeout(timer); }
     },
-    async refresh() {
+    get(url, timeoutMs = 0) { return this.requestJSON(url, {}, timeoutMs); },
+    async post(url, body = {}, timeoutMs = 0) {
+      return this.requestJSON(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Povforge-Token": this.csrfToken },
+        body: JSON.stringify(body) }, timeoutMs);
+    },
+    async refresh(jobOnly = false) {
+      const request = ++this.stateRequest;
+      // A queue action (e.g. cancel) may have replaced both snapshots while
+      // this read was in flight. Still apply the unrelated settings.
+      const {job, queue, prefs, auto, setup, update} = this;
       // A poll started before or during a preference write may arrive after it.
       // Keep the job updates, but never undo a just-saved review or input switch.
       const prefsVersion = this.prefsSaving ? null : this.prefsSaves;
-      const s = await this.get("/api/state");
-      if (s.error) throw new Error(s.error);
-      if (prefsVersion === this.prefsSaves && !this.prefsSaving) {
-        this.prefs = Object.assign(s.prefs, this.appearanceDraft);
+      const timeout = this.booted ? 5000 : Math.min(30000, 5000 * (1 + this.failures));
+      let s;
+      try { s = await this.get(jobOnly ? "/api/job" : "/api/state", timeout); }
+      catch (e) {
+        if (request !== this.stateRequest) return false;
+        throw e;
+      }
+      if (request !== this.stateRequest) return false;
+      if (jobOnly ? !s.state || !s.queue : s.error || !s.prefs) throw new Error(s.error || 'Invalid state');
+      if (job === this.job && queue === this.queue) {
+        const nextJob = jobOnly ? s : s.job;
+        if (nextJob && !sameSnapshot(job, nextJob)) this.job = nextJob;
+        if (s.queue && !sameSnapshot(queue, s.queue)) this.queue = s.queue;
+      }
+      if (jobOnly) return;
+      if (prefs === this.prefs && prefsVersion === this.prefsSaves && !this.prefsSaving) {
+        const next = Object.assign(s.prefs, this.appearanceDraft);
+        if (!sameSnapshot(prefs, next)) this.prefs = next;
         if (!this.prefs.music_online && (this.musicSearch.state !== "idle" || this.musicPreviewing))
           this.resetOnlineMusic();
       }
-      this.version = s.version; this.setup = s.setup; this.job = s.job;
+      this.version = s.version;
+      if (setup === this.setup && !sameSnapshot(setup, s.setup)) this.setup = s.setup;
       this.trayAvailable = s.tray_available === true;
       if (s.match_selection_limit) this.matchSelectionLimit = s.match_selection_limit;
-      // A new object with the same values would plan every clip on the page again.
-      if (s.cut_rules && JSON.stringify(s.cut_rules) !== JSON.stringify(this.cutRules)) this.cutRules = s.cut_rules;
-      this.queue = s.queue; this.prefsNotice = s.prefs_notice || null; this.update = s.update; this.screen = s.screen; this.sizes = s.sizes;
+      if (s.cut_rules && !sameSnapshot(this.cutRules, s.cut_rules)) this.cutRules = s.cut_rules;
+      if (!sameSnapshot(this.prefsNotice, s.prefs_notice || null)) this.prefsNotice = s.prefs_notice || null;
+      if (update === this.update && !sameSnapshot(update, s.update)) this.update = s.update;
+      if (!sameSnapshot(this.screen, s.screen)) this.screen = s.screen;
+      if (!sameSnapshot(this.sizes, s.sizes)) this.sizes = s.sizes;
       this.scopedDisplays = s.own_displays === null;
-      if (!this.scopedDisplays && JSON.stringify(s.own_displays || {}) !== JSON.stringify(this.ownDisplays)) {
+      if (!this.scopedDisplays && !sameSnapshot(this.ownDisplays, s.own_displays || {})) {
         const accounts = Object.keys(this.ownDisplays).join();
         this.ownDisplays = s.own_displays || {};
         // Somebody else signed in to Steam here, so who "you" are may have changed.
@@ -3002,10 +3060,17 @@ document.addEventListener("alpine:init", () => {
           if (this.prefs.player_look !== false) for (const p of this.lookPlayers) this.loadLook(p.steamid, p.name);
         }
       }
-      const autoSeen = JSON.stringify((s.auto?.recent || []).map(r => [r.name, r.state, r.at]));
-      if (this.auto && this.booted && autoSeen !== this.autoSeen) this.loadDemos();   // a download just arrived
-      this.auto = s.auto || null; this.autoSeen = autoSeen;
-      if (s.effects) this.fxMeta = s.effects;
+      if (auto === this.auto) {
+        const autoSeen = JSON.stringify((s.auto?.recent || []).map(r => [r.name, r.state, r.at]));
+        if (auto && this.booted && autoSeen !== this.autoSeen) {
+          // Coalesce arrivals during extraction or the native file picker.
+          if (this.libraryRefreshing) this.libraryDownloadPending = true;
+          else this.loadDemos();
+        }
+        if (!sameSnapshot(auto, s.auto || null)) this.auto = s.auto || null;
+        this.autoSeen = autoSeen;
+      }
+      if (s.effects && !sameSnapshot(this.fxMeta, s.effects)) this.fxMeta = s.effects;
       if (!this.fx && s.effects) {             // once: the effects used last time
         this.fx = { ...this.fxDefaults(), ...(this.prefs.reel_fx || {}) };
         this.fx.skip_quiet = this.fx.skip_quiet === true;      // a switch shows any other value as on
@@ -3015,33 +3080,47 @@ document.addEventListener("alpine:init", () => {
       }
     },
     setDemoRows(rows) {
-      const aliases = {};
-      for (const row of rows)
-        for (const path of row.aliases || []) aliases[this.folderKey(path)] = this.folderKey(row.path);
-      this.demoAliases = aliases;
-      this.demos = rows;
+      if (!sameSnapshot(this.demos, rows)) {
+        // A filename can identify one path or several (null). Build this once
+        // so each row doesn't subscribe to every other row's path in Alpine.
+        const aliases = {}, names = new Map();
+        for (const row of rows) {
+          for (const path of row.aliases || []) aliases[this.folderKey(path)] = this.folderKey(row.path);
+          const key = row.path.split(/[\\/]/).pop().toLowerCase();
+          names.set(key, names.has(key) && names.get(key) !== row.path ? null : row.path);
+        }
+        this.demoNamePaths = Object.freeze(names);
+        this.demoAliases = aliases;
+        this.demos = rows;
+      }
       for (const mode of ['utility', 'execute']) {
         if (this[mode]?.path && !rows.some(d => d.path === this[mode].path)) this.pickUtility('', mode);
       }
       this.alignDraftsWithLibrary();
     },
-    async loadDemos(extract = false) {
+    async loadDemos(extract = false, keepError = false) {
       if (!extract && this.libraryRefreshing) return;
       const request = ++this.libraryRequest;
       if (extract) this.libraryRefreshing = true;
+      else this.libraryDownloadPending = false;
       try {
-        const scan = extract ? await this.post("/api/demos/refresh") : {demos: await this.get("/api/demos")};
+        // Unpacking several maps may take minutes. A timeout only releases
+        // the UI: the server can still be extracting, so never retry the POST.
+        const scan = extract ? await this.post("/api/demos/refresh", {}, 300000) : {demos: await this.get("/api/demos", 30000)};
         if (request !== this.libraryRequest) return;
         const rows = scan.demos;
         if (!Array.isArray(rows)) throw new Error(rows?.error || this.t('noDemos'));
         if (extract) this.libraryIssues = scan.issues || [];
-        this.setDemoRows(rows); this.libraryError = "";
+        this.setDemoRows(rows);
+        if (!keepError) this.libraryError = "";
       } catch (e) {
         if (request !== this.libraryRequest) return;
-        this.libraryError = e.message;
+        if (!keepError) this.libraryError = e.name === 'AbortError' ? this.t('libraryTimeout') : e.message;
       }
       this.demosLoaded = true;
       this.libraryRefreshing = false;
+      // A read-only scan cannot resolve an archive error. Keep it visible.
+      if (this.libraryDownloadPending) this.loadDemos(false, !!this.libraryError);
     },
 
     async pickDemo(path) {
@@ -3093,6 +3172,8 @@ document.addEventListener("alpine:init", () => {
       } catch (e) {
         if (request === this.libraryRequest) this.libraryRefreshing = false;
         this.toast(e.message);
+      } finally {
+        if (request === this.libraryRequest && this.libraryDownloadPending) this.loadDemos();
       }
     },
     applyBatchPlayer(sid) {

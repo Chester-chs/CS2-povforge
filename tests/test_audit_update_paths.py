@@ -4,11 +4,15 @@ import hashlib
 import json
 import zipfile
 import os
+import shutil
 import subprocess
 
 import pytest
 
 from povforge import selfupdate
+
+
+SHELLS = [exe for exe in ('powershell.exe', 'pwsh') if shutil.which(exe)]
 
 
 @pytest.mark.parametrize("rel", ["../outside.txt", "folder/../../outside.txt", "folder/../outside.txt"])
@@ -94,3 +98,97 @@ def test_update_does_not_follow_junction_outside_installation(tmp_path):
         assert keep.read_bytes() == b"original external file"
     finally:
         link.rmdir()
+
+
+@pytest.mark.parametrize('shell', SHELLS)
+def test_swap_checks_literal_paths_and_creates_nested_parents(tmp_path, monkeypatch, shell):
+    monkeypatch.setenv('POVFORGE_POWERSHELL', shell)
+    app, work = tmp_path / 'app [test]', tmp_path / 'work [test]'
+    app.mkdir()
+    relative = 'assets/[icons]/中文/ui.dll'
+    stage = work / 'stage'
+    (stage / relative).parent.mkdir(parents=True)
+    (stage / relative).write_bytes(b'new')
+    (stage / 'manifest.json').write_bytes(b'{}')
+    other = tmp_path / 'app t' / 'assets/i/中文/ui.dll'
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b'unchanged')
+    plan = {'version': '2', 'changed': [relative], 'removed': []}
+    assert selfupdate.apply(app, work, plan, tmp_path / 'swap.log', relaunch=False, wait=True) == 0
+    assert (app / relative).read_bytes() == b'new'
+    assert other.read_bytes() == b'unchanged'
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows directory junction')
+@pytest.mark.parametrize('shell', SHELLS)
+def test_swap_rechecks_parent_of_missing_target_after_python_preflight(tmp_path, monkeypatch, shell):
+    monkeypatch.setenv('POVFORGE_POWERSHELL', shell)
+    app, work, outside = tmp_path / 'app', tmp_path / 'work', tmp_path / 'outside'
+    app.mkdir()
+    outside.mkdir()
+    (app / 'first.txt').write_bytes(b'original')
+    stage = work / 'stage'
+    (stage / 'lib').mkdir(parents=True)
+    (stage / 'first.txt').write_bytes(b'changed')
+    (stage / 'lib/second.txt').write_bytes(b'new')
+    (stage / 'manifest.json').write_bytes(b'{}')
+
+    junction = tmp_path / 'pending'
+    link = app / 'lib'
+    subprocess.run([shell, '-NoProfile', '-NonInteractive', '-Command',
+                    'New-Item -ItemType Junction -Path $env:PF_TEST_LINK -Target $env:PF_TEST_TARGET '
+                    '-ErrorAction Stop | Out-Null'], check=True,
+                   env=dict(os.environ, PF_TEST_LINK=str(junction), PF_TEST_TARGET=str(outside)))
+    original = subprocess.Popen
+
+    def launch(*args, **kwargs):
+        # Simulate a directory being redirected between staging and the swap.
+        junction.rename(link)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, 'Popen', launch)
+    try:
+        plan = {'version': '2', 'changed': ['first.txt', 'lib/second.txt'], 'removed': []}
+        log = tmp_path / 'swap.log'
+        assert selfupdate.apply(app, work, plan, log, relaunch=False, wait=True) == 1
+        assert 'Unsafe linked update path' in log.read_text(encoding='utf-8-sig')
+        assert (app / 'first.txt').read_bytes() == b'original'
+        assert not list(outside.iterdir())
+    finally:
+        for path in (link, junction):
+            if path.exists() and path.resolve() == outside:
+                path.rmdir()
+
+
+@pytest.mark.parametrize('shell', SHELLS)
+def test_rollback_saves_an_edit_made_after_replacement(tmp_path, monkeypatch, shell):
+    monkeypatch.setenv('POVFORGE_POWERSHELL', shell)
+    app, work = tmp_path / 'app', tmp_path / 'work'
+    app.mkdir()
+    old = app / 'notes.txt'
+    old.write_bytes(b'previous')
+    (app / 'manifest.json').write_text(json.dumps(selfupdate.make_manifest(app, '1')), encoding='utf-8')
+    release = tmp_path / 'release.zip'
+    payload = b'replacement'
+    manifest = {'version': '2', 'files': {old.name: {
+        'size': len(payload), 'sha256': hashlib.sha256(payload).hexdigest()}}}
+    with zipfile.ZipFile(release, 'w') as archive:
+        archive.writestr('PovForge/manifest.json', json.dumps(manifest))
+        archive.writestr('PovForge/notes.txt', payload)
+    plan = selfupdate.prepare(app, release, '1', work)
+    # Deterministically model a local edit just before a later swap fails.
+    hook = '    $index++'
+    race = """    if ($rel -eq 'notes.txt') {
+      [IO.File]::WriteAllText($dst, 'edited during swap')
+      throw 'simulated later failure'
+    }
+"""
+    assert hook in selfupdate.APPLY_PS1
+    monkeypatch.setattr(selfupdate, 'APPLY_PS1', selfupdate.APPLY_PS1.replace(hook, race + hook, 1))
+    log = tmp_path / 'restore.log'
+    assert selfupdate.apply(app, work, plan, log, relaunch=False, wait=True) == 1
+    assert old.read_bytes() == b'previous'
+    assert json.loads((app / 'manifest.json').read_bytes())['version'] == '1'
+    recovered = list(work.glob('recovered-*/notes.txt'))
+    assert len(recovered) == 1 and recovered[0].read_bytes() == b'edited during swap'
+    assert str(recovered[0]) in log.read_text(encoding='utf-8-sig')

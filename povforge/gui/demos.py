@@ -23,8 +23,8 @@ def is_demo(p: Path) -> bool:
 
 def demo_source(path: Path) -> Path:
     """Use the archive for a verified adjacent extraction of that exact revision."""
-    from ..demo import is_unpacked_copy
     if path.suffix.lower() == ".dem":
+        from ..demo_upgrade import is_unpacked_copy
         for suffix in (".zst", ".gz", ".bz2"):
             archive = path.with_name(path.name + suffix)
             if is_unpacked_copy(path, archive):
@@ -70,16 +70,19 @@ def find_demos(folders: list[str], limit: int | None = None, *, files=()) -> lis
 
 
 def _library_demo_aliases(paths, cache: Path) -> dict[Path, Path]:
-    from ..archive_library import canonical_demo_paths
-    from ..demo import is_unpacked_copy
     paths = dict.fromkeys(paths)
+    if not any(p.is_relative_to(cache) for p in paths):
+        # Only extracted pack members can be merged with other paths. Avoid
+        # statting every loose demo just to build an unused size index.
+        return {path: path for path in paths}
+    from ..archive_library import canonical_demo_paths
+    from ..demo_upgrade import is_unpacked_copy
     original_archives = {}
-    if any(p.is_relative_to(cache) for p in paths):
-        for source in paths:
-            if source.suffix.lower() != ".dem":
-                raw = source.with_suffix("")
-                if is_unpacked_copy(raw, source):
-                    original_archives[raw] = source
+    for source in paths:
+        if source.suffix.lower() != ".dem":
+            raw = source.with_suffix("")
+            if is_unpacked_copy(raw, source):
+                original_archives[raw] = source
     # Compare verified raw bytes with pack members, but keep using the original
     # compressed demo as the selectable path, including for already-open drafts.
     aliases = canonical_demo_paths(chain(paths, original_archives), cache)
@@ -108,19 +111,23 @@ def _map_in_series(name: str, *, packed: bool = False) -> tuple[str, int | None]
 
 
 def scan_demos(folders: list[str], limit: int | None = None, *, files=(), extract=False, selected=()) -> dict:
-    from ..archive_library import archive_demos
     cache = (app_dir() / "match-archives").resolve()
     imports = dict.fromkeys(Path(p) for p in files)
     sources = dict.fromkeys(chain(imports, _folder_demos(folders, cache)))
+    # A scanned folder already tells us which demos have compressed siblings.
+    # An explicitly opened file may be outside the watched folders.
+    adjacent = {p.with_suffix("") for p in sources if p.suffix.lower() in (".gz", ".bz2", ".zst")}
     members = {}
     issues = []
     for source in sources:
         try:
             if source.suffix.lower() in MATCH_PACK_SUFFIXES:
                 if source.is_file():
+                    from ..archive_library import archive_demos
                     members[source] = archive_demos(source, cache, extract=extract)
             elif is_demo(source):
-                members[source] = [demo_source(source).resolve()]
+                original = demo_source(source) if source in imports or source in adjacent else source
+                members[source] = [original.resolve()]
         except (ValueError, OSError) as exc:
             if source.suffix.lower() in MATCH_PACK_SUFFIXES:
                 issues.append({"archive": source.name, "error": str(exc)})

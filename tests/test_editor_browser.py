@@ -38,6 +38,7 @@ def test_library_edit_review_and_export_from_actual_controls(tmp_path, monkeypat
     app = server.App()
     app.prefs.update(output=str(output), lang='zh', notes_seen=True, folders_set=True, organized=True, demo_folders=[])
     app.setup.status=lambda:{'cs2':True,'hlae':True,'ffmpeg':True,'windows':True,'anticheat':[],'problems':[]}
+    app.setup.poll = app.setup.status  # model the same tools on heartbeats and fresh preflight
     app.auto.status=lambda:{'enabled':False,'recent':[]}
     http=ThreadingHTTPServer(('127.0.0.1',0),server.make_handler(app))
     threading.Thread(target=http.serve_forever,daemon=True).start()

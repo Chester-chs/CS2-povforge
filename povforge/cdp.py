@@ -68,15 +68,18 @@ class WebSocket:
             head += chunk
         if b" 101 " not in head.split(b"\r\n", 1)[0]:
             raise ConnectionError(f"DevTools refused the connection: {head[:80]!r}")
-        self.buf = head.split(b"\r\n\r\n", 1)[1]
+        self.buf = bytearray(head.split(b"\r\n\r\n", 1)[1])
 
     def _recv_exact(self, n: int) -> bytes:
         while len(self.buf) < n:
-            chunk = self.sock.recv(max(65536, n - len(self.buf)))
+            # Screenshots can span hundreds of socket reads. Grow once in
+            # place, without asking the socket to allocate the entire frame.
+            chunk = self.sock.recv(65536)
             if not chunk:
                 raise ConnectionError("DevTools closed the connection")
-            self.buf += chunk
-        out, self.buf = self.buf[:n], self.buf[n:]
+            self.buf.extend(chunk)
+        out = bytes(memoryview(self.buf)[:n])
+        del self.buf[:n]
         return out
 
     def send(self, text: str) -> None:
@@ -180,7 +183,7 @@ class Browser:
         return Page(WebSocket(page["webSocketDebuggerUrl"]))
 
     def _quit_through_devtools(self) -> None:
-        """Ask the browser itself to quit: it is not the process that was started here."""
+        """Ask the private browser and its children to exit together."""
         try:
             # The port may have been reused since startup. Only the original
             # per-browser endpoint belongs to this temporary session.
@@ -198,8 +201,13 @@ class Browser:
             return
         self._closed = True
         try:
-            if self.proc.poll() is not None and getattr(self, "port", 0):
+            if getattr(self, "_browser_endpoint", None):
                 self._quit_through_devtools()
+                if self.proc.poll() is None:
+                    try:
+                        self.proc.wait(2)
+                    except subprocess.TimeoutExpired:
+                        pass
             if self.proc.poll() is None:
                 self.proc.terminate()
                 try:

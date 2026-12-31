@@ -18,8 +18,9 @@ import sys
 import threading
 import time
 import webbrowser
+from collections import deque
 from contextlib import contextmanager, nullcontext
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -606,7 +607,49 @@ def clean_work(prefs: dict) -> int:
 
 # --- reading a demo (finding them is in demos.py) -----------------------------------
 
-_inspect_cache: dict[tuple[str, tuple[int, ...]], dict] = {}
+_INSPECT_COUNT = 12
+_INSPECT_BYTES = 12 * 1024 * 1024
+_inspect_cache: dict[tuple[str, tuple[int, ...]], tuple[dict, int]] = {}
+_inspect_cache_lock = threading.Lock()
+
+
+def _inspection_size(value) -> int:
+    """Conservative heap estimate for JSON data. Count shared keys each time."""
+    size = sys.getsizeof(value)
+    if isinstance(value, dict):
+        size += sum(sys.getsizeof(k) + _inspection_size(v) for k, v in value.items())
+    elif isinstance(value, (list, tuple)):
+        size += sum(_inspection_size(v) for v in value)
+    return size
+
+
+def _cached_inspection(key) -> dict | None:
+    with _inspect_cache_lock:
+        entry = _inspect_cache.pop(key, None)
+        if entry is not None:
+            _inspect_cache[key] = entry
+            return entry[0]
+    return None
+
+
+def _remember_inspection(key, info: dict) -> None:
+    # Inspections on different stripes run concurrently. Keep their expensive
+    # parsing outside this lock. Eviction never removes the on-disk results.
+    try:
+        size = _inspection_size(info)
+    except RecursionError:
+        size = _INSPECT_BYTES + 1
+    with _inspect_cache_lock:
+        # A richer inspection supersedes a cached summary for the same
+        # revision even if the new result will only fit on disk.
+        _inspect_cache.pop(key, None)
+        if size > _INSPECT_BYTES:
+            return
+        total = size + sum(n for _, n in _inspect_cache.values())
+        while _inspect_cache and (len(_inspect_cache) >= _INSPECT_COUNT or total > _INSPECT_BYTES):
+            _, evicted = _inspect_cache.pop(next(iter(_inspect_cache)))
+            total -= evicted
+        _inspect_cache[key] = (info, size)
 
 
 def _check_demo_revision(src: Path, revision: list[int]) -> None:
@@ -622,12 +665,14 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     src = Path(path)
     revision = _demo_revision(src)
     key = (_inspection_key(src), tuple(revision))
-    if key in _inspect_cache:
-        return _inspect_cache[key]
+    cached = _cached_inspection(key)
+    if cached is not None:
+        return cached
     dem = unpack_demo(src, work_dir / "demos")
     d = load_demo(dem)
     try:
-        teams = load_scoreboard(dem, len(d.rounds))
+        tick = getattr(d, "scoreboard_tick", None)
+        teams = load_scoreboard(dem, len(d.rounds), tick) if tick is not None else load_scoreboard(dem, len(d.rounds))
     except Exception:
         teams = []
     # per player and round: kills, and whether they died
@@ -706,7 +751,7 @@ def inspect_demo(path: str, work_dir: Path) -> dict:
     from ..recording_details import build
     info['recording_details'] = build(d)
     _check_demo_revision(src, revision)
-    _inspect_cache[key] = info
+    _remember_inspection(key, info)
     score = f"{out_teams[0]['score']}:{out_teams[1]['score']}" if len(out_teams) >= 2 and out_teams[1]["score"] is not None else ""
     _remember_demo(str(src), info["map_pretty"], score, revision=revision)
     return info
@@ -799,8 +844,9 @@ def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool 
         return ((not details or isinstance(data, dict) and data.get('version') == details_version)
                 and (not coop or info.get('coop_version') == 2 and isinstance(info.get('coop_rounds'), list)
                      and type(rate) in (int, float) and 0 < rate < float('inf')))
-    if key in _inspect_cache and usable(_inspect_cache[key]):
-        return _inspect_cache[key]
+    cached = _cached_inspection(key)
+    if cached is not None and usable(cached):
+        return cached
     saved = _inspection_file(disk_key)
     if saved.exists():                        # read before, even in an earlier session
         try:
@@ -822,7 +868,7 @@ def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool 
                     info = None
         if info is not None and info.pop("_source_revision", None) == revision and usable(info):
             _check_demo_revision(src, revision)
-            _inspect_cache[key] = info
+            _remember_inspection(key, info)
             return info
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
@@ -840,7 +886,7 @@ def _inspect_saved(path: str, work_dir: Path, details: bool = False, coop: bool 
         raise RuntimeError(f"Reading the demo failed (exit code {r.returncode}).")
     info = json.loads(out[-1])
     _check_demo_revision(src, revision)
-    _inspect_cache[key] = info
+    _remember_inspection(key, info)
     try:
         fsutil.atomic_write_text(saved, json.dumps({**info, "_source_revision": revision}, ensure_ascii=False))
     except OSError:
@@ -1112,7 +1158,7 @@ class Job:
         self._finish_notified = False
         self.state = "idle"          # idle | running | done | error | cancelled
         self.stage = ""
-        self.lines: list[str] = []
+        self.lines: deque[str] = deque(maxlen=200)
         self.recorded: list[int] = []
         self.planned: list[int] = []
         self.step = (0, 0)           # (done, total) within the current stage
@@ -1148,7 +1194,7 @@ class Job:
 
     def snapshot(self) -> dict:
         with self.lock:
-            return {"state": self.state, "stage": self.stage, "lines": self.lines[-200:],
+            return {"state": self.state, "stage": self.stage, "lines": list(self.lines),
                     "recorded": self.recorded, "planned": self.planned, "step": list(self.step),
                     "result": self.result, "highlights": self.highlights, "cover": self.cover,
                     "description": self.description, "title": self.title, "error": self.error,
@@ -1735,6 +1781,8 @@ class Queue:
             return
         try:
             queue = Path(self.store)
+            if not (queue.parent / "captions" / "confirmed").is_dir():
+                return
             # Quarantine preserves a damaged queue for recovery. Its referenced sets
             # cannot be inferred from the replacement queue, even after a restart.
             if any(queue.parent.glob(queue.name + ".corrupt-*")):
@@ -1757,11 +1805,16 @@ class Setup:
         self.message = ""
         self.fraction = -1.0
         self.error = ""
+        self._path_generation = 0
+        self._path_cache = None
 
-    def status(self) -> dict:
+    def poll(self) -> dict:
+        """Only the UI heartbeat may briefly reuse tool locations."""
+        return self.status(cached_paths=True)
+
+    def status(self, *, cached_paths: bool = False) -> dict:
         from .. import hlae, settings_guard, tools
         from ..config import Config
-        cfg = Config()
         out = {"windows": sys.platform == "win32" or bool(os.environ.get("POVFORGE_PLACEHOLDER")),
                "placeholder": bool(os.environ.get("POVFORGE_PLACEHOLDER")), "problems": []}
 
@@ -1773,12 +1826,28 @@ class Setup:
                 if not isinstance(e, RuntimeError):
                     out["problems"].append(f"{key}: {e}")
 
-        check("hlae", lambda: str(hlae.find_hlae(cfg.record)))
-        check("ffmpeg", lambda: tools.find_ffmpeg() or "")
-        check("ffmpeg_bundled", lambda: bool(tools.bundled_ffmpeg()), False)
-        check("cs2", lambda: str(hlae.find_cs2(cfg.record)) if sys.platform == "win32" else "")
-        check("procs", lambda: sorted(hlae.running_processes()), [])
-        procs = set(out.pop("procs"))
+        now = time.monotonic()
+        with self.lock:
+            cached = self._path_cache if cached_paths and not self.installing else None
+            if not cached or now >= cached[0]:
+                cached = None
+                self._path_generation += 1
+                generation = self._path_generation
+        if cached:
+            out.update(cached[1])
+        else:
+            cfg = Config()
+            check("hlae", lambda: str(hlae.find_hlae(cfg.record)))
+            check("ffmpeg", lambda: tools.find_ffmpeg() or "")
+            check("ffmpeg_bundled", lambda: bool(tools.bundled_ffmpeg()), False)
+            check("cs2", lambda: str(hlae.find_cs2(cfg.record)) if sys.platform == "win32" else "")
+            paths = {k: out[k] for k in ("hlae", "ffmpeg", "ffmpeg_bundled", "cs2")}
+            with self.lock:
+                if generation == self._path_generation and not self.installing:
+                    self._path_cache = None if out["problems"] else (now + 6, paths)
+        # Never cache live process checks or a pending settings restore.
+        check("procs", lambda: set(hlae.running_processes()), set())
+        procs = out.pop("procs")
         out["anticheat"] = sorted({n for exe, n in hlae.ANTI_CHEAT.items() if exe in procs})
         out["cs2_running"] = "cs2.exe" in procs
         out["steam_running"] = "steam.exe" in procs if sys.platform == "win32" else True
@@ -1793,6 +1862,8 @@ class Setup:
         with self.lock:
             if self.installing:
                 return
+            self._path_generation += 1
+            self._path_cache = None
             self.installing, self.message, self.fraction, self.error = what, "", -1.0, ""
 
         def progress(msg: str, frac: float) -> None:
@@ -1812,6 +1883,8 @@ class Setup:
             finally:
                 with self.lock:
                     self.installing = ""
+                    self._path_generation += 1
+                    self._path_cache = None
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -2062,6 +2135,12 @@ def _save_controls(app, changes: dict) -> dict:
     return response
 
 
+class ThreadingHTTPServer(_ThreadingHTTPServer):
+    # A cold page requests more styles/scripts in parallel than the stdlib's
+    # five-slot listen backlog on Python 3.11/3.12. Avoid loopback SYN retries.
+    request_queue_size = 32
+
+
 def make_handler(app: App):
     from ..library_player import LibraryPlayer
     from .movie_editor import MovieEditor, IMAGE_LIMIT
@@ -2129,12 +2208,15 @@ def make_handler(app: App):
             pass
 
         def _send(self, code: int, body: bytes, ctype: str) -> None:
+            self._headers(code, len(body), ctype)
+            self.wfile.write(body)
+
+        def _headers(self, code: int, length: int, ctype: str) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Length", str(length))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(body)
 
         def _json(self, data, code: int = 200) -> None:
             self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json")
@@ -2228,7 +2310,7 @@ def make_handler(app: App):
                     return self._json({"version": __version__, "match_selection_limit": MATCH_SELECTION_LIMIT,
                                        "tray_available": bool(getattr(getattr(app, "window", None), "tray_available", False)),
                                        "cut_rules": cut_rules.for_page(), "prefs": app.prefs, "prefs_notice": prefs_notice(), "update": app.update,
-                                       "setup": app.setup.status(), "job": app.job.snapshot(),
+                                       "setup": getattr(app.setup, "poll", app.setup.status)(), "job": app.job.snapshot(),
                                        "queue": app.queue.snapshot(), "auto": app.auto.status(),
                                        "screen": app.screen, "sizes": fitting_sizes(app.screen),
                                        "own_displays": None,
@@ -2257,10 +2339,10 @@ def make_handler(app: App):
                     return self._send(404, b"not found", "text/plain")
                 if url.path == '/api/editor/media':
                     try:
-                        media, kind = editor.media((q.get('id') or [''])[0])
+                        with editor.read_media((q.get('id') or [''])[0]) as (media, kind):
+                            return self._file(media) if kind == 'image' else self._video(media)
                     except (KeyError, ValueError):
                         return self._send(404, b'not found', 'text/plain')
-                    return self._file(media) if kind == 'image' else self._video(media)
                 if url.path == "/api/style/video":
                     return self._video(Path(app.references.get((q.get("id") or [""])[0])["preview"]))
                 if url.path == "/api/job":
@@ -2289,6 +2371,9 @@ def make_handler(app: App):
                     reports = video_quality._load(app_dir())
                     checker = getattr(app, 'checker', None)
                     for row in data['items']:
+                        if row.get('missing'):
+                            row['quality'] = None
+                            continue
                         row['quality'] = ((checker.status(row['path']) if checker else None)
                                           or video_quality.read(app_dir(), row['path'], data=reports))
                     return self._json(data)
@@ -2533,7 +2618,7 @@ def make_handler(app: App):
                     try: path = Path(b.get('path')).resolve()
                     except (ValueError,TypeError,OSError): return self._json({'error':'Video unavailable.'},404)
                     rows = list_videos(app_dir(),app.prefs)['items']
-                    if not any(Path(r['path']).resolve()==path and not r.get('missing') for r in rows):
+                    if not any(not r.get('missing') and Path(r['path']) == path for r in rows):
                         return self._json({'error':'Video unavailable.'},404)
                     with app.queue.lock:
                         if app.job.busy or any(i['state']=='running' for i in app.queue.items):
@@ -2931,7 +3016,7 @@ def make_handler(app: App):
                     else:
                         path = Path(data['path']).resolve()
                         rows = list_videos(app_dir(), app.prefs)['items']
-                        row = next((r for r in rows if not r.get('missing') and Path(r['path']).resolve() == path), None)
+                        row = next((r for r in rows if not r.get('missing') and Path(r['path']) == path), None)
                         if row is None:
                             return self._json({'error':'Video unavailable.'}, 404)
                     ffmpeg = find_ffmpeg()
@@ -2967,7 +3052,11 @@ def make_handler(app: App):
                 app.last_seen = time.time()
 
         def _file(self, f: Path) -> None:
-            self._send(200, Path(f).read_bytes(), CONTENT_TYPES.get(Path(f).suffix.lower(), "application/octet-stream"))
+            f = Path(f)
+            with f.open("rb") as stream:
+                size = os.fstat(stream.fileno()).st_size
+                self._headers(200, size, CONTENT_TYPES.get(f.suffix.lower(), "application/octet-stream"))
+                self._write_stream(stream, size)
 
         def _commentary_windows(self, body) -> None:
             """Resolve explicit broadcast times against this session's selected demo and video."""
@@ -3070,17 +3159,23 @@ def make_handler(app: App):
             if header:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.end_headers()
+            self._write_stream(stream, end - start + 1, start)
+
+        def _write_stream(self, stream, left: int, start: int = 0) -> None:
             try:
                 stream.seek(start)
-                left = end - start + 1
                 while left > 0:
                     chunk = stream.read(min(65536, left))
                     if not chunk:
-                        break
+                        self.close_connection = True
+                        return
                     self.wfile.write(chunk)
                     left -= len(chunk)
-            except ConnectionError:
-                pass    # the player stopped or seeked: headers are sent, there is nothing to answer
+            except OSError:
+                # A player may seek away, or a file may become unavailable.
+                # Headers are already on the wire. A second JSON response
+                # here would be interpreted as part of the image or video.
+                self.close_connection = True
 
     return Handler
 

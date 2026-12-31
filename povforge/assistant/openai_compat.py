@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 
-from . import providers
+from . import providers, use_bundled_sdk
 from .engine import READ_ONLY, TIMEOUT, Call, ProviderError, Reply, broken, explain
 
 MODELS_MAX = 500
@@ -36,6 +36,7 @@ class OpenAIChat:
     def __init__(self, *, model: str, url: str, key: str, system: str, tools: list[dict],
                  extra: dict | None = None, headers: dict | None = None,
                  label: tuple[str, str] = ("服务商", "the provider"), timeout: float = TIMEOUT):
+        use_bundled_sdk("openai")
         import openai
         self.sdk = openai
         self.model, self.system, self.key, self.label = model, system, key, label

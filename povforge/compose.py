@@ -11,7 +11,6 @@ from pathlib import Path
 
 from .media import probe, bounded_size, bounded_fps
 from .model import Plan
-from .overlay.hud import enable_expr
 
 ANCHORS = {
     "top-left": ("{m}", "{m}"),
@@ -92,6 +91,9 @@ def overlay_command(clip: Path, layers: dict[str, Path], out: Path, s: ComposeSe
     for name in ("scope", "crosshair"):
         img = (static_images or {}).get(name)
         if img is not None and static.get(name):
+            # Config is also used by the GUI, CLI and updater before any render.
+            from .overlay.hud import enable_expr
+
             inputs.append((str(img), "center", 0, enable_expr(static[name])))
     if "hud" in layers:
         inputs.append((str(layers["hud"]), "bottom-center", 0, None))

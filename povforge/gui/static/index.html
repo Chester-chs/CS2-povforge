@@ -219,6 +219,7 @@
 <!-- ================= content ================= -->
 <div class="workspace-frame">
 <main class="content" :class="{'glass-workspace': booted && !page && !settingsOpen && !videosOpen && !setupOpen && !runVisible && (libraryOpen || reelOpen || analysisMode)}">
+<p class="hint" x-cloak x-show="!booted && !offline" role="status"><span class="spinner small"></span> <span x-text="t('connecting')"></span></p>
 <div class="recording-views" :class="{ 'library-layout': booted && libraryOpen && !setupOpen && !runVisible, 'editor-layout': booted && (reelOpen || analysisMode) && !libraryOpen && !setupOpen && !runVisible }" x-show="!page && !settingsOpen && !videosOpen">
   <!-- The library is the everyday home; setup is an explicit, separate view. -->
   <section class="page library" x-cloak x-show="booted && libraryOpen && !setupOpen && !runVisible">

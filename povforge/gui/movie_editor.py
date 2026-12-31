@@ -11,8 +11,6 @@ import tempfile
 import threading
 import time
 
-from PIL import Image, ImageOps
-
 from .. import recordings, video_index
 from ..compose import free_name, safe_filename
 from ..fsutil import publish_new
@@ -71,6 +69,7 @@ class EditSession:
     external_audio: tuple | None = None
     prepared_movie: Path | None = None
     previews: list = field(default_factory=list)
+    readers: int = 0
 
     @property
     def scratch(self):
@@ -85,7 +84,7 @@ class MovieEditor:
     def _expire(self):
         now = time.monotonic()
         for key, session in list(self.sessions.items()):
-            if not session.busy and now - session.last_used >= SESSION_LIFETIME:
+            if not session.busy and not session.readers and now - session.last_used >= SESSION_LIFETIME:
                 self.close(key)
 
     def open(self, video, row, work, ffmpeg):
@@ -113,7 +112,7 @@ class MovieEditor:
             session = self.sessions.get(sid)
             if session is not None:
                 session.closed = True
-                if not session.busy:
+                if not session.busy and not session.readers:
                     self.sessions.pop(sid)
                     session.temp.cleanup()
 
@@ -147,24 +146,49 @@ class MovieEditor:
         return result
 
     def media(self, key):
+        with self.read_media(key) as info:
+            return info
+
+    @contextmanager
+    def read_media(self, key):
+        """Keep scratch files alive until the last preview response closes."""
         with self.lock:
             self._expire()
-            for s in self.sessions.values():
+            for sid, s in self.sessions.items():
                 media = s.files.get(key)
                 if not s.closed and media and media.kind in ('image', 'video'):
+                    info = media.current(), media.kind
+                    s.readers += 1
                     s.last_used = time.monotonic()
-                    return media.current(), media.kind
-        raise KeyError('Preview unavailable.')
+                    break
+            else:
+                raise KeyError('Preview unavailable.')
+        try:
+            yield info
+        finally:
+            with self.lock:
+                s.readers -= 1
+                s.last_used = time.monotonic()
+                if s.closed:
+                    self.close(sid)
 
     def _image(self, session, stream):
+        from PIL import Image, ImageOps
+
         target = session.scratch / (secrets.token_hex(10) + '.png')
         try:
             with Image.open(stream) as src:
                 if src.format not in ('JPEG', 'PNG', 'WEBP', 'BMP') or src.width * src.height > 32_000_000:
                     raise ValueError('Choose a PNG, JPEG, WebP or BMP image up to 32 megapixels.')
-                image = ImageOps.exif_transpose(src)
-                image.thumbnail((4096, 4096))
-                image.convert('RGBA').save(target, 'PNG')
+                # Keep one full-size decoded image. The source is private to
+                # this conversion and even an unrotated input can be 32 MP.
+                ImageOps.exif_transpose(src, in_place=True)
+                src.thumbnail((4096, 4096))
+                if src.mode == 'RGBA':
+                    src.save(target, 'PNG')
+                else:
+                    with src.convert('RGBA') as rgba:
+                        rgba.save(target, 'PNG')
         except (OSError, Image.DecompressionBombError) as exc:
             raise ValueError('Unable to read the intro image.') from exc
         return self._register(session, MediaFile.register(target, 'image'))

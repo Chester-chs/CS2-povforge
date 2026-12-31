@@ -1,6 +1,6 @@
 # POVForge privacy policy · 隐私政策
 
-This notice covers POVForge 1.4.1 and 1.4.2. When upgrading from 1.4.0 or earlier, verify the provider and address before saving an older AI key again. Those versions did not bind stored keys to an endpoint. [中文说明](#中文说明)
+This notice covers POVForge 1.4.1 through 1.4.3. When upgrading from 1.4.0 or earlier, verify the provider and address before saving an older AI key again. Those versions did not bind stored keys to an endpoint. [中文说明](#中文说明)
 
 ## What stays on this PC
 
@@ -27,7 +27,7 @@ The app stores chat history in memory. Closing it does not delete a provider's c
 
 ## 中文说明
 
-本文适用于 POVForge 1.4.1 和 1.4.2。1.4.0 及更早版本保存的 AI 密钥没有绑定接口。升级后请先核对服务商和完整地址，再按需重新保存密钥。软件不会自动发送未绑定的旧密钥。
+本文适用于 POVForge 1.4.1 至 1.4.3。1.4.0 及更早版本保存的 AI 密钥没有绑定接口。升级后请先核对服务商和完整地址，再按需重新保存密钥。软件不会自动发送未绑定的旧密钥。
 
 新版在本机解析 Demo、录制和剪辑。匹配画面时可读取当前 Steam 账号 ID 和所选玩家的 CS2 视频设置。只有开启官匹自动录制时才会读取本机登录账号列表和最近登录信息。关闭后清空账号列表缓存及所选账号，已有任务和成片历史仍保留。录制时 HLAE 会加载录制组件，请勿用这次 CS2 会话进入在线服务器。录制前会备份设置，还原时如需保留冲突副本，默认放在 %LOCALAPPDATA%\povforge\cs2_settings_conflicts。
 

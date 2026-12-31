@@ -12,7 +12,7 @@ user message. On Anthropic's own address the request also asks for:
 A relay at another address may not pass those on, so it gets the plain request."""
 from __future__ import annotations
 
-from . import providers
+from . import providers, use_bundled_sdk
 from .engine import TIMEOUT, Call, ProviderError, Reply, RetryTurn, broken, explain
 
 MAX_TOKENS = 64_000                 # a ceiling for a streamed reply, thinking included; not a target
@@ -36,6 +36,7 @@ def echo(blocks: list) -> tuple[list, list]:
 class ClaudeChat:
     def __init__(self, *, model: str, url: str, key: str, system: str, tools: list[dict], official: bool,
                  label: tuple[str, str] = ("Claude", "Claude"), timeout: float = TIMEOUT):
+        use_bundled_sdk("anthropic")
         import anthropic
         self.sdk = anthropic
         self.model, self.system, self.key, self.official, self.label = model, system, key, official, label

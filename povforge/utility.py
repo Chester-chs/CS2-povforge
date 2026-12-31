@@ -6,9 +6,6 @@ import math
 from dataclasses import replace
 from pathlib import Path
 
-from . import demo
-
-
 KINDS = ("smoke", "flash", "fire", "he")
 HOLD_SECONDS = 3
 
@@ -89,6 +86,9 @@ def events(data):
 
 
 def inspect(path: Path, work: Path, *, executes=False) -> dict:
+    # The GUI imports revision and selected_rows, but parsing runs in a child.
+    from . import demo
+
     key = revision(path)
     data = demo.load_demo(demo.unpack_demo(path, work / "demos"))
     raw = events(data)
@@ -185,6 +185,7 @@ def _bound_throw(row, start, end, previous, following, rate):
 
 def plan_throws(items, sources, bindings=None):
     """One ordered edit. Nearby throws share a continuous take, each retains its own cue."""
+    from . import demo
     from .reel_events import View
 
     if len(sources) != 1 or any(i.mode != "utility" for i in items):

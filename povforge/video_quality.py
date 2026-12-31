@@ -123,7 +123,10 @@ def _stamp(path):
 
 def read(root, path, *, data=None):
     try:
-        row = (data if data is not None else _load(root)).get(_key(path))
+        reports = data if data is not None else _load(root)
+        if not reports:
+            return None
+        row = reports.get(_key(path))
         if not isinstance(row, dict) or not isinstance(row.get('report'), dict):
             return None
         current = _stamp(path)
@@ -174,7 +177,10 @@ class Manager:
 
     def status(self, path):
         with self.lock:
-            return {'state':'checking','issues':[]} if _key(path) in [self.active,*self.pending] else None
+            if not self.active and not self.pending:
+                return None
+            key = _key(path)
+            return {'state':'checking','issues':[]} if key == self.active or key in self.pending else None
 
     def submit(self, path):
         key = _key(path)

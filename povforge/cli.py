@@ -296,11 +296,16 @@ def _cmd_doctor(args, cfg) -> None:
         print(f"[{mark}] {what}" + (f": {detail}" if detail else ""))
 
     line(sys.version_info >= (3, 11), "Python", sys.version.split()[0])
-    try:  # demoparser2 also needs polars and pyarrow at run time to hand back tables
-        for mod in ("demoparser2", "polars", "pyarrow"):
-            importlib.import_module(mod)
+    try:
+        # Import alone can succeed with a mismatched Polars native runtime
+        # after an in-place upgrade. Exercise the same table bridge as a demo.
+        importlib.import_module("demoparser2")
+        polars = importlib.import_module("polars")
+        table = polars.DataFrame({"tick": [64]}).to_arrow().to_pandas()
+        if table["tick"].tolist() != [64]:
+            raise ValueError("Invalid demo table conversion")
         line(True, "demoparser2", "with polars and pyarrow")
-    except ImportError as e:
+    except Exception as e:
         line(False, "demoparser2", f"{e} (pip install demoparser2 polars pyarrow)")
     try:
         from .cdp import find_browser

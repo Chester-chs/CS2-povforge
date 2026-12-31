@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -134,43 +135,80 @@ def remember(root, item, prefs, elapsed):
 def list_videos(root, prefs):
     with _lock:
         rows = _read(root)
+    catalogued = len(rows)
     seen = {os.path.normcase(r['path']) for r in rows}
     folders = [Path(prefs['output'])] if prefs.get('output') else []
     folders += [Path(e['path']) for e in prefs.get('player_folders', {}).values() if e.get('path')]
     # Only configured folders and their immediate player folders; no work trees,
     # recursive disk scan or symlink/junction traversal.
-    scanned = set(); examined = 0
-    for base in folders:
-        try:
-            if base.is_symlink() or getattr(base, 'is_junction', lambda: False)():
+    scanned = set()
+    examined = 0
+    for base in dict.fromkeys(folders):
+        if len(rows) >= LIMIT or examined >= 10000:
+            break
+        directories = [base]
+        # Visit the root once, adding only its immediate player folders.
+        # On Windows scandir already supplies size/mtime for ordinary files.
+        for folder in directories:
+            if len(rows) >= LIMIT or examined >= 10000:
+                break
+            try:
+                # Python 3.11 has no is_junction(). Check the directory itself
+                # just before visiting it, including explicitly configured roots.
+                info = folder.lstat()
+                if (stat.S_ISLNK(info.st_mode)
+                        or getattr(info, 'st_reparse_tag', None) == getattr(stat, 'IO_REPARSE_TAG_MOUNT_POINT', -1)):
+                    continue
+                parent = folder.resolve(strict=True)
+                visited = parent in scanned
+                if visited and folder != base:
+                    continue
+                scanned.add(parent)
+                with os.scandir(folder) as entries:
+                    for entry in entries:
+                        if len(rows) >= LIMIT or examined >= 10000:
+                            break
+                        examined += 1
+                        name = entry.name
+                        if entry.is_symlink():
+                            continue
+                        if folder == base and entry.is_dir(follow_symlinks=False):
+                            if name != '工作文件' and not name.startswith(_STAGING):
+                                directories.append(parent / name)
+                            continue
+                        if (visited or os.path.splitext(name)[1].lower() not in EXTENSIONS
+                                or name.startswith('.reel-') and name.endswith('.tmp.mp4')
+                                or not entry.is_file(follow_symlinks=False)):
+                            continue
+                        resolved = str(parent / name)
+                        key = os.path.normcase(resolved)
+                        if key in seen:
+                            continue
+                        try:
+                            st = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue  # renamed while listing
+                        seen.add(key)
+                        rows.append({'path': resolved, 'name': Path(name).stem, 'players': [], 'maps': [],
+                                     'mode': 'unknown', 'mtime': st.st_mtime, 'size': st.st_size,
+                                     'duration': None, 'elapsed': None, 'missing': False})
+            except (OSError, RuntimeError):
                 continue
-            directories = [base]
-            for child in base.iterdir():
-                examined += 1
-                if examined > 10000: break
-                if (child.name != '工作文件' and not child.name.startswith(_STAGING) and child.is_dir()
-                    and not child.is_symlink() and not getattr(child, 'is_junction', lambda: False)()):
-                    directories.append(child)
-            for folder in directories:
-                key = str(folder.resolve())
-                if key in scanned: continue
-                scanned.add(key)
-                for f in folder.iterdir():
-                    examined += 1
-                    if len(rows) >= LIMIT or examined > 10000: break
-                    if f.suffix.lower() not in EXTENSIONS or f.is_symlink() or not f.is_file(): continue
-                    if f.name.startswith('.reel-') and f.name.endswith('.tmp.mp4'): continue
-                    resolved = str(f.resolve()); key = os.path.normcase(resolved)
-                    if key in seen: continue
-                    st = f.stat(); seen.add(key)
-                    rows.append({'path': resolved, 'name': f.stem, 'players': [], 'maps': [], 'mode': 'unknown',
-                        'mtime': st.st_mtime, 'size': st.st_size, 'duration': None, 'elapsed': None})
-        except OSError:
-            continue
-    for row in rows:
+    # A Windows directory entry can omit the file ID. Only use a fresh stat of
+    # the actual file to validate an existing catalog entry and its labels.
+    unchanged_parents = {}
+    for row in rows[:catalogued]:
         try:
-            st = Path(row['path']).stat()
-            row['missing'] = not Path(row['path']).is_file()
+            path = Path(row['path'])
+            # Stored paths are already resolved. A folder that has since
+            # become a link must not grant access to its new destination.
+            if path.parent not in unchanged_parents:
+                unchanged_parents[path.parent] = path.parent.resolve(strict=True) == path.parent
+            if not unchanged_parents[path.parent]:
+                row['missing'] = True
+                continue
+            st = path.lstat()
+            row['missing'] = not stat.S_ISREG(st.st_mode)
             if (st.st_size != row.get('size') or st.st_mtime != row.get('mtime')
                     or 'revision' in row and row['revision'] != _revision(st)):
                 # A new movie can reuse a catalogued name. Treat it like a
@@ -179,7 +217,7 @@ def list_videos(root, prefs):
                 for key in ('profile', 'index_work', 'created', 'revision'):
                     row.pop(key, None)
             row['size'], row['mtime'] = st.st_size, st.st_mtime
-        except OSError:
+        except (OSError, RuntimeError):
             row['missing'] = True
     free = None
     try:

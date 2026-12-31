@@ -1,43 +1,33 @@
-## PovForge v1.4.2
+## PovForge v1.4.3
 
-### 录制与更新
+### 启动与性能
 
-- 修复了录制和安装更新可能同时启动的问题。录制或准备工作已经开始时，安装会推迟。安装开始后，新任务会留在队列中，重启后可手动继续。
-- 暂停时添加任务不会启动其他录像。重启后，损坏的队列条目会单独跳过，原始记录会保留供恢复。
-- 官匹回放仍在写入、切换账号或重新打开游戏时，软件会重新核对录制条件，减少错录和重复入队。
+- 缩小 Windows 安装包和免安装包，减少解压后的零散文件。保留随包 FFmpeg、离线 OCR 和全部 13 个 AI 工具。
+- 启动和浏览比赛库时按需加载组件。限制 Demo 缓存和录制日志占用，减少重复解析和成片库扫描。
+- 分块处理长音频，降低解说断句、字幕波形预览、歌词同步和音乐卡点的内存峰值。
 
-### 集锦、字幕与道具
+### 稳定性
 
-- 修复分批补录时可能重复使用同一回合的画面。改动 HUD、画面设置或叠加层后会重新核对缓存。
-- 调整解说选段后，更好地保留已校对的字幕。修复快速切换时试听与预览不同步的问题。
-- 修复同一选手多次投掷时的重复镜头，改善爆弹配合的键鼠显示。没有可靠瞄点时跳过放大定格。
-- 导出时遇到同名文件会保护已有成片。质量检查遇到损坏的报告后，后续任务仍能继续。
-
-### AI 助手
-
-- 队列变化后，旧确认不能启动、移除或取消另一项任务。写操作丢失回复时，请先查看队列状态再重试。
+- 首次读取状态失败后会自动重试。解压期间新增的比赛会在解压结束后刷新，旧请求不再覆盖新提交的成片质检状态。
+- 改善预览关闭时的资源释放，修复部分解码任务超时后仍返回不完整结果的问题。
+- 加快增量更新的路径检查。若更新失败，回滚时会保留安装过程中被再次修改的文件，并在更新日志中记录其位置。
 
 ### 升级提示
 
-从 1.4.0 或更早版本升级，请运行一次完整安装包，并在使用内置助手前核对接口、重新保存旧密钥。便携版请解压到新文件夹。
+首次升级到本版时，旧版更新程序需要处理较多文件，请等待完成。使用免安装版时请解压到新文件夹。从 1.4.0 或更早版本升级，请运行一次完整安装包，并在重新保存旧 AI 密钥前核对服务商和接口地址。
 
-### Recording and updates
+### Startup and performance
 
-- Recording and update installation now take turns. If recording or preparation is in progress, installation waits. Tasks added during installation stay queued for you to resume after restart.
-- Adding work to a paused queue keeps it paused. If a saved task is damaged, other valid tasks can still be recovered and the original snapshot is kept.
-- Matchmaking autopilot rechecks the replay, account and game state before queuing work.
+- Smaller Windows installer and portable ZIP, with fewer files to extract. Bundled FFmpeg, offline OCR and all 13 AI tools are included.
+- Faster startup and library browsing. Demo summaries and recording logs now have memory limits. Recording plans reuse more data from the first analysis.
+- Commentary cuts, waveform previews, lyric alignment and music sync process audio in blocks to reduce peak memory use.
 
-### Highlights, captions and utility
+### Reliability
 
-- Recording missing rounds no longer replaces footage already selected for a reel. Cache checks account for HUD, picture and overlay changes.
-- More manual caption edits survive changes to clip boundaries. Switching clips quickly no longer leaves the preview playing the previous segment.
-- Fixed duplicate footage for repeated throws and improved input overlays in team executes. An unverified aim point no longer triggers a zoom hold.
-- Exports protect existing videos when names collide. A damaged quality report no longer stalls later tasks.
-
-### AI assistant
-
-- A stale approval cannot start, remove or cancel a different task. If a reply is lost after an action, check the queue before retrying.
+- The app retries a failed startup request. New matches appear after unpacking finishes, and a delayed response can no longer hide a newly queued video check.
+- Closing a preview releases resources more reliably. Timed-out audio decoders no longer return partial results as complete.
+- Incremental updates check file paths faster. If an update fails, rollback preserves files edited during installation and logs where to find them.
 
 ### Upgrade notes
 
-From 1.4.0 or earlier, run the full installer once. Check your endpoint before saving an older AI key again. Extract portable builds to a fresh folder.
+Your previous updater may need extra time to process the files on this first upgrade. Extract the portable ZIP into a new folder. From 1.4.0 or earlier, run the full installer once and check the provider and endpoint before saving an older AI key again.

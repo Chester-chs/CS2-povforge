@@ -24,7 +24,7 @@ import tempfile
 import numpy as np
 import pandas as pd
 
-from .demo_upgrade import matches_demo_copy
+from .demo_upgrade import _signature as _archive_signature, is_unpacked_copy as is_unpacked_copy, matches_demo_copy
 from .model import KILL_TRAITS, LONG_RANGE, Death, Player, Round
 from .planner import build_rounds, match_start_tick
 
@@ -62,6 +62,7 @@ class DemoData:
     winners: dict[int, int] = field(default_factory=dict)  # round_end tick -> 2 (T) / 3 (CT)
     round_starts: list[int] = field(default_factory=list)
     match_start: int = 0  # known announcement/restart when a replay lacks round_start
+    scoreboard_tick: int | None = None  # before a final restart that resets the score
 
 
 def event_round_end(demo, round_: Round) -> int:
@@ -102,6 +103,13 @@ def _sid(v) -> str | None:
     return s if s and s not in ("0", "nan", "None") else None
 
 
+def _steamids(ids: pd.Series) -> pd.Series:
+    """Normalize each integer ID once, preserving full precision and the legacy fallback."""
+    if not ids.empty and isinstance(ids.dtype, np.dtype) and ids.dtype.kind in "iu":
+        return ids.map({raw: _sid(raw) for raw in ids.unique()})
+    return ids.map(_sid)
+
+
 def _int(v) -> int:
     """A demo number as int; missing values (None/NaN, e.g. a disconnected player) are 0."""
     try:
@@ -123,20 +131,6 @@ def _flag(v) -> bool:
     try:
         return False if v is None or pd.isna(v) else bool(v)
     except (TypeError, ValueError):
-        return False
-
-
-def _archive_signature(path: Path) -> dict:
-    stat = path.stat()
-    return {"path": str(path.resolve()), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
-            "file_id": [stat.st_dev, stat.st_ino]}
-
-
-def is_unpacked_copy(raw: Path, archive: Path) -> bool:
-    """Only hide an adjacent raw demo when its provenance matches both files."""
-    try:
-        return matches_demo_copy(raw, _archive_signature(archive))
-    except OSError:
         return False
 
 
@@ -294,14 +288,44 @@ def _parser(path: Path):
     return DemoParser(str(path))
 
 
-def _event_ticks(parser, name: str) -> list[int]:
+def _events(parser, names: list[str]) -> dict[str, pd.DataFrame | None]:
+    """Read related events in one pass, retrying unsupported or missing entries individually."""
     try:
-        df = parser.parse_event(name)
+        frames = dict(parser.parse_events(names))
     except Exception:
-        return []
+        frames = {}
+    for name in names:
+        if isinstance(frames.get(name), pd.DataFrame):
+            continue
+        try:
+            frames[name] = parser.parse_event(name)
+        except Exception:
+            frames[name] = None
+    return frames
+
+
+def _event_ticks(events, name: str) -> list[int]:
+    df = events[name]
     if df is None or len(df) == 0 or "tick" not in df:
         return []
     return [int(t) for t in df["tick"].tolist()]
+
+
+_ROUND_EVENTS = ["round_freeze_end", "round_end", "round_announce_match_start", "begin_new_match"]
+
+
+def _round_ticks(events):
+    freezes = _event_ticks(events, "round_freeze_end")
+    ends = _event_ticks(events, "round_end")
+    starts = _event_ticks(events, "round_announce_match_start") + _event_ticks(events, "begin_new_match")
+    return freezes, ends, starts
+
+
+def _scoreboard_tick(last: int, freezes: list[int], ends: list[int], starts: list[int]) -> int:
+    # A restart after the final round (e.g. a match split into parts) clears the scores.
+    last_end, last_freeze = max(ends, default=None), max(freezes, default=None)
+    after = [t for t in starts if last_end is not None and t > last_end and (last_freeze is None or t > last_freeze)]
+    return min(last, min(after) - 1) if after else last
 
 
 def kill_traits(row: dict) -> tuple[str, ...]:
@@ -389,10 +413,14 @@ def _alive_players(ticks: pd.DataFrame) -> list[Player]:
     name seen. Coaches and casters are never alive, so they are not included."""
     if not len(ticks) or not {"steamid", "name", "is_alive"} <= set(ticks.columns):
         return []
-    alive = ticks[ticks["is_alive"].eq(True)]           # a missing value is not alive
-    names = alive.drop_duplicates("steamid", keep="last").set_index("steamid")["name"]
+    # The full name column can be much larger than the IDs. Only gather one
+    # name per player, using positions so non-unique table indexes also work.
+    alive = np.flatnonzero(ticks["is_alive"].eq(True).to_numpy(dtype=bool, na_value=False))
+    ids = pd.Series(ticks["steamid"].array.take(alive), copy=False)
+    last = ~ids.duplicated(keep="last").to_numpy()
+    names = pd.Series(ticks["name"].array.take(alive[last]), index=ids[last])
     players = []
-    for raw in alive["steamid"].drop_duplicates():
+    for raw in ids.drop_duplicates():
         sid = _sid(raw)
         if sid:
             name = names.get(raw)
@@ -425,10 +453,10 @@ def load_demo(path: str | Path, tickrate: float = DEFAULT_TICKRATE) -> DemoData:
         if p.steamid not in seen:
             seen.add(p.steamid)
             players.append(p)
+    del t  # Millions of per-player rows need not overlap with the next parser pass.
 
-    freezes = _event_ticks(parser, "round_freeze_end")
-    ends = _event_ticks(parser, "round_end")
-    starts = _event_ticks(parser, "round_announce_match_start") + _event_ticks(parser, "begin_new_match")
+    events = _events(parser, [*_ROUND_EVENTS, "round_start"])
+    freezes, ends, starts = _round_ticks(events)
     match_start = match_start_tick(starts, freezes, ends)
     rounds = build_rounds(freezes, ends, match_start, last_tick, restart_ticks=starts)
 
@@ -436,7 +464,7 @@ def load_demo(path: str | Path, tickrate: float = DEFAULT_TICKRATE) -> DemoData:
 
     winners: dict[int, int] = {}
     try:
-        re_ = parser.parse_event("round_end")
+        re_ = events["round_end"]
         for _, row in re_.iterrows():
             w = str(row.get("winner") or "").upper()
             if w in ("T", "CT", "2", "3"):
@@ -445,7 +473,7 @@ def load_demo(path: str | Path, tickrate: float = DEFAULT_TICKRATE) -> DemoData:
         pass
 
     demo = DemoData(path, map_name, tickrate, last_tick, players, rounds, deaths, winners,
-                    _event_ticks(parser, "round_start"), match_start)
+                    _event_ticks(events, "round_start"), match_start, _scoreboard_tick(last_tick, freezes, ends, starts))
     if any(d.teamkill is None and d.is_frag() for d in deaths):
         try:
             sides = round_sides(path, rounds)
@@ -504,7 +532,7 @@ def load_ticks(path: str | Path, target_steamid: str) -> tuple[pd.DataFrame, pd.
     """
     parser = _parser(Path(path))
     pos = parser.parse_ticks(POSITION_FIELDS)
-    pos["steamid"] = pos["steamid"].map(_sid)
+    pos["steamid"] = _steamids(pos["steamid"])
     return pos, _load_keys(parser, target_steamid)
 
 
@@ -513,7 +541,7 @@ def load_motion(path: str | Path, target_steamid: str) -> tuple[pd.DataFrame, pd
     calm moment, lighter than load_ticks (which reads every player's position)."""
     parser = _parser(Path(path))
     yaw = parser.parse_ticks(["yaw"], players=[int(target_steamid)])
-    yaw["steamid"] = yaw["steamid"].map(_sid)
+    yaw["steamid"] = _steamids(yaw["steamid"])
     return yaw[yaw["steamid"] == target_steamid], _load_keys(parser, target_steamid)
 
 
@@ -549,7 +577,7 @@ def _load_keys(parser, target_steamid: str) -> pd.DataFrame:
         raw = _button_samples(parser, source, [target_steamid])
         if raw is None:
             continue
-        player = raw[raw["steamid"].map(_sid) == target_steamid]
+        player = raw[_steamids(raw["steamid"]) == target_steamid]
         if player[source].isna().all():
             continue
         keys = _button_trace(player, source)
@@ -589,7 +617,7 @@ def load_hud(path: str | Path, target_steamid: str) -> pd.DataFrame:
         df = parser.parse_ticks(HUD_FIELDS, players=[int(target_steamid)])
     except Exception:
         return pd.DataFrame(columns=["tick", *HUD_FIELDS])
-    df = df[df["steamid"].map(_sid) == target_steamid]
+    df = df[_steamids(df["steamid"]) == target_steamid]
     keep = ["tick"] + [c for c in HUD_FIELDS if c in df]
     return df[keep].sort_values("tick").reset_index(drop=True)
 
@@ -616,16 +644,16 @@ def load_utility(path: str | Path) -> dict[str, pd.DataFrame]:
         out["paths"] = pd.DataFrame({
             "entity": g["grenade_entity_id"].astype(int), "kind": g["grenade_type"].map(PROJECTILE_KIND),
             "tick": g["tick"].astype(int), "x": g["x"].astype(float), "y": g["y"].astype(float),
-            "steamid": g["steamid"].map(_sid),
+            "steamid": _steamids(g["steamid"]),
         }).sort_values(["entity", "tick"]).reset_index(drop=True)
     except Exception:
         out["paths"] = pd.DataFrame(columns=["entity", "kind", "tick", "x", "y", "steamid"])
 
+    frames = _events(parser, ["smokegrenade_detonate", "smokegrenade_expired", "inferno_startburn",
+                              "inferno_expire", "flashbang_detonate", "hegrenade_detonate"])
+
     def events(name: str) -> pd.DataFrame:
-        try:
-            d = parser.parse_event(name)
-        except Exception:
-            return pd.DataFrame(columns=["entityid", "tick", "x", "y", "user_steamid"])
+        d = frames[name]
         return d if isinstance(d, pd.DataFrame) and len(d) else \
             pd.DataFrame(columns=["entityid", "tick", "x", "y", "user_steamid"])
 
@@ -675,18 +703,13 @@ SCOREBOARD_FIELDS = ["team_num", "team_rounds_total", "team_clan_name", "kills_t
                      "assists_total", "damage_total", "headshot_kills_total", "mvps"]
 
 
-def load_scoreboard(path: str | Path, rounds_played: int) -> list[TeamStats]:
-    """Final scoreboard (as shown in game) from the last tick of the demo."""
+def load_scoreboard(path: str | Path, rounds_played: int, scoreboard_tick: int | None = None) -> list[TeamStats]:
+    """Final scoreboard. Reuse the tick from load_demo when reading the same match."""
     parser = _parser(Path(path))
-    last = int(parser.parse_ticks(["is_alive"])["tick"].max())
-    # A restart after the last round (at the end of a match split into parts) set the
-    # scoreboard back to zero: read it from before that restart.
-    last_end = max(_event_ticks(parser, "round_end"), default=None)
-    last_freeze = max(_event_ticks(parser, "round_freeze_end"), default=None)
-    starts = _event_ticks(parser, "round_announce_match_start") + _event_ticks(parser, "begin_new_match")
-    after = [t for t in starts if last_end is not None and t > last_end and (last_freeze is None or t > last_freeze)]
-    if after:
-        last = min(last, min(after) - 1)
+    last = scoreboard_tick
+    if last is None:
+        last_tick = int(parser.parse_ticks(["is_alive"])["tick"].max())
+        last = _scoreboard_tick(last_tick, *_round_ticks(_events(parser, _ROUND_EVENTS)))
     df = None
     for t in range(last, max(0, last - 640), -64):  # some demos end with empty ticks
         d = parser.parse_ticks(SCOREBOARD_FIELDS, ticks=[t])
@@ -770,7 +793,7 @@ def player_crosshair(path: str | Path, steamid: str) -> str:
     if "crosshair_code" not in df:
         return ""
     if "steamid" in df:
-        df = df[df["steamid"].map(_sid) == str(steamid)]
+        df = df[_steamids(df["steamid"]) == str(steamid)]
     codes = [c for c in df["crosshair_code"].dropna().astype(str) if CROSSHAIR_CODE.fullmatch(c)]
     if not codes:
         return ""

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import closing
+from copy import copy
 import hashlib
 import math
 from pathlib import Path
@@ -29,6 +31,21 @@ _WEIGHTS = (
 )
 
 
+def _model_chunks(name: str, size: int):
+    """Keep response failures distinct from a full or unwritable local disk."""
+    try:
+        with tools._get(_BASE + name) as response:
+            left = size + 1
+            while left > 0:
+                chunk = response.read(min(1024 * 1024, left))
+                if not chunk:
+                    return
+                left -= len(chunk)
+                yield chunk
+    except Exception:
+        raise RuntimeError("解说人声分离模型下载失败。 Could not download VoxLock.") from None
+
+
 def _models(cache: Path, log) -> Path:
     folder = cache / "voxlock-v2"
     if folder.is_symlink() or folder.resolve() != cache.resolve() / folder.name:
@@ -43,16 +60,17 @@ def _models(cache: Path, log) -> Path:
                 if hashlib.file_digest(f, "sha256").hexdigest() == sha:
                     continue
         log(f"Downloading VoxLock {name} ({size / 2**20:.1f} MiB). Audio stays on this computer.")
-        try:
-            with tools._get(_BASE + name) as response:
-                data = response.read(size + 1)
-        except Exception:
-            raise RuntimeError("解说人声分离模型下载失败。 Could not download VoxLock.") from None
-        if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
-            raise RuntimeError("VoxLock 模型校验失败。 The downloaded model failed its SHA-256 check.")
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             staged = Path(tmp) / name
-            staged.write_bytes(data)
+            digest = hashlib.sha256()
+            received = 0
+            with staged.open("wb") as dest, closing(_model_chunks(name, size)) as chunks:
+                for chunk in chunks:
+                    received += len(chunk)
+                    digest.update(chunk)
+                    dest.write(chunk)
+            if received != size or digest.hexdigest() != sha:
+                raise RuntimeError("VoxLock 模型校验失败。 The downloaded model failed its SHA-256 check.")
             staged.replace(path)
     return folder
 
@@ -82,6 +100,11 @@ def _isolate(model, audio: np.ndarray, lead: int, count: int) -> np.ndarray:
     # VoxLock selects three loud seconds from the sample. Never re-select the
     # speaker from a later block, which might be crowd noise or another caster.
     reference = audio[lead:lead + min(count, 15 * RATE)] if count >= _REFERENCE else audio
+    # VoxLock 1.4.0's isolate() enrols the speaker on every call. For a long cut,
+    # keep a pristine stream and copy it before each push. The stream replaces
+    # its buffers and recurrent states on push. Reusing a flushed stream instead
+    # would carry LSTM memory into the next block and change the samples.
+    initial = model.stream(reference) if count > _BLOCK + _CROSSFADE and hasattr(model, "stream") else None
     cut = np.empty(count, dtype=np.float32)
     for offset in range(0, count, _BLOCK):
         start = lead + offset
@@ -90,7 +113,11 @@ def _isolate(model, audio: np.ndarray, lead: int, count: int) -> np.ndarray:
         # least three seconds even for a very short first or last block.
         left = max(0, min(start - 2 * RATE, len(audio) - _REFERENCE))
         window = audio[left:max(left + _REFERENCE, lead + stop + RATE // 2)]
-        speech = model.isolate(window, sample=reference)
+        if initial is None:
+            speech = model.isolate(window, sample=reference)
+        else:
+            stream = copy(initial)
+            speech = np.concatenate([stream.push(window, frames_per_run=100), stream.flush()])[:len(window)]
         if not isinstance(speech, np.ndarray) or speech.shape != window.shape or not np.isfinite(speech).all():
             raise RuntimeError("解说人声分离失败。 Invalid isolated voice track.")
         block = speech[start - left:lead + stop - left]
@@ -152,14 +179,14 @@ class VoiceExtractor:
         model = self._engine()
         self.log(f"Isolating commentary at {at:.2f}s ({duration:.2f}s, local CPU) ...")
         cut = _isolate(model, audio, lead, count)
+        del audio
         if np.std(cut) < 1e-4:
             raise ValueError("未提取到解说人声。 No audible commentary was isolated.")
         # Float downmixes and excited shouts can exceed full scale. Use one
         # gain for the entire cut to preserve dynamics without hard clipping.
-        peak = float(np.max(np.abs(cut)))
+        peak = max(abs(float(cut.min())), abs(float(cut.max())))
         if peak > 0.9:
             cut *= 0.9 / peak
-        pcm = np.rint(cut * 32768).astype("<i2")
         output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
             path = Path(tmp) / "voice.wav"
@@ -167,5 +194,10 @@ class VoiceExtractor:
                 stream.setnchannels(1)
                 stream.setsampwidth(2)
                 stream.setframerate(RATE)
-                stream.writeframes(pcm.tobytes())
+                stream.setnframes(count)
+                for offset in range(0, count, _BLOCK):
+                    samples = cut[offset:offset + _BLOCK]
+                    samples *= 32768
+                    np.rint(samples, out=samples)
+                    stream.writeframesraw(samples.astype("<i2"))
             path.replace(output)

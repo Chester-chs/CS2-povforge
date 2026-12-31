@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .media import LOCAL_INPUT, ffprobe_for
+from .media import LOCAL_INPUT, decode_rms, ffprobe_for
 
 MAX_SECONDS = 3600
 RATE = 8000
@@ -28,14 +28,19 @@ def analyze_samples(samples: np.ndarray, rate: int) -> Track:
     """Estimate strong onsets and local energy; no claim to semantic chorus detection."""
     hop = max(1, round(rate * 0.02))
     count = len(samples) // hop
+    rms = np.sqrt(np.mean(np.asarray(samples[:count * hop], dtype=np.float32).reshape(count, hop) ** 2, axis=1))
+    return _features(rms, len(samples) / rate, hop, rate)
+
+
+def _features(rms: np.ndarray, duration: float, hop: int, rate: int) -> Track:
+    count = len(rms)
     times = (np.arange(count) + 0.5) * hop / rate
     empty = np.array([], dtype=float)
     if count < 5:
-        return Track(len(samples) / rate, empty, empty, times, np.zeros(count))
-    rms = np.sqrt(np.mean(np.asarray(samples[:count * hop], dtype=np.float32).reshape(count, hop) ** 2, axis=1))
+        return Track(duration, empty, empty, times, np.zeros(count))
     peak = float(np.max(rms))
     if peak < 1e-5:
-        return Track(len(samples) / rate, empty, empty, times, np.zeros(count))
+        return Track(duration, empty, empty, times, np.zeros(count))
     # Compare each frame with the preceding 100 ms; sustain is not a fresh beat.
     history = np.convolve(rms, np.ones(5) / 5, mode="full")[:count]
     novelty = np.maximum(0, rms - np.r_[0, history[:-1]])
@@ -55,7 +60,7 @@ def analyze_samples(samples: np.ndarray, rate: int) -> Track:
     energy = np.convolve(rms, np.ones(width) / width, mode="same")
     energy /= max(float(np.max(energy)), 1e-8)
     strengths = novelty[selected] / max(float(np.max(novelty)), 1e-8)
-    return Track(len(samples) / rate, times[selected], strengths, times, energy)
+    return Track(duration, times[selected], strengths, times, energy)
 
 
 def analyze(path: Path, ffmpeg: str = "ffmpeg") -> Track:
@@ -64,10 +69,11 @@ def analyze(path: Path, ffmpeg: str = "ffmpeg") -> Track:
     duration = float(json.loads(info.stdout).get("format", {}).get("duration", 0))
     if not 0 < duration <= MAX_SECONDS:
         raise ValueError("Automatic music sync supports tracks up to one hour with a known duration.")
-    audio = subprocess.run([ffmpeg, "-v", "error", *LOCAL_INPUT, "-i", str(path), "-t", str(MAX_SECONDS),
-                            "-vn", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "pipe:1"],
-                           capture_output=True, check=True, timeout=180)
-    return analyze_samples(np.frombuffer(audio.stdout, dtype="<f4"), RATE)
+    cmd = [ffmpeg, "-nostdin", "-v", "error", *LOCAL_INPUT, "-i", str(path), "-t", str(MAX_SECONDS),
+           "-vn", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "pipe:1"]
+    hop = max(1, round(RATE * 0.02))
+    rms, samples = decode_rms(cmd, hop, "<f4", timeout=180)
+    return _features(rms, samples / RATE, hop, RATE)
 
 
 def choose_offset(track: Track, kill_times: list[float], total: float) -> dict:

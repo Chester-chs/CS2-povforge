@@ -127,6 +127,14 @@ def matches_demo_copy(out: Path, source: dict) -> bool:
         return False
 
 
+def is_unpacked_copy(raw: Path, archive: Path) -> bool:
+    """Only hide an adjacent raw demo when its provenance matches both files."""
+    try:
+        return matches_demo_copy(raw, _signature(archive))
+    except OSError:
+        return False
+
+
 def converted_copy(path: str | Path) -> Path | None:
     """The finished conversion of exactly this file (same size and time), if any."""
     path = Path(path)

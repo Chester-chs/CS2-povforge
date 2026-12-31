@@ -419,19 +419,32 @@ function Retry([scriptblock]$b) {
   for ($i = 0; $i -lt 60; $i++) { try { & $b; return } catch { Start-Sleep -Milliseconds 250 } }
   & $b
 }
-function Assert-SafePath([string]$root, [string]$rel) {
-  $base = [IO.Path]::GetFullPath($root).TrimEnd('\')
-  $target = [IO.Path]::GetFullPath((Join-Path $base $rel))
-  if (-not $target.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "Unsafe update path: $rel" }
+function Resolve-PovForgeTarget([string]$root, [string]$rel) {
+  # Recheck every component at swap time. Literal filesystem operations avoid
+  # wildcard expansion and several PowerShell provider calls per directory.
+  $sep = [IO.Path]::DirectorySeparatorChar
+  $base = [IO.Path]::GetFullPath($root).TrimEnd($sep)
+  if ([IO.Path]::IsPathRooted($rel)) { throw "Unsafe update path: $rel" }
+  $target = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $rel))
+  if (-not $target.StartsWith($base + $sep, [StringComparison]::Ordinal)) { throw "Unsafe update path: $rel" }
   $cursor = $target
   while ($true) {
-    if (Test-Path -LiteralPath $cursor) {
-      $entry = Get-Item -LiteralPath $cursor -Force
-      if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unsafe linked update path: $rel" }
+    try {
+      $attrs = [IO.File]::GetAttributes($cursor)
+      if ($attrs -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Unsafe linked update path: $rel"
+      }
+      if ($cursor -ne $target -and -not ($attrs -band [IO.FileAttributes]::Directory)) {
+        throw "Folder conflict: $rel"
+      }
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+      # A new file or backup directory may not exist. Still check its parents.
     }
-    if ($cursor -eq $base) { break }
-    $cursor = Split-Path -Parent $cursor
+    if ($cursor.TrimEnd($sep).Equals($base, [StringComparison]::Ordinal)) { break }
+    $cursor = [IO.Path]::GetDirectoryName($cursor)
+    if (-not $cursor) { throw "Unsafe update path: $rel" }
   }
+  return $target
 }
 Log "update to $($c.version): waiting for PovForge to close"
 if ($c.wait_pid -gt 0) { try { Wait-Process -Id $c.wait_pid -Timeout 90 -ErrorAction SilentlyContinue } catch {} }
@@ -444,19 +457,20 @@ try {
   $changes = @($c.changed) + @('manifest.json')
   $index = 0
   foreach ($rel in $changes) {
-    Assert-SafePath $c.app $rel; Assert-SafePath $c.stage $rel; Assert-SafePath $c.backup $rel
-    $src = Join-Path $c.stage $rel; $dst = Join-Path $c.app $rel; $bk = Join-Path $c.backup $rel
+    $dst = Resolve-PovForgeTarget $c.app $rel
+    $src = Resolve-PovForgeTarget $c.stage $rel
+    $bk = Resolve-PovForgeTarget $c.backup $rel
     $hash = if ($rel -eq 'manifest.json') { $c.manifest_sha256 } elseif ($c.manifest_sha256) { $c.changed_hashes[$index] }
     if ($hash -and (Get-PovForgeDigest $src) -ne $hash) {
       throw "Staged file changed: $rel"
     }
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
     if (Test-Path -LiteralPath $dst) {
       if (-not (Test-Path -LiteralPath $dst -PathType Leaf)) { throw "Folder conflict: $rel" }
       if ($hash -and (Get-PovForgeDigest $dst) -ne $c.previous_hashes[$index]) {
         throw "Local file changed during update: $rel"
       }
-      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $bk) | Out-Null
+      [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($bk))
       Retry { [IO.File]::Move($dst, $bk) }
       $moved.Add($rel)
       if ($hash -and (Get-PovForgeDigest $bk) -ne $c.previous_hashes[$index]) {
@@ -472,12 +486,12 @@ try {
   }
   $index = 0
   foreach ($rel in @($c.removed)) {
-    Assert-SafePath $c.app $rel; Assert-SafePath $c.backup $rel
-    $dst = Join-Path $c.app $rel; $bk = Join-Path $c.backup $rel
+    $dst = Resolve-PovForgeTarget $c.app $rel
+    $bk = Resolve-PovForgeTarget $c.backup $rel
     $expected = $c.removed_hashes[$index]
     $index++
     if ($expected -and (Test-Path -LiteralPath $dst -PathType Leaf) -and (Get-PovForgeDigest $dst) -eq $expected) {
-      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $bk) | Out-Null
+      [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($bk))
       Retry { [IO.File]::Move($dst, $bk) }
       $moved.Add($rel)
       if ((Get-PovForgeDigest $bk) -ne $expected) { throw "Retired file changed: $rel" }
@@ -490,9 +504,25 @@ try {
 } catch {
   $ok = $false
   Log "failed: $($_.Exception.Message); putting the old files back"
-  foreach ($rel in $added) { try { Remove-Item -LiteralPath (Join-Path $c.app $rel) -Force } catch {} }
+  $recovery = 'recovered-' + [Guid]::NewGuid().ToString('N')
+  $index = 0
+  foreach ($rel in $added) {
+    # Move before comparing, just as for retired files. A local edit made
+    # during the swap must survive rollback alongside the restored original.
+    try {
+      $dst = Resolve-PovForgeTarget $c.app $rel
+      $saved = Resolve-PovForgeTarget $c.work ($recovery + '/' + $rel)
+      [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($saved))
+      [IO.File]::Move($dst, $saved)
+      $hash = if ($rel -eq 'manifest.json') { $c.manifest_sha256 } elseif ($c.manifest_sha256) { $c.changed_hashes[$index] }
+      if ($hash -and (Get-PovForgeDigest $saved) -eq $hash) {
+        [IO.File]::Delete($saved)
+      } else { Log "kept changed replacement at $saved" }
+    } catch { Log "could not finish withdrawing replacement $rel" }
+    $index++
+  }
   foreach ($rel in $moved) {
-    try { [IO.File]::Move((Join-Path $c.backup $rel), (Join-Path $c.app $rel)) }
+    try { [IO.File]::Move((Resolve-PovForgeTarget $c.backup $rel), (Resolve-PovForgeTarget $c.app $rel)) }
     catch { Log "could not put back $rel" }
   }
 }

@@ -24,12 +24,14 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
-
-from . import fsutil, lyric_asr, lyrics, tools
+from . import fsutil, lyric_asr, tools
 from .compose import free_name
-from .media import LOCAL_INPUT, probe
+from .media import LOCAL_INPUT, decode_rms, probe
+
+if TYPE_CHECKING:
+    import numpy as np
 
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
 AUDIO_EXT = (".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus")
@@ -88,19 +90,17 @@ def _flags(low: bool = False) -> int:
 
 def _envelope(path: Path, ffmpeg: str) -> np.ndarray:
     """How the loudness rises, ENVELOPE_HZ times a second, normalised."""
+    import numpy as np
+
     rate = 8000
+    cmd = [_ffmpeg(ffmpeg), "-nostdin", "-v", "error", *LOCAL_INPUT, "-i", str(path),
+           "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"]
     try:
-        pcm = subprocess.run([_ffmpeg(ffmpeg), "-nostdin", "-v", "error", *LOCAL_INPUT, "-i", str(path),
-                              "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
-                             capture_output=True, check=True, timeout=600, creationflags=_flags()).stdout
+        rms, _ = decode_rms(cmd, rate // ENVELOPE_HZ, "<i2", timeout=600, creationflags=_flags())
     except subprocess.SubprocessError:
         return np.zeros(0, np.float32)
-    x = np.frombuffer(pcm, "<i2").astype(np.float32)
-    step = rate // ENVELOPE_HZ
-    n = len(x) // step
-    if n < ENVELOPE_HZ * 5:
+    if len(rms) < ENVELOPE_HZ * 5:
         return np.zeros(0, np.float32)
-    rms = np.sqrt((x[: n * step].reshape(n, step) ** 2).mean(1) + 1.0)
     rise = np.clip(np.diff(np.log(rms), prepend=np.log(rms[0])), 0, None)
     return (rise - rise.mean()) / (rise.std() + 1e-9)
 
@@ -111,13 +111,15 @@ def align(song: Path, video: Path, ffmpeg: str = "ffmpeg") -> float | None:
     s, v = _envelope(song, ffmpeg), _envelope(video, ffmpeg)
     if not len(s) or not len(v):
         return None
+    import numpy as np
+
     n = 1 << int(np.ceil(np.log2(len(s) + len(v))))
     corr = np.fft.irfft(np.fft.rfft(v, n) * np.conj(np.fft.rfft(s, n)), n)
-    lags = np.concatenate([np.arange(0, len(v)), np.arange(-len(s) + 1, 0)])
     corr = np.concatenate([corr[: len(v)], corr[n - len(s) + 1:]])
     best = int(np.argmax(corr))
     score = (corr[best] - corr.mean()) / (corr.std() + 1e-9)
-    return lags[best] / ENVELOPE_HZ if score >= MATCH_SCORE else None
+    lag = best if best < len(v) else best - len(corr)
+    return lag / ENVELOPE_HZ if score >= MATCH_SCORE else None
 
 
 # --- making the copy ---------------------------------------------------------------------------
@@ -149,6 +151,8 @@ def _audio_codec(path: Path, ffmpeg: str) -> str:
 
 
 def _render(video: Path, text: str, origin: float, out: Path, ffmpeg: str, progress) -> tuple[Path, int]:
+    from . import lyrics
+
     video, out = video.absolute(), out.absolute()
     ffmpeg = _ffmpeg(ffmpeg)
     if Path(ffmpeg).is_file():
@@ -242,6 +246,8 @@ def add_to_video(video: Path, *, song: Path | None = None, query: str = "", meth
 
 
 def _add(video, song, query, method, translate, progress, ffmpeg, install) -> dict:
+    from . import lyrics
+
     text, origin, source, language = None, 0.0, "", ""
     if method in ("auto", "online"):
         if song is None:

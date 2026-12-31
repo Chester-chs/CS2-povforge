@@ -189,7 +189,11 @@ jobs:
           Copy-Item "$folder/manifest.json" PovForge-manifest.json
           Rename-Item -LiteralPath "$folder/manifest.json" -NewName PovForge-manifest.json
           try {
-            Compress-Archive -Path $folder -DestinationPath PovForge-windows.zip
+            # Standard Deflate, including the root folder, for Explorer and the
+            # existing range-based updater. Avoid a second copy of the files.
+            [IO.Compression.ZipFile]::CreateFromDirectory(
+              (Resolve-Path -LiteralPath $folder).Path, "$PWD/PovForge-windows.zip",
+              [IO.Compression.CompressionLevel]::SmallestSize, $true)
           } finally {
             Rename-Item -LiteralPath "$folder/PovForge-manifest.json" -NewName manifest.json
           }

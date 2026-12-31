@@ -43,6 +43,7 @@ NO_VOICE = ("这个片段没有解说人声，成片会保留游戏原声，无�
             "This piece has no commentary voice. It keeps its game sound and cannot carry captions.")
 UNHEARD = ("这个片段的解说人声还没有提取成功，请先重试这个片段，再添加字幕。 "
            "The commentary voice of this piece could not be isolated yet. Retry the piece before adding captions.")
+_REUSED = "复用已识别的字幕。 Reusing the recognised captions."
 
 
 class Cancelled(Exception):
@@ -177,7 +178,7 @@ def speech(voice: Path, name: str, language: str, players, cache: Path, log, fre
     if not fresh:
         cached = cached_speech(name, language, players, cache)
         if cached is not None:
-            log("复用已识别的字幕。 Reusing the recognised captions.")
+            log(_REUSED)
             return cached
     prompt = captions.prompt(language, players)
     file = _speech_file(name, language, players, cache)
@@ -735,6 +736,9 @@ def build(cfg, items, source: str, language: str, request: str, store: Store, *,
                                               length if limit is None else limit, "failed", [], reason)
 
     with tempfile.TemporaryDirectory(prefix="povforge-review-") as tmp:
+        # cut_voice publishes a separate cache file. Only that verified file
+        # goes into waiting, so the next cut can reuse the same staging path.
+        staged = Path(tmp) / "voice.wav"
         for n, piece in enumerate(pieces, 1):
             if cancelled():
                 raise Cancelled
@@ -757,8 +761,7 @@ def build(cfg, items, source: str, language: str, request: str, store: Store, *,
                 found = voices.find(alignment.voices, voice) if voice else None
                 if found is None:
                     step("voice", n, len(pieces))
-                    ends = alignment.cut_voice(piece.round, piece.start, length, Path(tmp) / f"voice-{n}.wav",
-                                               broadcast=audio)
+                    ends = alignment.cut_voice(piece.round, piece.start, length, staged, broadcast=audio)
                     found = voices.find(alignment.voices, voice) if voice and ends else None
                     if ends is not None and found is None:
                         raise RuntimeError("无法保存提取的解说人声，请检查输出文件夹的可用空间。 "
@@ -781,20 +784,34 @@ def build(cfg, items, source: str, language: str, request: str, store: Store, *,
                 note = {"voice": voice, **({"error": ""} if old.get("status") == "ok" else {})}
                 if any(old.get(k) != v for k, v in note.items()):
                     notes[piece.key] = note
-    if waiting:
-        if cancelled():
-            raise Cancelled
-        if any(p.key in redo or cached_speech(voice, language, alignment.players, cache) is None
-               for _, p, _, voice, _ in waiting):
-            step("engine", waiting[0][0], len(pieces))
-            captions.ensure_ready(log)
+    # Release the demo, isolation sessions and unused draft rows before the
+    # recogniser starts. The queued jobs only need their files and roster.
+    players, voice_dir = alignment.players, alignment.voices
+    meta = {"demo": demo, "source": alignment.source_key, "label": label or source, "language": language,
+            "map": alignment.data.map_name if alignment.data is not None else "", "request": request}
+    del alignment, draft, known
+    engine_ready = False
     for n, piece, old, voice, (file, final, limit) in waiting:
         if cancelled():
             raise Cancelled
+        # Use each warm entry as we find it. Avoid parsing every cached
+        # transcript twice or holding an entire reel of recognition results.
+        asked = piece.key in redo
+        cached = None if engine_ready or asked else cached_speech(voice, language, players, cache)
+        if not engine_ready and cached is None:
+            step("engine", n, len(pieces))
+            captions.ensure_ready(log)
+            engine_ready = True
+            if cancelled():
+                raise Cancelled
         step("speech", n, len(pieces))
         try:
-            rows = speech(file, voice, language, alignment.players, cache, log, piece.key in redo, cancelled)
-            lines = _ai_rows(captions.lines(rows, limit, alignment.players), limit)
+            if cached is None:
+                rows = speech(file, voice, language, players, cache, log, asked, cancelled)
+            else:
+                log(_REUSED)
+                rows = cached
+            lines = _ai_rows(captions.lines(rows, limit, players), limit)
             fresh[piece.key] = _fresh_segment(piece, voice, final, limit, "ok", lines)
             log(f"R{piece.round} · {len(lines)} 条解说字幕 / commentary captions")
         except (OSError, RuntimeError, ValueError) as exc:
@@ -802,9 +819,7 @@ def build(cfg, items, source: str, language: str, request: str, store: Store, *,
             failed(piece, old, exc, voice, final, limit)
     if cancelled():
         raise Cancelled
-    meta = {"demo": demo, "source": alignment.source_key, "label": label or source, "language": language,
-            "map": alignment.data.map_name if alignment.data is not None else "", "request": request}
-    voices.prune(alignment.voices, heard)
+    voices.prune(voice_dir, heard)
     step("save", len(pieces), len(pieces))
     if cancelled():
         raise Cancelled
@@ -835,14 +850,30 @@ def peaks(file: Path, per_second: int = 50, limit: int = 8000) -> list[int]:
     with wave.open(str(file), "rb") as stream:
         if (stream.getframerate(), stream.getsampwidth(), stream.getnchannels()) != (RATE, 2, 1):
             raise ValueError("Unexpected voice format.")
-        data = np.frombuffer(stream.readframes(stream.getnframes()), "<i2")
-    if not len(data):
-        return []
-    count = max(1, min(limit, math.ceil(len(data) / RATE * per_second)))
-    size = math.ceil(len(data) / count)
-    padded = np.zeros(count * size, dtype=np.float32)
-    padded[:len(data)] = np.abs(data.astype(np.float32)) / 32768
-    level = np.sqrt(padded.reshape(count, size).max(axis=1))
+        frames = stream.getnframes()
+        if not frames:
+            return []
+        count = max(1, min(limit, math.ceil(frames / RATE * per_second)))
+        size = math.ceil(frames / count)
+        maxima = np.zeros(count, dtype=np.float32)
+        batch = 8 * RATE
+        for offset in range(0, frames, batch):
+            n = min(batch, frames - offset)
+            data = np.frombuffer(stream.readframes(n), "<i2")
+            if len(data) != n:
+                raise ValueError("Incomplete voice track.")
+            # Convert before taking the absolute value so -32768 stays loud.
+            samples = np.abs(data, dtype=np.float32)
+            index, used = divmod(offset, size)
+            if used:  # the previous batch ended partway through this slice
+                take = min(size - used, n)
+                maxima[index] = max(maxima[index], samples[:take].max())
+                samples = samples[take:]
+                index += 1
+            if len(samples):
+                peaks = np.maximum.reduceat(samples, np.arange(0, len(samples), size))
+                maxima[index:index + len(peaks)] = peaks
+    level = np.sqrt(maxima / 32768)
     return [int(v) for v in np.rint(np.clip(level, 0, 1) * 100)]
 
 
