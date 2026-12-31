@@ -318,8 +318,13 @@ def _windows_ytdlp(progress: Progress | None) -> Path:
     installed = exe.is_file()
     digest = _sha256(exe) if installed else ""
     known = _ytdlp_release or _Release(YTDLP_KNOWN_TAG, _ytdlp_url_for(YTDLP_KNOWN_TAG), YTDLP_SHA256)
-    if digest == known.sha256 and 0 <= time.time() - exe.stat().st_mtime < YTDLP_REFRESH_DAYS * 86400:
-        return exe
+    if digest == known.sha256:
+        # Windows can round the same instant differently in time.time() and
+        # stat().st_mtime. Compare the original timestamps after verification.
+        modified_ns = exe.stat().st_mtime_ns
+        age_ns = time.time_ns() - modified_ns
+        if 0 <= age_ns < YTDLP_REFRESH_DAYS * 86400 * 1_000_000_000:
+            return exe
     if progress:
         progress("Checking the latest yt-dlp release", -1)
     release = _latest_release(YTDLP_API, known.tag, known.sha256, _ytdlp_url_for, installed)

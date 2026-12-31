@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import math
 import os
 import subprocess
 import urllib.request
@@ -213,6 +214,36 @@ def test_ytdlp_weekly_check_only_marks_verified_success(monkeypatch, cause):
             tools.find_ytdlp()
         assert exe.stat().st_mtime == 1
     assert exe.read_bytes() == (b"other" if cause == "replaced" else b"prior")
+
+
+@pytest.mark.parametrize(("age_ns", "refresh"), [
+    (0, False),
+    (-1, True),
+    (7 * 86400 * 1_000_000_000 - 1, False),
+    (7 * 86400 * 1_000_000_000, True),
+])
+def test_verified_ytdlp_cache_uses_exact_file_age(monkeypatch, age_ns, refresh):
+    exe = tools.ytdlp_exe()
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"verified build")
+    st = exe.stat()
+    now = st.st_mtime_ns + age_ns
+    # CPython on Windows can report the same instant one float step earlier
+    # via time.time() than via stat().st_mtime, just after replacing a file.
+    seconds = math.nextafter(st.st_mtime, -math.inf) if age_ns == 0 else now / 1e9
+    monkeypatch.setattr(tools, "time", SimpleNamespace(time=lambda: seconds, time_ns=lambda: now))
+    monkeypatch.setattr(tools, "YTDLP_SHA256", _sha(exe.read_bytes()))
+    calls = []
+
+    def metadata(api, accept):
+        calls.append(api)
+        tag = tools.YTDLP_KNOWN_TAG
+        release = _release(tag, tools._ytdlp_url_for(tag), exe.read_bytes())
+        return io.BytesIO(json.dumps(release).encode())
+
+    monkeypatch.setattr(tools, "_get", metadata)
+    assert tools.find_ytdlp() == [str(exe)]
+    assert calls == ([tools.YTDLP_API] if refresh else [])
 
 
 def test_ytdlp_verified_first_download_cached_recheck_and_weekly_update(monkeypatch):
